@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type { Writable } from "node:stream";
 import { stringFlag, usage, type Io, type Outcome, type Values } from "../command.js";
@@ -25,7 +26,7 @@ import { requireParametersFit } from "./parameters.js";
 import {
   fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, serverSpec, specDigest, type FieldSecuritySpec, type SandboxSpec,
 } from "./spec.js";
-import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, writeState, type SandboxState } from "./state.js";
+import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, updateState, type SandboxState } from "./state.js";
 
 export const INSTALL_WAIT_MS = 300_000;
 
@@ -425,10 +426,31 @@ async function installInto(
     objects: {},
     parameters: {},
   };
-  writeState(io.cwd, { ...state, installation });
+  // Through the lock and from the file as it is now: a command run meanwhile (sandbox key) may have written to it.
+  const installed = `installation ${installationId} is in sandbox ${state.id}`;
+  const record = async () => {
+    if (!fs.existsSync(path.join(io.cwd, STATE_FILE))) {
+      throw new CliError(
+        "SANDBOX_STATE_MISSING",
+        `${STATE_FILE} went away while this deploy installed, so nothing was recorded: ${installed}; delete it with pnpm exec agentflow-app sandbox delete --id ${state.id}, or deploy into a new sandbox`,
+        [STATE_FILE],
+      );
+    }
+    await updateState(io.cwd, (current) => {
+      if (current.id !== state.id) {
+        throw new CliError(
+          "SANDBOX_STATE_INVALID",
+          `${STATE_FILE} now names sandbox ${current.id}, written by another command while this deploy installed, so nothing was recorded: ${installed}`,
+          [STATE_FILE],
+        );
+      }
+      return { ...current, installation };
+    });
+  };
+  await record();
   const recordObjects = async () => {
     Object.assign(installation, await objectsOf(owner, installationId));
-    writeState(io.cwd, { ...state, installation });
+    await record();
   };
   // Field security reads the objects, so they are recorded first and the state file names them whatever it refuses.
   // Before arming, so no run a trigger starts meets the fields unsecured or a holder without its profile.
@@ -436,7 +458,7 @@ async function installInto(
   const fieldSecurity = plan ? await secureFields(owner, installation, plan) : undefined;
   const armed = values["no-arm"] ? { armed: [] } : await arm(owner, installationId);
   installation.armed = armed.armed;
-  writeState(io.cwd, { ...state, installation });
+  await record();
   if (!plan) await recordObjects();
 
   // The deployment knows what it replaced; the state file may be behind it.

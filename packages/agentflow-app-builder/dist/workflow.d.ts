@@ -475,7 +475,7 @@ export type MessageAttachment = {
 };
 export interface MessageOptions {
     connection: string;
-    thread?: string;
+    channelThread?: string;
     to?: string;
     text?: string;
     attachments?: MessageAttachment[];
@@ -492,6 +492,8 @@ export declare function message(id: string, name: string, options: MessageOption
     settings: Record<string, unknown>;
 };
 export declare function holdsMessage(graph: unknown): boolean;
+export declare const CHANNEL_THREAD_PLATFORM = "2028.02";
+export declare function holdsChannelThreadNames(workflow: WorkflowSource): boolean;
 export declare const TOOL_SETTINGS_PLATFORM = "2027.08";
 export declare function holdsToolSettings(graph: unknown): boolean;
 export declare const KNOWLEDGE_RECALL_PLATFORM = "2027.08";
@@ -546,5 +548,6 @@ export declare function signingMethodsIn(nodes: unknown): Set<string>;
 export declare function workflowObject(w: WorkflowSource, configDir: string, exposed?: Record<string, string[]>, entities?: readonly string[], connections?: Connections): Record<string, unknown>;
 export declare function startGrants(w: WorkflowSource): Grant[];
 export declare function triggerObject(name: string, trigger: TriggerSource, workflowKeys: ReadonlySet<string>, connections?: Connections): Record<string, unknown>;
+export declare function readsChannelThreadId(trigger: TriggerSource): boolean;
 export declare function actionObject(name: string, entry: ActionSource, workflowKeys: ReadonlySet<string>, entities: readonly string[]): ObjectEntry;
 //# sourceMappingURL=workflow.d.ts.map

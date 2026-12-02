@@ -64,7 +64,8 @@ export class Refusal extends CliError {
 }
 const findingLine = (finding) => {
     const f = isRecord(finding) ? finding : {};
-    return `${text(f.trigger) || "trigger"}: ${text(f.reason)}`.replace(/[\r\n]+/g, " ");
+    const pair = isRecord(f.connection) ? ` (${text(f.connection.provider)} · ${text(f.connection.external_account_id)})` : "";
+    return `${text(f.trigger) || "trigger"}: ${text(f.reason)}${pair}`.replace(/[\r\n]+/g, " ");
 };
 export class Platform {
     root;

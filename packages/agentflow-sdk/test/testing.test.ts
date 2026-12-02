@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
-  as, completeTask, expectFieldHidden, grantFieldProfile, idsByKey, readSandbox, revokeFieldProfile, secureField, signInAs, unsecureField, waitForRun,
+  as, asPrincipal, completeTask, principalKey, expectFieldHidden, grantFieldProfile, idsByKey, readSandbox, revokeFieldProfile, secureField, signInAs, unsecureField, waitForRun,
   waitForTask, type WorkTask,
 } from '../src/testing/index.js';
 import { getAppObjects } from '../src/index.js';
@@ -63,6 +63,38 @@ describe('the sandbox test kit', () => {
     const { data } = await client.GET('/caller');
     expect(data).toMatchObject({ id: 'u-2' });
     expect(() => as('ghost', { dir: dirWith(STATE) })).toThrow("ghost is not one of the sandbox's people: admin, agent");
+  });
+
+  it("acts as a declared principal with its key", async () => {
+    const fetchFn = vi.fn(async (req: Request) => {
+      expect(req.headers.get('authorization')).toBe('Bearer afk_x');
+      expect(new URL(req.url).origin + new URL(req.url).pathname).toBe('https://af.test/api/v1/caller');
+      return json(200, { kind: 'service_principal', id: 'p-1' });
+    });
+    const client = asPrincipal('chatbot', { dir: dirWith({ ...STATE, ids: { ...STATE.ids, principals: { chatbot: 'p-1' } }, credentials: { chatbot: 'afk_x' } }), fetch: fetchFn });
+    const { data } = await client.GET('/caller');
+    expect(data).toMatchObject({ id: 'p-1' });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("says how to get a declared principal's key when the file has none, and names the declared ones otherwise", () => {
+    const declared = { ...STATE, ids: { ...STATE.ids, principals: { chatbot: 'p-1', robot: 'p-2' } } };
+    expect(() => asPrincipal('chatbot', { dir: dirWith(declared) })).toThrow(/sandbox key --principal chatbot/);
+    expect(() => asPrincipal('ghost', { dir: dirWith(declared) })).toThrow("ghost is not one of the sandbox's principals: chatbot, robot");
+    expect(() => asPrincipal('ghost', { dir: dirWith(STATE) })).toThrow("ghost is not one of the sandbox's principals: it declares none");
+    try {
+      asPrincipal('chatbot', { dir: dirWith({ ...declared, credentials: { robot: 'afk_r' } }) });
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).not.toMatch(/afk_/);
+    }
+  });
+
+  it("hands a test a declared principal's raw key, for MCP", () => {
+    const declared = { ...STATE, ids: { ...STATE.ids, principals: { chatbot: 'p-1' } }, credentials: { chatbot: 'afk_x' } };
+    const key: string = principalKey('chatbot', { dir: dirWith(declared) });
+    expect(key).toBe('afk_x');
+    expect(() => principalKey('chatbot', { dir: dirWith({ ...declared, credentials: undefined }) })).toThrow(/sandbox key --principal chatbot/);
   });
 
   it('answers GET /app/objects as the installed app is answered, through the owner', async () => {

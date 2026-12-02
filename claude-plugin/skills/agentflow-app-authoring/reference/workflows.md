@@ -996,7 +996,7 @@ node("answer", "Answer the customer", "agent", {
 }),
 message("reply", "Reply", {
   connection: "channel",
-  thread: "{{ trigger.thread_id }}",
+  channelThread: "{{ trigger.channel_thread_id }}",
   text: "{{ nodes.answer.output.text }}",
 }),
 ```
@@ -1070,7 +1070,7 @@ node("answer", "Answer the customer", "agent", {
 }),
 message("reply", "Reply", {
   connection: "channel",
-  thread: "{{ trigger.thread_id }}",
+  channelThread: "{{ trigger.channel_thread_id }}",
   text: "{{ nodes.answer.output.text }}",
 }),
 ```
@@ -1082,7 +1082,7 @@ message("reply", "Reply", {
 - A step with `sensitiveFieldPaths` takes no `stream` (`agent.stream_redacted`): its sensitive fields are hidden only
   once its answer is saved, after the stream would have shown them.
 - The reply step is the one whose words nothing could stop after the customer read them. It would stream text, its
-  one outgoing edge has no label and reaches a `message` step, and that step replies on `{{ trigger.thread_id }}` with
+  one outgoing edge has no label and reaches a `message` step, and that step replies on `{{ trigger.channel_thread_id }}` with
   exactly `{{ nodes.<step>.output.text }}` (spaces inside the braces are fine), as `answer` and `reply` above. A
   review, a check or a decision between them, a second edge out of the step, or any other text in the message would
   leave the customer the labels only, which is how an app that reviews its replies would keep the words back.
@@ -1103,8 +1103,20 @@ export const triggers = {
 ```
 
 The run's `trigger.*` holds the event's fields (`message-events.md`) with no mapping: `{{ trigger.text }}`,
-`{{ trigger.thread_id }}`, `trigger.from_value` and `trigger.from_kind`. A `filter` reads them as
+`{{ trigger.channel_thread_id }}`, `trigger.from_value` and `trigger.from_kind`. A `filter` reads them as
 `{ "var": "properties.from_kind" }`, and `filter: {}` admits every message.
+
+**The channel thread is `channel_thread_id`.** The platform's thread a message came on is the event's
+`channel_thread_id`, which a reply names as `channelThread: "{{ trigger.channel_thread_id }}"`, and so are
+`workflow.sender.channel_thread_id` and a Message step's `nodes.<id>.output.channel_thread_id`. Its old name,
+`thread_id`, is still written beside it for one release, but `build` and AgentFlow's lint refuse it
+(`channel_thread_renamed`), as they refuse a Message step's `thread`, so an app never confuses the platform's thread
+with a conversation record of its own. The new names need platform `2028.02`, which the builder writes. To move an
+app built before them, rename `thread` to `channelThread` on each Message step, `thread_id` to `channel_thread_id` in
+every `trigger.`, `workflow.sender.` and Message step output read and in a `message.*` trigger's `filter` and
+`input_mappings` (`properties.channel_thread_id`), rebuild, and install the upgrade on a deployment whose build has
+the rename. `2028.02` alone does not say so: an agent's document scope shares the month, so a build with only that
+reports `2028.02` too, takes the package, and its Message step names no thread there.
 
 **A run knows its own message only.** Each message starts a run, and `trigger.text` is that message. No step reads
 the earlier messages of the thread: an Agent step's `conversation` reads the records of an entity that declares a
@@ -1175,7 +1187,7 @@ the admin message already asks. A tool that runs as a service principal of its o
 group may start it (`run_as_not_initiator`).
 
 **Who the customer is.** The run a message started, and every run it calls or starts as a tool, carries the customer
-as `workflow.sender`, which no model or caller can set: `channel`, `thread_id`, and `verified`, which is `null` for a
+as `workflow.sender`, which no model or caller can set: `channel`, `channel_thread_id`, and `verified`, which is `null` for a
 sender nobody proved. Otherwise `verified` holds `method` and what that method proved, among `sub`, `email`, `name`,
 `phone` and `user_id` (`message-events.md`, "Identities"); a member the method leaves out reads as `null`, and
 `build` refuses any other path, as publish does. `name` is proven only by a `site` token the organization's own site
@@ -1202,7 +1214,9 @@ such a tool act on a customer's records.
   `{{ workflow.sender.verified.email | lower }}`.
 - A sandbox's `message-in` vouches for a sender's address with `--verified-email` and for a number with
   `--verified-phone`, so both cases are testable there (`sandbox-testing.md` of the `agentflow-app-release` skill,
-  "Testing inbound messages").
+  "Testing inbound messages"). Its `--to` names the business address the customer wrote to: without it a thread has
+  no business end, so it never follows a connection that serves the address and `continues_channel_thread_id` stays
+  `null`.
 
 **Putting the chat on a website.** A `chat` connection is website chat. Its page in AgentFlow (**Admin →
 Integrations**, the connection) shows its public key and the snippet the website's developer pastes into each page:

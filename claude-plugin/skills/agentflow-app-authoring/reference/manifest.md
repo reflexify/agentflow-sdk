@@ -70,7 +70,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.17.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.18.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -86,7 +86,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   package is uploaded.
 - **`contentLocale`**: the language the package's own text is written in, such as `en`.
 - **`minPlatformVersion`**: `2026.10`, as the starter carries it, until the package uses something newer. The platform
-  version is now `2028.01`. The lowest month for each feature that needs one:
+  version is now `2028.02`. The lowest month for each feature that needs one:
 
   | The package uses | `minPlatformVersion` |
   |---|---|
@@ -112,6 +112,8 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | a trigger of `kind: "run_outcome"` (a cleanup when a run fails, parks on its access or is cancelled) | `2027.11` (the builder raises it; lint reports `platform_too_old` below it) |
   | code that reads a website chat thread (`GET /app/chat-threads/{thread_id}`) | `2027.12` (nothing raises it: name it yourself) |
   | code that follows a run: `host.realtime.followRun` (with `ui.contract` 7), `follow` on `GET /events/stream`, or `GET /instances/{instance_id}/stream` | `2028.01` (nothing raises it: name it yourself; `build` warns for `ui.contract` 7 below it) |
+  | the channel thread's new names: a Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's `output.channel_thread_id` or `output.channel`, a `message.*` trigger's `properties.channel_thread_id`; the thread a new one continues, `trigger.continues_channel_thread_id` (`trigger.events[i].` too) or a `message.*` trigger's `properties.continues_channel_thread_id` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a `connection_ref` parameter with `"multiple": true` (a set of connections) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -120,7 +122,11 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   step's `toolSettings`, `knowledge` and `memory.searchTool` (`2027.08`), the install order of workflow tools
   (`2027.09`), an Auto Number step's `floor` and an `update_each` step's `expect.each` (`2027.10`), a run-outcome trigger
   (`2027.11`), and following a run (`2028.01`). Every other row shares its month with
-  deployments that lack the feature. Such a deployment reports the same month, so it takes the package and then
+  deployments that lack the feature. That includes `2028.02`, which an agent's document scope, the channel thread's
+  new names and connection sets share: a deployment whose build has the document scope alone reports `2028.02`, takes
+  a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
+  `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has
+  the rename, or the sets. Such a deployment reports the same month, so it takes the package and then
   refuses the member by its schema (`manifest_invalid` at lint, `PACKAGE_MANIFEST_INVALID` at upload), or refuses the
   call a route lacks, and not as `platform_too_old`. The month still keeps out deployments before it, which is all
   `minPlatformVersion` can do for those. A package
@@ -282,6 +288,20 @@ parameter`).
 | `escalation_policy_ref` | an escalation policy | a deadline clock's `escalation_policy` |
 | `text` | a string | values read by `readParameters`, an agent's model, a schedule's timezone |
 | `number`, `enum` | a number; one of `options` | values read by `readParameters` |
+
+**A `connection_ref` may hold several connections** with `"multiple": true`, so one workflow serves every channel
+the admin binds: `{ "key": "channels", "type": "connection_ref", "category": "messaging", "multiple": true,
+"required": true, "label": "Channels" }`. The admin picks one connection or several, and `required` means at least
+one; emptying the list removes the value. Only a `connected_app` trigger's `connection` and a Message step's
+`connection` take one: the trigger listens to every connection, and the step sends on them. An Email step, an
+Integration step and a source take one connection, so `pnpm build` refuses a `multiple` parameter there, and
+`lint` does too (`connection_set_not_accepted`). The package needs `minPlatformVersion` `2028.02`, which the builder
+writes (`platform_too_old` below it). `multiple` is written only as `true`, and only on a `connection_ref`.
+A release may make an existing single `connection_ref` `multiple`: an upgrade carries the connection the
+installation holds as a list of that one. A Message step's set is written in the order a trigger's set is stored
+(by provider, then account), so the admin reordering the same connections changes nothing installed.
+Setup judges each connection the admin picked, and names a problem with one by its place in the list
+(`set_member`); a `{ "connection": "${param:channels}" }` egress entry covers the hosts of every one.
 
 A parameter that holds an agent's model or access group must be `required: true` (`lint`:
 `agent_parameter_optional`). The values an admin gives each type, and where to find an id, are in the release

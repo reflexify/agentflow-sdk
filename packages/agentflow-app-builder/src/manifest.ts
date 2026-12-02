@@ -29,7 +29,34 @@ export function uiContractWarnings(source: Record<string, unknown>): string[] {
   ];
 }
 
-export function manifestSource(configDir: string): Record<string, unknown> & { parameters: { key: string; type: string; category?: string }[] } {
+// The first platform month whose builds let a trigger and a Message step name a set of connections, which a
+// `multiple` connection parameter holds. An older build's `Parameter` denies unknown members, so it refuses a manifest
+// that declares `multiple` with PACKAGE_MANIFEST_INVALID, which names the member but not the cause; on a build from
+// before this month the month makes that refusal a clear PLATFORM_TOO_OLD.
+export const CONNECTION_SET_PLATFORM = "2028.02";
+
+export interface ManifestParameter {
+  key: string;
+  type: string;
+  category?: string;
+  multiple?: boolean;
+}
+
+// Whether a parameter holds a set of connections.
+export const usesConnectionSet = (parameters: readonly ManifestParameter[]): boolean => parameters.some((p) => p.multiple === true);
+
+// AgentFlow writes `multiple` only when it is true, and only a connection parameter holds a set.
+function checkMultiple(parameters: unknown): void {
+  if (!Array.isArray(parameters)) return;
+  parameters.forEach((parameter, i) => {
+    if (!isObject(parameter) || !("multiple" in parameter)) return;
+    const pointer = at(at("/parameters", i), "multiple");
+    if (parameter.multiple !== true) refuse("package-manifest.json", pointer, "write multiple: true, or leave it out");
+    if (parameter.type !== "connection_ref") refuse("package-manifest.json", pointer, "only a connection_ref parameter holds a set");
+  });
+}
+
+export function manifestSource(configDir: string): Record<string, unknown> & { parameters: ManifestParameter[] } {
   const where = "package-manifest.json";
   const source = readJson(path.join(configDir, where));
   checkConfigVersion(source, SDK_VERSION);
@@ -42,5 +69,6 @@ export function manifestSource(configDir: string): Record<string, unknown> & { p
     if (!ADDED_MEMBERS.has(key) && !OPTIONAL_MEMBERS.has(key) && !(key in source)) refuse(where, at("", key), "missing");
   }
   if ("ui" in source) checkUiMember(source.ui);
+  checkMultiple(source.parameters);
   return source;
 }

@@ -30,7 +30,7 @@ const ROLE: Struct = { fields: { name: "string", permissions: "strings" }, requi
 const KEYED: Struct = { fields: { key: "string", name: "string" }, required: ["key", "name"] };
 const UNIT: Struct = { fields: { key: "string", name: "string", parent: "optstring" }, required: ["key", "name"] };
 const PRINCIPAL: Struct = {
-  fields: { key: "string", name: "string", roles: "strings", groups: "strings", owner_eligible: "bool" },
+  fields: { key: "string", name: "string", roles: "strings", groups: "strings", owner_eligible: "bool", credential: "bool", unit: "optstring" },
   required: ["key", "name"],
 };
 type Owner = "mail" | "odoo" | "chat";
@@ -51,7 +51,7 @@ const SETTINGS: readonly (readonly [member: string, owner: Owner, field: Field])
 ];
 const CONNECTION_SETTINGS: Struct = { fields: Object.fromEntries(SETTINGS.map(([member, , field]) => [member, field])), required: [] };
 const CONNECTION: Struct = {
-  fields: { key: "string", kind: "string", secret_env: "optstring", settings: { object: CONNECTION_SETTINGS }, channel: "optstring" },
+  fields: { key: "string", kind: "string", secret_env: "optstring", settings: { object: CONNECTION_SETTINGS }, channel: "optstring", serves: "optstrings" },
   required: ["key", "kind"],
 };
 const SLA_UNITS = ["minutes", "hours", "days", "business_hours", "business_days"] as const;
@@ -238,7 +238,7 @@ function unknownMember(values: string[], known: (value: string) => boolean): str
   return values.find((value) => !known(value));
 }
 
-function checkPrincipals(principals: Rec[], roleKnown: (name: string) => boolean, groups: Set<string>): Problem | null {
+function checkPrincipals(principals: Rec[], roleKnown: (name: string) => boolean, groups: Set<string>, units: Set<string>): Problem | null {
   for (let i = 0; i < principals.length; i++) {
     const principal = principals[i]!;
     const named = nameProblem(`principals[${i}].name`, principal.name as string);
@@ -247,6 +247,8 @@ function checkPrincipals(principals: Rec[], roleKnown: (name: string) => boolean
     if (role !== undefined) return problem(`principals[${i}].roles`, `\`${role}\` is not a built-in or declared role`);
     const group = unknownMember(strings(principal.groups), (g) => groups.has(g));
     if (group !== undefined) return problem(`principals[${i}].groups`, `\`${group}\` is not a declared group`);
+    const unit = text(principal.unit);
+    if (unit !== undefined && !units.has(unit)) return problem(`principals[${i}].unit`, `\`${unit}\` is not a declared unit`);
   }
   return null;
 }
@@ -267,6 +269,38 @@ export const LOOPBACK_CHANNELS = ["sms", "whatsapp", "slack", "teams", "voice", 
 const SETTINGS_OWNER: Record<string, Owner> = { resend: "mail", loopback: "mail", odoo: "odoo", chat: "chat" };
 export const EMAIL_KINDS: ReadonlySet<string> = new Set(["resend", "loopback"]);
 
+const MAX_SERVED_ADDRESS_LENGTH = 256;
+const MAX_SERVES = 50;
+
+const normalizedIdentity = (value: string): string => {
+  const trimmed = value.trim();
+  return trimmed.includes("@") ? trimmed.toLowerCase() : trimmed;
+};
+
+function servedEntryRefusal(entry: string): string | null {
+  if (entry === "") return "an address may not be empty";
+  if ([...entry].length > MAX_SERVED_ADDRESS_LENGTH) return `an address is at most ${MAX_SERVED_ADDRESS_LENGTH} characters`;
+  const star = "a * is allowed only in a domain pattern, written *@domain";
+  if (!entry.startsWith("*@")) return entry.includes("*") ? star : null;
+  const domain = entry.slice(2);
+  if (domain.includes("*")) return star;
+  if (!domain.includes(".") || domain.includes("@")) return "a domain pattern needs a domain with a dot, such as *@example.com";
+  return null;
+}
+
+// The first entry AgentFlow would refuse, as the server names only the first.
+function servesProblem(field: string, entries: string[]): Problem | null {
+  const kept: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (i >= MAX_SERVES) return problem(`${field}[${i}]`, `a connection serves at most ${MAX_SERVES} addresses`);
+    const entry = normalizedIdentity(entries[i]!);
+    const refusal = servedEntryRefusal(entry) ?? (kept.includes(entry) ? "this address repeats an earlier entry" : null);
+    if (refusal) return problem(`${field}[${i}]`, refusal);
+    kept.push(entry);
+  }
+  return null;
+}
+
 const settingsOf = (connection: Rec): Rec => (isObject(connection.settings) ? connection.settings : {});
 const present = (value: unknown): boolean => value !== undefined && value !== null;
 
@@ -284,6 +318,9 @@ function checkConnections(connections: Rec[]): Problem | null {
       return problem(`connections[${i}].secret_env`, `a ${kind} connection takes no secret`);
     }
     const channel = text(connection.channel);
+    if (present(connection.serves) && channel === undefined) {
+      return problem(`connections[${i}].serves`, "only a loopback connection with a channel takes serves");
+    }
     if (channel !== undefined) {
       if (kind !== "loopback") return problem(`connections[${i}].channel`, "only a loopback connection takes a channel");
       if (channel === "chat") {
@@ -295,6 +332,8 @@ function checkConnections(connections: Rec[]): Problem | null {
       if (present(connection.settings)) {
         return problem(`connections[${i}].settings`, "a loopback connection with a channel takes no settings");
       }
+      const served = servesProblem(`connections[${i}].serves`, strings(connection.serves));
+      if (served) return served;
       continue;
     }
     if (kind === "sandbox_erp") {
@@ -630,18 +669,25 @@ const REFERENCE_WORDS: Record<(typeof REFERENCE_KINDS)[number], string> = {
 type KnownKeys = Record<(typeof REFERENCE_KINDS)[number], Set<string>>;
 
 // A string beginning `@kind:` with a kind sandbox.json knows must name something the file declares; any other value
-// is a literal.
+// is a literal. A list, as a `multiple` connection parameter takes, is checked member by member.
 function checkReferences(at: string, values: Rec, known: KnownKeys): Problem | null {
   for (const name of Object.keys(values).sort()) {
     const value = values[name];
-    if (typeof value !== "string" || !value.startsWith("@")) continue;
-    const colon = value.indexOf(":");
-    if (colon === -1) continue;
-    const kind = value.slice(1, colon) as (typeof REFERENCE_KINDS)[number];
-    if (!REFERENCE_KINDS.includes(kind)) continue;
-    if (!known[kind].has(value.slice(colon + 1))) return problem(`${at}.${name}`, `\`${value}\` names no ${REFERENCE_WORDS[kind]} in this file`);
+    const found = Array.isArray(value)
+      ? value.reduce<Problem | null>((first, item, i) => first ?? checkReference(`${at}.${name}[${i}]`, item, known), null)
+      : checkReference(`${at}.${name}`, value, known);
+    if (found) return found;
   }
   return null;
+}
+
+function checkReference(at: string, value: unknown, known: KnownKeys): Problem | null {
+  if (typeof value !== "string" || !value.startsWith("@")) return null;
+  const colon = value.indexOf(":");
+  if (colon === -1) return null;
+  const kind = value.slice(1, colon) as (typeof REFERENCE_KINDS)[number];
+  if (!REFERENCE_KINDS.includes(kind)) return null;
+  return known[kind].has(value.slice(colon + 1)) ? null : problem(at, `\`${value}\` names no ${REFERENCE_WORDS[kind]} in this file`);
 }
 
 function checkInstall(install: unknown, known: KnownKeys): Problem | null {
@@ -806,7 +852,7 @@ export function checkSpec(spec: unknown): Problem | null {
 
   const principals = checkKeys("principals", "key", list(value, "principals"));
   if (principals.found) return principals.found;
-  const principalProblem = checkPrincipals(list(value, "principals"), roleKnown, groups.keys);
+  const principalProblem = checkPrincipals(list(value, "principals"), roleKnown, groups.keys, units.keys);
   if (principalProblem) return principalProblem;
 
   const connections = checkKeys("connections", "key", list(value, "connections"));

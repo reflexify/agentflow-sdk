@@ -942,7 +942,7 @@ export type MessageAttachment = { nodeId: string; documentId: string; format?: "
 
 export interface MessageOptions {
   connection: string;
-  thread?: string;
+  channelThread?: string;
   to?: string;
   text?: string;
   attachments?: MessageAttachment[];
@@ -958,25 +958,26 @@ const MESSAGE_AUTHORS: readonly MessageAuthor[] = ["agent", "person", "system"];
 const written = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
 
 // One message on the messaging connection the `connection_ref` parameter `connection` names (category messaging): a
-// reply on `thread`, such as "{{ trigger.thread_id }}", or, with no thread yet, a message to `to` (an address, an
-// E.164 number or a handle, as a template). `text` is a template; a message carries text, attachments or both, or
-// with `typing: true` neither, which only shows the customer that a reply is being written.
+// reply on `channelThread`, such as "{{ trigger.channel_thread_id }}", or, with no thread yet, a message to `to` (an
+// address, an E.164 number or a handle, as a template). `text` is a template; a message carries text, attachments or
+// both, or with `typing: true` neither, which only shows the customer that a reply is being written.
 export function message(id: string, name: string, options: MessageOptions, settings?: Record<string, unknown>) {
   const where = `message step ${id}`;
   const base = "/parameters";
-  checkOptions(where, base, options, ["connection", "thread", "to", "text", "attachments", "typing", "author", "authorDisplay"], [
+  checkOptions(where, base, options, ["connection", "channelThread", "to", "text", "attachments", "typing", "author", "authorDisplay"], [
+    ["thread", renamedThread("thread", "channelThread")],
     ["provider", "a package names the connection with connection: \"<connection_ref parameter>\"; the installer writes its provider and account"],
     wireName("externalAccountId", "connection"),
   ]);
-  const { connection, thread, to, text, attachments, typing, author, authorDisplay } = options;
+  const { connection, channelThread, to, text, attachments, typing, author, authorDisplay } = options;
   if (typeof connection !== "string" || connection === "" || connection.includes("{")) {
     refuse(where, at(base, "connection"), `connection is the key of a connection_ref parameter of category messaging, such as "chat", not ${shown(connection)}`);
   }
-  for (const [member, value] of [["thread", thread], ["to", to], ["text", text], ["authorDisplay", authorDisplay]] as const) {
+  for (const [member, value] of [["channelThread", channelThread], ["to", to], ["text", text], ["authorDisplay", authorDisplay]] as const) {
     if (value !== undefined && typeof value !== "string") refuse(where, at(base, member), `${member} is a template string, not ${shown(value)}`);
   }
-  if (!written(thread) && !written(to)) {
-    refuse(where, at(base, "thread"), "a Message step replies on a thread, such as thread: \"{{ trigger.thread_id }}\", or sends to someone with to");
+  if (!written(channelThread) && !written(to)) {
+    refuse(where, at(base, "channelThread"), "a Message step replies on a channel thread, such as channelThread: \"{{ trigger.channel_thread_id }}\", or sends to someone with to");
   }
   if (attachments !== undefined && !Array.isArray(attachments)) refuse(where, at(base, "attachments"), `attachments is a list, not ${shown(attachments)}`);
   if (typing !== undefined && typeof typing !== "boolean") refuse(where, at(base, "typing"), `typing is true or false, not ${shown(typing)}`);
@@ -988,7 +989,7 @@ export function message(id: string, name: string, options: MessageOptions, setti
   }
   return node(id, name, "message", {
     connection: `\${param:${connection}}`,
-    ...(thread === undefined ? {} : { thread }),
+    ...(channelThread === undefined ? {} : { channelThread }),
     ...(to === undefined ? {} : { to }),
     text: text ?? "",
     ...(attachments?.length ? { attachments } : {}),
@@ -1005,6 +1006,363 @@ export function holdsMessage(graph: unknown): boolean {
     if (node.node_type === "message") found = true;
   }, "");
   return found;
+}
+
+// The first platform month whose builds read the channel thread by its new names: a Message step's channelThread,
+// trigger.channel_thread_id, workflow.sender.channel_thread_id, a Message step's output channel_thread_id and channel,
+// and a message trigger's properties.channel_thread_id; and the thread a new one continues,
+// trigger.continues_channel_thread_id. An older build drops the member and reads null for the paths.
+export const CHANNEL_THREAD_PLATFORM = "2028.02";
+
+const renamedThread = (old: string, now: string): string =>
+  `${old} is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write ${now}`;
+
+// The ids of a graph's Message steps, at any loop depth.
+function messageStepIds(graph: unknown): string[] {
+  const ids: string[] = [];
+  eachNode(graph, (node) => {
+    if (node.node_type === "message" && typeof node.id === "string") ids.push(node.id);
+  }, "");
+  return ids;
+}
+
+// Each old name of the channel thread a workflow may read, as matched on a path with its subscripts erased and as a
+// refusal shows it with its new name, and the new names alone as matched, the thread a new one continues among them.
+function threadNames(steps: string[]): { renames: [read: string, old: string, now: string][]; added: string[] } {
+  const parents: [read: string, shown: string][] = [
+    ["trigger.", "trigger."],
+    ["workflow.sender.", "workflow.sender."],
+    ["trigger.events.", "trigger.events[i]."],
+    ...steps.map((id): [string, string] => [`nodes.${id}.output.`, `nodes.${id}.output.`]),
+  ];
+  return {
+    renames: parents.map(([read, shown]) => [`${read}thread_id`, `${shown}thread_id`, `${shown}channel_thread_id`]),
+    added: [
+      ...parents.map(([read]) => `${read}channel_thread_id`),
+      "trigger.continues_channel_thread_id",
+      "trigger.events.continues_channel_thread_id",
+      ...steps.map((id) => `nodes.${id}.output.channel`),
+    ],
+  };
+}
+
+// Every string of `value` with its pointer. Member names are not visited.
+function eachString(value: unknown, visit: (text: string, pointer: string) => void, pointer: string): void {
+  if (typeof value === "string") visit(value, pointer);
+  else if (Array.isArray(value)) value.forEach((item, i) => eachString(item, visit, at(pointer, i)));
+  else if (isObject(value)) for (const [key, item] of Object.entries(value)) eachString(item, visit, at(pointer, key));
+}
+
+// An expression as AgentFlow's lint reads its paths: a quoted subscript is a member, every other subscript is erased,
+// and every other quoted string is no path.
+const plainPaths = (expr: string): string =>
+  withoutSubscripts(withoutStrings(expr.replace(/\[\s*(['"])(\w+)\1\s*\]/g, ".$2")));
+
+// `text` with each quoted string, its backslash escapes honoured, replaced by '', in one pass. A quote that never
+// closes leaves every later quote of its kind open too, so it is not tried again.
+function withoutStrings(text: string): string {
+  let out = "";
+  let from = 0;
+  const open = { "'": true, '"': true };
+  for (let i = 0; i < text.length; i++) {
+    const quote = text[i];
+    if ((quote !== "'" && quote !== '"') || !open[quote]) continue;
+    let end = i + 1;
+    while (end < text.length && text[end] !== quote) end += text[end] === "\\" ? 2 : 1;
+    if (end >= text.length) {
+      open[quote] = false;
+      continue;
+    }
+    out += `${text.slice(from, i)}''`;
+    from = end + 1;
+    i = end;
+  }
+  return out + text.slice(from);
+}
+
+// `text`, its string literals already erased, with each bracketed span erased through the `]` that matches its `[`, the
+// brackets, parentheses and braces inside it counted. A `[` that never closes leaves the rest as it is.
+function withoutSubscripts(text: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf("[", from);
+    if (open < 0) return out + text.slice(from);
+    let depth = 0;
+    let close = open;
+    for (; close < text.length; close++) {
+      if ("([{".includes(text[close]!)) depth++;
+      else if (")]}".includes(text[close]!) && --depth === 0) break;
+    }
+    if (close >= text.length) return out + text.slice(from);
+    out += text.slice(from, open);
+    from = close + 1;
+  }
+}
+
+// A block of a template and the names it binds: a name bound to a path reads as that path, and one bound to null reads
+// as nothing, hiding the same name bound further out. A set inside a passing block binds in the scope around it, so a
+// passing block binds no name of its own.
+type Scope = { block: string; names: Set<string>; passing: boolean };
+
+// What a member of a name bound to nothing is rewritten to: no name the matcher looks for can follow it.
+const UNBOUND = "\u0000";
+const BLOCK_TAG = /^\s*(for|if|with|macro|call|filter|block|autoescape|set|elif|else|end(?:for|if|with|macro|call|filter|block|autoescape|set))\b([\s\S]*)$/;
+
+// `text` split at each comma outside parentheses and braces, its string literals and subscripts already erased: a square
+// bracket left after the erase is unbalanced, so it is not counted.
+function topLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if ("({".includes(c)) depth++;
+    else if (")}".includes(c)) depth--;
+    else if (c === "," && depth === 0) {
+      parts.push(text.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(text.slice(from));
+  return parts;
+}
+
+// Where `text` first assigns with `=` outside parentheses and braces, `==`, `!=`, `<=` and `>=` aside, or -1.
+function assignAt(text: string): number {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if ("({".includes(c)) depth++;
+    else if (")}".includes(c)) depth--;
+    else if (c === "=" && depth === 0 && text[i + 1] !== "=" && !"=!<>".includes(text[i - 1] ?? " ")) return i;
+  }
+  return -1;
+}
+
+// The names an assignment target binds: `a`, `a, b` or `(a, b)`. A namespace's `ns.n` binds none.
+const targetNames = (target: string): string[] => (/^[\w\s,()]*$/.test(target) ? [...target.matchAll(/\w+/g)].map((m) => m[0]) : []);
+
+// The names a parenthesised parameter list binds: `a, b=x` binds a and b.
+function parameters(list: string): string[] {
+  return topLevel(list).flatMap((part) => {
+    const at = assignAt(part);
+    return targetNames(at < 0 ? part : part.slice(0, at));
+  });
+}
+
+// Where the parenthesis or brace opened at `open` closes, or -1.
+function closing(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if ("({".includes(text[i]!)) depth++;
+    else if (")}".includes(text[i]!) && --depth === 0) return i;
+  }
+  return -1;
+}
+
+// A template's tags as minijinja's lexer finds them, each with its whitespace control taken off: comments and raw
+// blocks dropped, and a string literal never ending a tag. Null when the template does not lex.
+function templateTags(text: string): { body: string; statement: boolean }[] | null {
+  const tags: { body: string; statement: boolean }[] = [];
+  const opener = /\{[{%#]/g;
+  let i = 0;
+  for (;;) {
+    opener.lastIndex = i;
+    const start = opener.exec(text)?.index;
+    if (start === undefined) return tags;
+    const kind = text[start + 1];
+    if (kind === "#") {
+      const end = text.indexOf("#}", start + 2);
+      if (end < 0) return null;
+      i = end + 2;
+      continue;
+    }
+    const close = kind === "{" ? "}}" : "%}";
+    let j = start + 2;
+    while (j < text.length && !text.startsWith(close, j)) {
+      const quote = text[j];
+      if (quote === "'" || quote === '"') {
+        for (j++; j < text.length && text[j] !== quote; j++) if (text[j] === "\\") j++;
+        if (j >= text.length) return null;
+      }
+      j++;
+    }
+    if (j >= text.length) return null;
+    const body = text.slice(start + 2, j).replace(/^[+-]/, "").replace(/[+-]$/, "");
+    i = j + 2;
+    if (kind === "%" && /^\s*raw\s*$/.test(body)) {
+      const end = /\{%[+-]?\s*endraw\s*[+-]?%\}/.exec(text.slice(i));
+      if (!end) return null;
+      i += end.index + end[0].length;
+      continue;
+    }
+    tags.push({ body, statement: kind === "%" });
+  }
+}
+
+// What AgentFlow's lint reads a string's paths in: a template's {{ }} and {% %}, a loop's variable read as the path it
+// walks while minijinja's scoping binds it, or else the whole string as one path when it holds no whitespace, so prose
+// that names a path is not judged. A template that does not lex, or whose block tags do not match, reads nothing.
+function pathText(text: string): { text: string; bare: boolean } {
+  if (!text.includes("{{") && !text.includes("{%")) {
+    const bare = text.trim();
+    return { text: /\s/.test(bare) ? "" : plainPaths(bare), bare: true };
+  }
+  const unreadable = { text: "", bare: false };
+  const tags = templateTags(text);
+  if (!tags) return unreadable;
+  const scopes: Scope[] = [{ block: "root", names: new Set(), passing: false }];
+  // Each name's bindings, innermost last, each with the depth of the scope that holds it.
+  const bindings = new Map<string, { depth: number; path: string | null }[]>();
+  const bind = (depth: number, name: string, path: string | null = null) => {
+    let stack = bindings.get(name);
+    if (!stack) bindings.set(name, (stack = []));
+    const innermost = stack[stack.length - 1];
+    if (innermost?.depth === depth) innermost.path = path;
+    else {
+      stack.push({ depth, path });
+      scopes[depth]!.names.add(name);
+    }
+  };
+  const push = (block: string, passing = false): number => scopes.push({ block, names: new Set(), passing }) - 1;
+  const unbind = (scope: Scope) => {
+    for (const name of scope.names) bindings.get(name)!.pop();
+    scope.names.clear();
+  };
+  const assigning = (): number => {
+    let depth = scopes.length - 1;
+    while (scopes[depth]!.passing) depth--;
+    return depth;
+  };
+  // Each bound name's members in `expr` rewritten to its path, or to UNBOUND, by the innermost scope that binds it.
+  const bound = (expr: string): string =>
+    expr.replace(/(?<![\w.])(\w+)\./g, (whole, name: string) => {
+      const stack = bindings.get(name);
+      const innermost = stack?.[stack.length - 1];
+      return innermost ? `${innermost.path ?? UNBOUND}.` : whole;
+    });
+  const read: string[] = [];
+  for (const { body, statement } of tags) {
+    const expr = plainPaths(body);
+    const tag = statement ? BLOCK_TAG.exec(expr) : null;
+    if (!tag) {
+      read.push(bound(expr));
+      continue;
+    }
+    const [, keyword, rest] = tag as unknown as [string, string, string];
+    const top = scopes[scopes.length - 1]!;
+    if (keyword === "for") {
+      const at = /\bin\b/.exec(rest);
+      const targets = at ? targetNames(rest.slice(0, at.index)) : [];
+      if (!at || targets.length === 0) return unreadable;
+      const tail = rest.slice(at.index + 2);
+      const split = /\b(?:if|recursive)\b/.exec(tail);
+      const iterable = split ? tail.slice(0, split.index) : tail;
+      const walked = /^\s*([\w.]+)\s*$/.exec(iterable)?.[1];
+      const resolved = walked === undefined ? "" : bound(`${walked}.`).slice(0, -1);
+      const single = targets.length === 1 && !rest.slice(0, at.index).includes(",");
+      const path = single && /^[\w.]+$/.test(resolved) ? resolved : null;
+      read.push(bound(iterable));
+      const depth = push("for");
+      for (const target of targets) bind(depth, target, path);
+      if (split) read.push(bound(tail.slice(split.index)));
+    } else if (keyword === "with") {
+      const depth = push("with");
+      for (const part of topLevel(rest)) {
+        const at = assignAt(part);
+        if (at < 0) return unreadable;
+        read.push(bound(part.slice(at + 1)));
+        for (const name of targetNames(part.slice(0, at))) bind(depth, name);
+      }
+    } else if (keyword === "macro") {
+      const name = /^\s+(\w+)\s*\(/.exec(rest);
+      const end = rest.lastIndexOf(")");
+      if (!name || end < name[0].length) return unreadable;
+      bind(assigning(), name[1]!);
+      const list = rest.slice(name[0].length, end);
+      const depth = push("macro");
+      for (const parameter of [...parameters(list), "caller"]) bind(depth, parameter);
+      read.push(bound(list));
+    } else if (keyword === "call") {
+      const open = rest.search(/\S/);
+      const end = rest[open] === "(" ? closing(rest, open) : -1;
+      if (rest[open] === "(" && end < 0) return unreadable;
+      const list = end < 0 ? "" : rest.slice(open + 1, end);
+      const call = end < 0 ? rest : rest.slice(end + 1);
+      if (!/\)\s*$/.test(call)) return unreadable;
+      read.push(bound(call));
+      const depth = push("call");
+      for (const parameter of [...parameters(list), "caller"]) bind(depth, parameter);
+      read.push(bound(list));
+    } else if (keyword === "set") {
+      const at = assignAt(rest);
+      const target = at < 0 ? rest.split("|")[0]! : rest.slice(0, at);
+      const subscripted = at >= 0 && body.slice(0, body.indexOf("=")).includes("[");
+      if (subscripted || !/^(?:[\w\s,()]*|\s*\w+\.\w+\s*)$/.test(target)) return unreadable;
+      read.push(bound(at < 0 ? rest : rest.slice(at + 1)));
+      const depth = assigning();
+      for (const name of targetNames(target)) bind(depth, name);
+      if (at < 0) push("set", true);
+    } else {
+      read.push(bound(expr));
+      if (keyword === "if" || keyword === "filter" || keyword === "autoescape") push(keyword, true);
+      else if (keyword === "block") push(keyword);
+      else if (keyword === "else" || keyword === "elif") {
+        if (keyword === "else" && top.block === "for") {
+          unbind(top);
+          top.passing = true;
+        } else if (top.block !== "if") return unreadable;
+      } else if (top.block === keyword.slice(3)) unbind(scopes.pop()!); else return unreadable;
+    }
+  }
+  return scopes.length === 1 ? { text: read.join(" "), bare: false } : unreadable;
+}
+
+// Whether `text` reads the path `name`, or any of several, or a member of it, behind any number of `scope` prefixes (a
+// loop body's `parent.`, an event's `event.`). A bare string is one whole path, so it is read from its start and the
+// name must end it or be followed by a member or a subscript.
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A string is asked for many names in a row, so the paths last read are kept for the next ask.
+let lastRead: { text: string; paths: { text: string; bare: boolean } } | null = null;
+const readsPath = (text: string, name: string | string[], scope: string): boolean => {
+  if (lastRead?.text !== text) lastRead = { text, paths: pathText(text) };
+  const paths = lastRead.paths;
+  const [before, after] = paths.bare ? ["^", "(?=$|[.\\[])"] : ["(?<![\\w.])", "(?![\\w])"];
+  const names = (Array.isArray(name) ? name : [name]).map(escaped).join("|");
+  if (names === "") return false;
+  return new RegExp(`${before}(?:${escaped(scope)})*(?:${names})${after}`).test(paths.text);
+};
+
+// Whether a workflow names the channel thread by a name a build before CHANNEL_THREAD_PLATFORM reads as nothing,
+// in any string of it, as AgentFlow's lint reads every string of the workflow: its steps, its variables' defaults and
+// its schemas alike.
+export function holdsChannelThreadNames(workflow: WorkflowSource): boolean {
+  const { added } = threadNames(messageStepIds(workflow));
+  let found = false;
+  eachNode(workflow, (node) => {
+    if (node.node_type === "message" && node.parameters?.channelThread != null) found = true;
+  }, "");
+  eachString(workflow, (text) => {
+    if (readsPath(text, added, "parent.")) found = true;
+  }, "");
+  return found;
+}
+
+// AgentFlow's lint refuses the channel thread's old names in any string of a workflow: a Message step's thread, and a
+// read of trigger.thread_id, trigger.events[i].thread_id, workflow.sender.thread_id or a Message step's output thread_id.
+// A read under an input that copies the event's properties is left to the lint, which sees the workflow's triggers.
+function checkChannelThreadNames(workflow: WorkflowSource, where: string): void {
+  eachNode(workflow, (node, here) => {
+    if (node.node_type === "message" && isObject(node.parameters) && Object.hasOwn(node.parameters, "thread")) {
+      refuse(where, at(at(here, "parameters"), "thread"), renamedThread("thread", "channelThread"));
+    }
+  }, "");
+  const { renames } = threadNames(messageStepIds(workflow));
+  eachString(workflow, (text, here) => {
+    const hit = readsPath(text, renames.map(([read]) => read), "parent.") ? renames.find(([read]) => readsPath(text, read, "parent.")) : undefined;
+    if (hit) refuse(where, here, renamedThread(hit[1], hit[2]));
+  }, "");
 }
 
 // The first platform month whose builds read an Agent step's toolSettings. An older build ignores the member, so a tool
@@ -2007,8 +2365,9 @@ function stepEntity(value: unknown, where: string, pointer: string): unknown {
 }
 
 // What `workflow.sender` holds: the customer a message run answers. Publish refuses a path past these leaves as a
-// broken template reference.
-const SENDER_LEAVES = ["channel", "thread_id", "verified"];
+// broken template reference. It also holds thread_id, the old name of channel_thread_id, which publish accepts and
+// checkChannelThreadNames refuses where it reads the path as AgentFlow's lint does.
+const SENDER_LEAVES = ["channel", "channel_thread_id", "thread_id", "verified"];
 const VERIFIED_LEAVES = ["method", "sub", "email", "name", "phone", "user_id"];
 
 // Publish reads a string as a path only when it is one whole, and otherwise only inside {{ }} and {% %}, so prose
@@ -2025,7 +2384,7 @@ function checkSenderPaths(value: unknown, where: string, pointer: string): void 
       const known = first === undefined || (SENDER_LEAVES.includes(first) && second === undefined) ||
         (first === "verified" && VERIFIED_LEAVES.includes(second!) && rest.length === 0);
       if (!known) {
-        refuse(where, pointer, `${m[0]} names nothing: workflow.sender holds channel, thread_id and verified, and verified holds ${VERIFIED_LEAVES.join(", ")}; it holds no unproved identity`);
+        refuse(where, pointer, `${m[0]} names nothing: workflow.sender holds channel, channel_thread_id and verified, and verified holds ${VERIFIED_LEAVES.join(", ")}; it holds no unproved identity`);
       }
     }
   } else if (Array.isArray(value)) value.forEach((item, i) => checkSenderPaths(item, where, at(pointer, i)));
@@ -2052,6 +2411,7 @@ export function workflowObject(
 
   const nodes = translate(g.nodes, where, "/graph/nodes", { entityId: stepEntity, workflowKey: toolWorkflowKey }) as any[];
   const edges = translate(g.edges, where, "/graph/edges");
+  checkChannelThreadNames(w, where);
   // Before finishNode embeds a Code step's source, which is not read as templates.
   checkSenderPaths(nodes, where, "/graph/nodes");
   eachNode(nodes, (node, pointer) => finishNode(node, where, pointer, configDir, connections), "/graph/nodes");
@@ -2115,7 +2475,29 @@ export function triggerObject(
   }
   if (connected && !("account" in config)) refuse(where, "/config", "a connected_app trigger names its connection with connection: ${param:…}");
   if (trigger.kind === "entity_record") checkMappingFroms(trigger.config?.input_mappings, where);
+  if (isMessageTrigger(trigger)) {
+    eachString(trigger.config, (text, here) => {
+      if (readsPath(text, "properties.thread_id", "event.")) refuse(where, here, renamedThread("properties.thread_id", "properties.channel_thread_id"));
+    }, "/config");
+  }
   return { workflow: `@obj:workflow:${trigger.workflow}`, kind: trigger.kind, enabled: false, config };
+}
+
+function isMessageTrigger(trigger: TriggerSource): boolean {
+  const event = trigger.config?.object_type;
+  return trigger.kind === "connected_app" && typeof event === "string" && event.startsWith("message.");
+}
+
+// Whether a trigger on a message event reads the event's channel_thread_id or continues_channel_thread_id, which a
+// build before CHANNEL_THREAD_PLATFORM does not write.
+export function readsChannelThreadId(trigger: TriggerSource): boolean {
+  let found = false;
+  if (isMessageTrigger(trigger)) {
+    eachString(trigger.config, (text) => {
+      if (readsPath(text, ["properties.channel_thread_id", "properties.continues_channel_thread_id"], "event.")) found = true;
+    }, "");
+  }
+  return found;
 }
 
 // What the install refuses of a schedule trigger: AgentFlow parses a five-field cron (minute hour day month weekday),

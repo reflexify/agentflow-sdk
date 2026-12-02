@@ -122,6 +122,29 @@ them all, so most tests pass while proving nothing about access. Give `sandbox.j
 owner, after the install and before it arms the triggers, on every deploy, so the sandbox holds the access production
 has. "Field security in a test", below, changes it on purpose.
 
+## Calling as a service principal
+
+An app that serves agents (a website chatbot, an MCP client, a partner's agent) is called with a service principal's
+`afk_` key. Test it as that caller, not as a person in the same group: a person shows that the group sits in the right
+record fields, never that a service is let through them.
+
+1. Declare the principal in `sandbox.json` with `credential: true`, in the group the app grants, and with a `unit`
+   when a record scope reads a unit field: `{ "key": "<principal>", "name": "...", "groups": ["<group>"], "credential": true }`.
+2. Call as it over REST with `asPrincipal('<principal>')` from `@reflexify/agentflow-sdk/testing`, beside
+   `as('<handle>')`. For MCP, send the raw key, `principalKey('<principal>')`, as the bearer token.
+3. A group grant's `read` and `list` record scopes of kind `field` or `parent_field` reach the service principals in
+   the group; no write scope does. So assert that the principal lists and reads the records the scope admits and none
+   it does not (`get_record`, `search_records`, and the app's MCP tools), and that a create only a write's record
+   scope would admit is refused.
+4. A workflow tool's steps read as the caller only when its `runAs` is `initiator`. A tool with a fixed run-as account
+   reads as that account, so through it a test checks who may start the tool, not the record scope.
+
+The key lives only in `.agentflow/sandbox.json`; the CLI never prints it. If it is lost or leaked, or the principal was
+declared without `credential`, `pnpm exec agentflow-app sandbox key --principal <principal>` issues a fresh one, writes
+it to the file and makes the earlier ones stop working, without recreating the sandbox. An AgentFlow too old for that
+answers `SANDBOX_KEY_UNSUPPORTED`. A state file an older CLI wrote has no `credentials`: `asPrincipal` and `principalKey` then say to run
+`sandbox key`; for a key `sandbox.json` does not declare, they name the declared ones.
+
 ## Typed keys: `idsByKey`, or `getAppObjects` through `as`
 
 `GET /app/objects` answers an installed app's own code, and refuses anyone else with `APP_CALLER_REQUIRED`. A test's
@@ -391,14 +414,14 @@ structure (who it goes to, its subject, that its `in_reply_to` names the message
 
 ## Testing inbound messages
 
-`agentflow-app sandbox message-in --connection <key> --from <sender> [--thread-key <key>] [--text <text>]
+`agentflow-app sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]
 [--verified-email <address>] [--verified-phone <number>] [--file <path>]...` delivers a message to the sandbox's `loopback` connection `<key>` that
 has a `channel` (`sandbox-json.md`, "Connections"), as a messaging provider would: it is recorded as
 `message.received` on the connection's channel and starts the app's `message.received` workflows through the same
 settle and dispatch as a message a webhook relay posts.
 
 - **The thread.** Messages with one `--thread-key` share a channel thread while it is open, and each event carries its
-  id as `thread_id`. Without `--thread-key`, the sender's value is the key, so one sender's messages share a thread. A
+  id as `channel_thread_id`. Without `--thread-key`, the sender's value is the key, so one sender's messages share a thread. A
   blank key is refused.
 - **The sender.** `--from` is required. A value with an `@` is an `email` identity, a `+` and up to 15 digits a
   `phone`, anything else a `handle`; `from_kind` and `from_value` repeat it. `--verified-email bob@example.com` puts
@@ -409,6 +432,11 @@ settle and dispatch as a message a webhook relay posts.
   sender verified by phone. AgentFlow judges both values, and refuses an address it cannot read as an email, or a
   number that is not a `+` and up to 15 digits, with `VALIDATION_ERROR` naming `verified_email` or `verified_phone`.
   An AgentFlow older than this flag refuses `verified_phone` as a member it does not take.
+- **The business address.** `--to support@acme.com` is the address the customer wrote to, the event's `to`, which
+  the thread records as its business end. Without it the thread has none, so it never moves to another connection
+  and a new thread never names one it continues: give `--to` to test a conversation that follows a connection
+  serving the address (the loopback's `serves` in `sandbox.json`) or a thread's `continues_channel_thread_id`.
+  AgentFlow refuses a blank or overlong value with `VALIDATION_ERROR` naming `to`. A chat connection takes no `--to`.
 - **The content.** `--text`, at least one `--file`, or both. Each `--file` is attached under its base name, with a
   content type read from its extension (a generic binary type when unknown), and their sizes add up to at most
   5 MiB. They are stored as files and listed in the event's `attachments` only when a trigger of the app will start on
@@ -418,11 +446,11 @@ settle and dispatch as a message a webhook relay posts.
   line as long as that `--text` before the CLI starts (Linux takes 128 KiB in one argument, macOS 1 MiB in all of
   them), so a test of a message too big to send gives `--file` attachments over 5 MiB.
 - **The answer.** The command prints `recorded <event id> on thread <thread id>`; `--json` prints AgentFlow's answer,
-  `{"event_id": "…", "thread_id": "…"}`. A connection that is not a loopback with a channel is `NOT_FOUND`, and a
-  sandbox that is gone is `SANDBOX_NOT_LIVE`.
+  `{"event_id": "…", "thread_id": "…"}`, whose `thread_id` is the id a workflow reads as `trigger.channel_thread_id`.
+  A connection that is not a loopback with a channel is `NOT_FOUND`, and a sandbox that is gone is `SANDBOX_NOT_LIVE`.
 
 The route underneath is `POST /api/v1/sandboxes/{sandbox_id}/connections/{connection_id}/messages`, called with
-`AGENTFLOW_SANDBOX_KEY`, with the body `{"from", "thread_key"?, "text"?, "verified_email"?, "verified_phone"?, "attachments"?}`
+`AGENTFLOW_SANDBOX_KEY`, with the body `{"from", "to"?, "thread_key"?, "text"?, "verified_email"?, "verified_phone"?, "attachments"?}`
 (`attachments` as for `mail-in`).
 
 ```ts
@@ -443,9 +471,10 @@ it('starts the intake workflow on the sender\'s thread', async () => {
 sent on that connection, newest first, one line each: the time, `thread <thread id>`, `to <value>` when the step named
 someone rather than replying on a thread, and the text on one line; `nothing sent` when there is none. With `--json`
 it prints `{"sends": [...]}`, each send holding `outbound_id`, `sent_at`, `thread_id`, `channel`, `to` (`{kind, value}`,
-or `null` for a reply), `text`, `attachment_ids` and `instance_id` (the run that sent it). A reply that a workflow on
-`message.received` sends with `thread: "{{ trigger.thread_id }}"` (or an input mapped from the event's `thread_id`) is
-listed on the thread `message-in` printed. A step sends once per visit, so a retried run does not list a reply twice,
+or `null` for a reply), `text`, `attachment_ids` and `instance_id` (the run that sent it); a send's `thread_id` is the
+id a workflow reads as `channel_thread_id`. A reply that a workflow on `message.received` sends with
+`channelThread: "{{ trigger.channel_thread_id }}"` (or an input mapped from the event's `channel_thread_id`) is listed
+on the thread `message-in` printed. A step sends once per visit, so a retried run does not list a reply twice,
 and a test run sends nothing. The route underneath is
 `GET /api/v1/sandboxes/{sandbox_id}/connections/{connection_id}/messages-out`.
 
@@ -606,6 +635,12 @@ fixed:
 - **The kit's waits**, `waitForRun` and `waitForTask`, give up after 120 s unless you pass `{ timeout }`; Vitest's own
   `expect.poll` after 1 s.
 
+- **A records query right after a write** can miss the record for a few seconds: on a deployment that searches with
+  OpenSearch, the query reads an index that trails the store (about 1.5 s typically, about 2 s at p95, more while
+  the deployment re-indexes; no bound is promised). A read by id and a count without `q` see the write at once. So a test that
+  lists right after it writes polls the query with a deadline (`await expect.poll(() => query(...), { timeout:
+  30_000 }).toEqual(...)`), never a single read and never a fixed sleep; a test that only needs the record reads it by id.
+
 So wait with a deadline and plan **a minute for each wait**: the run to reach its Human step, then the record to show
 what the run wrote. Never wait a fixed time. A sandbox itself lives 7 days (`sandbox create --ttl-days` sets 1 to 30).
 
@@ -641,7 +676,8 @@ deployment's state"). Then read the failure in this order:
    step, the record's position in a list write (`item`), and a `reason` by `kind`
    (`initial_status_not_allowed`, `transition_not_allowed`, `reference_invalid`, `key_member_missing`,
    `field_not_found`, for a Code step `code_not_run`, `code_outcome_unknown` and `code_program_failed`, and for an
-   Agent step `agent_output_ceiling_reached` with `AGENT_OUTPUT_TRUNCATED`, which name no entity). Every person who may see the run and read the definition of each entity it names sees it, in an
+   Agent step `agent_output_ceiling_reached` with `AGENT_OUTPUT_TRUNCATED`, and for a Message step `thread_closed`
+   with `MESSAGE_THREAD_CLOSED` and the thread's `closed_reason` when it has one, which name no entity). Every person who may see the run and read the definition of each entity it names sees it, in an
    installed app's run too, and so does each For Each child in `for_each_children[]`; the app itself reads it in the answer to a start it made and that
    start's replay, and never where it would name a field the app's ceiling hides. It names no status a record held.
    A failure AgentFlow cannot state in names, such as a Code step's raised exception, has none. A Code step's other

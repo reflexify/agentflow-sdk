@@ -45,6 +45,7 @@ export type SandboxState = {
     };
     chat?: Record<string, ChatConnection>;
     chat_sessions?: Record<string, Record<string, ChatSession>>;
+    credentials?: Record<string, string>;
 };
 export declare const STATE_FILE = ".agentflow/sandbox.json";
 export declare function refuseTracked(cwd: string): void;

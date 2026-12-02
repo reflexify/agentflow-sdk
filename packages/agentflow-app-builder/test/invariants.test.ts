@@ -699,14 +699,17 @@ describe("an entity's source", () => {
   });
 
   it("a connection parameter's category must be one a source reads through", () => {
-    const refusal = (category: string | undefined) => {
+    const refusal = (category: string | undefined, multiple = false) => {
       const entities = new Map<string, EntitySource>(Object.entries(erp()));
       return () =>
-        entityInvariants(entities.get("vendor")!, erpParams, entities, "entities/vendor.json", new Map([["erp", category]]));
+        entityInvariants(entities.get("vendor")!, erpParams, entities, "entities/vendor.json", new Map([["erp", { category, multiple }]]));
     };
     for (const category of ["erp", "crm", undefined]) expect(refusal(category)).not.toThrow();
     expect(refusal("email")).toThrow(
       "entities/vendor.json#/source/connection: erp is an email connection, which a source cannot read through (crm or erp)",
+    );
+    expect(refusal("erp", true)).toThrow(
+      "entities/vendor.json#/source/connection: erp holds a set of connections (multiple), and a source uses one connection: give it a parameter without multiple",
     );
   });
 

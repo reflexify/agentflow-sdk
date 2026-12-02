@@ -11,6 +11,7 @@ export type SandboxFile = {
         user_id: string;
         token: string;
     }>;
+    credentials?: Record<string, string>;
     ids: {
         groups: Record<string, string>;
         units: Record<string, string>;

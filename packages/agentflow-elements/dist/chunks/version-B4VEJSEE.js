@@ -3918,6 +3918,11 @@ var $a = class {
 	},
 	{
 		method: "POST",
+		path: "/sandboxes/{sandbox_id}/service-principals/{service_principal_id}/credentials",
+		idempotent: !1
+	},
+	{
+		method: "POST",
 		path: "/sandboxes/{sandbox_id}/sign-in-links",
 		idempotent: !1
 	},
@@ -4419,7 +4424,7 @@ var qo = {
 };
 //#endregion
 //#region src/version.ts
-var Yo = "0.17.0";
+var Yo = "0.18.0";
 function Xo(e, t) {
 	if (typeof e != "string") return !0;
 	let n = e.split(".").map((e) => Number.parseInt(e, 10) || 0), r = t.split(".").map((e) => Number.parseInt(e, 10) || 0);

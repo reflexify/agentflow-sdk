@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildPackage } from "../src/build.js";
-import { actionObject, merge, triggerObject } from "../src/index.js";
+import { actionObject, CONNECTION_SET_PLATFORM, merge, triggerObject } from "../src/index.js";
 import {
-  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, checkGraph, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
+  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, checkGraph, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
   recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
   type CodeOptions, type SigningOptions,
 } from "../src/workflow.js";
@@ -624,26 +624,204 @@ describe("a step's connection is a parameter", () => {
       .toThrow("trigger t#/config: a connected_app trigger names its connection with connection: ${param:…}");
   });
   it("message writes a Message step that sends through a messaging parameter and needs 2027.08", () => {
-    const reply = message("reply", "Reply", { connection: "chat", thread: "{{ trigger.thread_id }}", text: "Thanks, {{ trigger.from_value }}" });
-    expect(reply.node_type).toBe("message");
-    expect(reply.parameters).toEqual({
-      id: "reply", label: "Reply", connection: "${param:chat}", thread: "{{ trigger.thread_id }}", text: "Thanks, {{ trigger.from_value }}",
-    });
     const first = message("hello", "Hello", { connection: "chat", to: "{{ input.phone }}", attachments: [{ fromExpr: "nodes.letter.output" }], typing: true });
+    expect(first.node_type).toBe("message");
     expect(first.parameters).toEqual({
       id: "hello", label: "Hello", connection: "${param:chat}", to: "{{ input.phone }}", text: "", attachments: [{ fromExpr: "nodes.letter.output" }], typing: true,
     });
-    const signed = message("desk", "Desk", { connection: "chat", thread: "{{ trigger.thread_id }}", text: "Hi", author: "person", authorDisplay: "{{ workflow.requester.name }}" });
+    const signed = message("desk", "Desk", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", text: "Hi", author: "person", authorDisplay: "{{ workflow.requester.name }}" });
     expect(signed.parameters).toMatchObject({ author: "person", authorDisplay: "{{ workflow.requester.name }}" });
-    const typingOnly = message("typing", "Typing", { connection: "chat", thread: "{{ trigger.thread_id }}", typing: true });
-    expect(typingOnly.parameters).toEqual({ id: "typing", label: "Typing", connection: "${param:chat}", thread: "{{ trigger.thread_id }}", text: "", typing: true });
-    const files = build(reply)();
+    const typingOnly = message("typing", "Typing", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", typing: true });
+    expect(typingOnly.parameters).toEqual({ id: "typing", label: "Typing", connection: "${param:chat}", channelThread: "{{ trigger.channel_thread_id }}", text: "", typing: true });
+    const files = build(first)();
     expect(JSON.parse(files["objects/workflow/one.json"]!).nodes[1].parameters.connection).toBe("@param:chat");
     expect(MESSAGE_PLATFORM).toBe("2027.08");
     expect(JSON.parse(files["manifest.json"]!).minPlatformVersion).toBe("2027.08");
   });
+  it("message() writes channelThread and raises the month", () => {
+    const step = message("reply", "Reply", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", text: "hi" });
+    expect(step.parameters.channelThread).toBe("{{ trigger.channel_thread_id }}");
+    expect(step.parameters).not.toHaveProperty("thread");
+    const files = build(step)();
+    expect(JSON.parse(files["objects/workflow/one.json"]!).nodes[1].parameters.channelThread).toBe("{{ trigger.channel_thread_id }}");
+    expect(CHANNEL_THREAD_PLATFORM).toBe("2028.02");
+    expect(JSON.parse(files["manifest.json"]!).minPlatformVersion).toBe(CHANNEL_THREAD_PLATFORM);
+  });
+  it("message() refuses the old thread member", () => {
+    expect(() => message("r", "R", { connection: "c", thread: "x", text: "t" } as never)).toThrow(
+      "message step r#/parameters/thread: thread is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write channelThread",
+    );
+  });
+  // A workflow of one Start and one End whose graph declares a variable with this default.
+  const withVariable = (value: string) => () => {
+    const w = workflow(
+      "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", [start(), end("done", "Done")], edges(["e1", "start", "done"])),
+    );
+    const g = w.graph as Record<string, unknown>;
+    return buildPackage({
+      configDir: dir,
+      sections: merge([{ workflows: { one: { ...w, graph: { ...g, variables: [{ name: "thread", type: "text", default: value }] } } } }], ["one"]),
+    });
+  };
+  it("raises the month for each new name of the channel thread, in a loop's body, a variable's default and a schema too", () => {
+    const month = (step: ReturnType<typeof node>, after?: ReturnType<typeof node>) => {
+      const steps = after ? [step, after] : [step];
+      const w = workflow(
+        "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+        graph("Tiny", [start(), ...steps, end("done", "Done")],
+          edges(...["start", ...steps.map((s) => s.id)].map((from, i, line): [string, string, string] => [`e${i}`, from, line[i + 1] ?? "done"]))),
+      );
+      return JSON.parse(buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w } }], ["one"]) })["manifest.json"]!).minPlatformVersion;
+    };
+    const reads = (path: string) => setvar("who", "Who", [["who", ref(path)]]);
+    const says = (template: string) => setvar("say", "Say", [["say", tpl(template)]]);
+    const sent = message("sent", "Sent", { connection: "chat", to: "{{ input.phone }}", text: "Hi" });
+    const inLoop = (step: ReturnType<typeof node>) =>
+      node("each", "Each", "for_each", {
+        listSource: "input.items", itemAlias: "item", mode: "parallel",
+        body: asBody(graph("Body", [start(), step, end("be", "Done")], edges(["b0", "start", step.id], ["b1", step.id, "be"]))),
+      });
+    expect(month(says("{{ trigger.channel_thread_id }}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(reads("workflow.sender.channel_thread_id"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(sent, reads("nodes.sent.output.channel_thread_id"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(sent, says("on {{ nodes.sent.output.channel }}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(inLoop(says("{{ parent.trigger.channel_thread_id }}")))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(sent)).toBe(MESSAGE_PLATFORM);
+    expect(month(sent, says("Never quote trigger.channel_thread_id or nodes.sent.output.channel to anyone."))).toBe(MESSAGE_PLATFORM);
+    expect(month(says("Hello"), reads("nodes.say.output.channel"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{{ trigger.channel_thread_ids }}"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{{ trigger.events[0].channel_thread_id }}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{{ trigger.continues_channel_thread_id }}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{{ trigger.events[0].continues_channel_thread_id }}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{{ x | default('trigger.channel_thread_id') }}"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(reads("https://h/trigger.channel_thread_id"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{% for trigger in x|sort %}{{ trigger.channel_thread_id }}{% endfor %}"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{# {{ trigger.channel_thread_id }} #}"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{% with trigger = 1, y = trigger.channel_thread_id %}{% endwith %}"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(says("{% for (e) in trigger.events %}{{ e.channel_thread_id }}{% endfor %}"))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(JSON.parse(withVariable("{{ trigger.channel_thread_id }}")()["manifest.json"]!).minPlatformVersion).toBe(CHANNEL_THREAD_PLATFORM);
+    const withInput = workflow(
+      "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", [start(), end("done", "Done")], edges(["e1", "start", "done"])),
+      { type: "object", properties: { thread: { type: "string", default: "{{ trigger.channel_thread_id }}" } } },
+    );
+    const built = buildPackage({ configDir: dir, sections: merge([{ workflows: { one: withInput } }], ["one"]) });
+    expect(JSON.parse(built["manifest.json"]!).minPlatformVersion).toBe(CHANNEL_THREAD_PLATFORM);
+  });
+  it("refuses each old name of the channel thread, naming the new one", () => {
+    const one = (...steps: ReturnType<typeof node>[]) => () => {
+      const w = workflow(
+        "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+        graph("Tiny", [start(), ...steps, end("done", "Done")],
+          edges(...["start", ...steps.map((s) => s.id)].map((from, i, line): [string, string, string] => [`e${i}`, from, line[i + 1] ?? "done"]))),
+      );
+      return buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w } }], ["one"]) });
+    };
+    const renamed = (old: string, now: string) => `${old} is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write ${now}`;
+    const sent = message("sent", "Sent", { connection: "chat", to: "{{ input.phone }}", text: "Hi" });
+    const loop = (step: ReturnType<typeof node>) =>
+      node("each", "Each", "for_each", {
+        listSource: "input.items", itemAlias: "item", mode: "parallel",
+        body: asBody(graph("Body", [start(), step, end("be", "Done")], edges(["b0", "start", step.id], ["b1", step.id, "be"]))),
+      });
+    const handWritten = node("reply", "Reply", "message", { connection: "${param:chat}", thread: "{{ trigger.channel_thread_id }}", text: "Hi" });
+    const rows: [string, () => unknown, string][] = [
+      ["a template", one(setvar("say", "Say", [["say", tpl("Thread {{ trigger.thread_id }}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.thread_id", "trigger.channel_thread_id")}`],
+      ["a reference", one(setvar("who", "Who", [["who", ref("workflow.sender.thread_id")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("workflow.sender.thread_id", "workflow.sender.channel_thread_id")}`],
+      ["a Message step's output", one(sent, setvar("who", "Who", [["who", ref("nodes.sent.output.thread_id")]])),
+        `workflow one#/graph/nodes/2/parameters/assignments/0/value: ${renamed("nodes.sent.output.thread_id", "nodes.sent.output.channel_thread_id")}`],
+      ["a loop body's parent read", one(loop(setvar("say", "Say", [["say", tpl("{{ parent.trigger.thread_id }}")]]))),
+        `workflow one#/graph/nodes/1/parameters/body/nodes/1/parameters/assignments/0/value: ${renamed("trigger.thread_id", "trigger.channel_thread_id")}`],
+      ["a hand-written Message step's thread", one(handWritten),
+        `workflow one#/graph/nodes/1/parameters/thread: ${renamed("thread", "channelThread")}`],
+      ["a graph variable's default", withVariable("{{ trigger.thread_id }}"),
+        `workflow one#/graph/variables/0/default: ${renamed("trigger.thread_id", "trigger.channel_thread_id")}`],
+      ["an event of a grouped read", one(setvar("say", "Say", [["say", tpl("{{ trigger.events[0].thread_id }}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.events[i].thread_id", "trigger.events[i].channel_thread_id")}`],
+      ["a loop over a grouped read", one(setvar("say", "Say", [["say", tpl("{% for e in trigger.events %}{{ e.thread_id }}{% endfor %}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.events[i].thread_id", "trigger.events[i].channel_thread_id")}`],
+      ["a quoted subscript", one(setvar("say", "Say", [["say", tpl("{{ trigger['thread_id'] }}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.thread_id", "trigger.channel_thread_id")}`],
+      ["a loop with whitespace control", one(setvar("say", "Say", [["say", tpl("{%- for e in trigger.events -%}{{ e.thread_id }}{%- endfor %}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.events[i].thread_id", "trigger.events[i].channel_thread_id")}`],
+      ["a sender read in a template", one(setvar("say", "Say", [["say", tpl("{{ workflow.sender.thread_id }}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("workflow.sender.thread_id", "workflow.sender.channel_thread_id")}`],
+      ["a template that sets a namespace's member", one(setvar("say", "Say", [["say", tpl("{% set ns = namespace(n=0) %}{% set ns.n = 1 %}{{ trigger.thread_id }}")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.thread_id", "trigger.channel_thread_id")}`],
+      ["a bare grouped reference", one(setvar("who", "Who", [["who", ref("trigger.events[0].thread_id")]])),
+        `workflow one#/graph/nodes/1/parameters/assignments/0/value: ${renamed("trigger.events[i].thread_id", "trigger.events[i].channel_thread_id")}`],
+    ];
+    for (const [name, build_, expected] of rows) expect(build_, name).toThrow(expected);
+    for (const accepted of [
+      tpl("{{ x | default('trigger.thread_id') }}"),
+      ref("a/trigger.thread_id"),
+      ref("https://h/trigger.thread_id"),
+      ref("trigger.thread_id:x"),
+      ref("trigger.thread_id-x"),
+      ref("trigger.thread_id/x"),
+      tpl("{{ subject.record.thread_id }}"),
+      tpl("{% for e in trigger.events %}{{ subject.record.thread_id }}{% endfor %}"),
+      tpl("{% for e in trigger.events|reverse %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{% for e in trigger.events or [] %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{% for e in trigger.events %}{% set e = other %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{% for e in trigger.events %}{% else %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{% for trigger in x|sort %}{{ trigger.thread_id }}{% endfor %}"),
+      tpl("{% set trigger = subject.record %}{{ trigger.thread_id }}"),
+      tpl("{% with workflow = x %}{{ workflow.sender.thread_id }}{% endwith %}"),
+      tpl("{% for e in trigger.events + [x] %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{# {% for e in trigger.events %} #}{{ e.thread_id }}"),
+      tpl("{% raw %}{{ trigger.thread_id }}{% endraw %}"),
+      tpl('{{ "{{ trigger.thread_id }}" }}'),
+      tpl("{% for e in trigger.events %}{% if c %}{% endfor %}{{ e.thread_id }}"),
+      tpl("{% for e in trigger.events %}{% with x = 1 %}{% endfor %}{% endwith %}{{ e.thread_id }}"),
+      tpl("{% for e in trigger.events %}{% for e in subject.record.items if e.thread_id %}{% endfor %}{% endfor %}"),
+      tpl("{% for e in trigger.events %}{% macro m(e) %}{{ e.thread_id }}{% endmacro %}{% endfor %}"),
+      tpl("{% with trigger = 1, y = trigger.thread_id %}{% endwith %}"),
+      tpl("{% for e in trigger.events %}{% with e = 1, y = e.thread_id %}{% endwith %}{% endfor %}"),
+      tpl("{% macro m(trigger=trigger.thread_id) %}{% endmacro %}"),
+      tpl("{% for e in trigger.events %}{% macro m(e, y=e.thread_id) %}{% endmacro %}{% endfor %}"),
+      tpl("{% call(trigger, y=trigger.thread_id) m() %}{% endcall %}"),
+      tpl("{% for x in xs %}{% else %}{% set trigger = 1 %}{% endfor %}{{ trigger.thread_id }}"),
+      tpl("{% with a = x[y[0]], trigger = 1 %}{{ trigger.thread_id }}{% endwith %}"),
+      tpl("{% macro m(a=[[1]], trigger=1) %}{{ trigger.thread_id }}{% endmacro %}"),
+      tpl("{% call(a=x[y[0]], trigger=1) m() %}{{ trigger.thread_id }}{% endcall %}"),
+      tpl("{% for e in trigger.events %}{% with a = [[1]], e = 1 %}{{ e.thread_id }}{% endwith %}{% endfor %}"),
+      tpl("{% macro m(rows=[[1, 2]], parent=none) %}{{ parent.trigger.thread_id }}{% endmacro %}"),
+      tpl("{% with a = [f(x[0])], trigger = 1 %}{{ trigger.thread_id }}{% endwith %}"),
+      tpl("{% macro m(a=x[f(y[0])], trigger=1) %}{{ trigger.thread_id }}{% endmacro %}"),
+      tpl("{% call(a=[{'k': [1]}], trigger=1) m() %}{{ trigger.thread_id }}{% endcall %}"),
+      tpl("{% for e in trigger.events %}{% with a = [f(x[0])], e = 1 %}{{ e.thread_id }}{% endwith %}{% endfor %}"),
+      tpl("{% for e, in trigger.events %}{{ e.thread_id }}{% endfor %}"),
+      tpl("{% with a = x], trigger = 1 %}{{ trigger.thread_id }}{% endwith %}"),
+    ]) expect(one(setvar("say", "Say", [["say", accepted]])), accepted.value).not.toThrow();
+    expect(one(setvar("say", "Say", [["say", tpl("Never quote trigger.thread_id to anyone.")]]))).not.toThrow();
+    expect(one(setvar("say", "Say", [["say", lit("Hello")]]), setvar("who", "Who", [["who", ref("nodes.say.output.thread_id")]]))).not.toThrow();
+  });
+  it("a message trigger reads the event's channel_thread_id, which raises the month, and is refused its old name", () => {
+    const answer = setvar("say", "Say", [["say", lit("hi")]]);
+    const w = workflow(
+      "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", [start(), answer, end("done", "Done")], edges(["e1", "start", "say"], ["e2", "say", "done"])),
+    );
+    const triggered = (config: Record<string, unknown>, objectType = "message.received", connection = "chat") => () =>
+      buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w }, triggers: { inbound: { workflow: "one", kind: "connected_app",
+        config: { connection: `\${param:${connection}}`, object_type: objectType, change_kind: "created", ...config } } } }], ["one"]) });
+    const month = (build_: () => Record<string, string>) => JSON.parse(build_()["manifest.json"]!).minPlatformVersion;
+    expect(month(triggered({ input_mappings: [{ from: "properties.channel_thread_id", to: "thread" }] }))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(triggered({ filter: { "!!": [{ var: "event.properties.channel_thread_id" }] } }))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(triggered({ input_mappings: [{ from: "event.properties.continues_channel_thread_id", to: "earlier" }] }))).toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(triggered({ input_mappings: [{ from: "properties.text", to: "text" }] }))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(month(triggered({ input_mappings: [{ from: "properties.channel_thread_id", to: "thread" }] }, "email.received", "inbox"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] })).toThrow(
+      "trigger inbound#/config/input_mappings/0/from: properties.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write properties.channel_thread_id",
+    );
+    expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] }, "email.received", "inbox")).not.toThrow();
+  });
   it("refuses a Message step bound to a parameter that is not a messaging connection", () => {
-    const reply = (connection: string) => message("reply", "Reply", { connection, thread: "{{ trigger.thread_id }}", text: "Thanks" });
+    const reply = (connection: string) => message("reply", "Reply", { connection, to: "{{ input.phone }}", text: "Thanks" });
     expect(build(reply("inbox"))).toThrow(`${at_("/connection")}: inbox is an email connection, which a Message step cannot send through (messaging)`);
     expect(build(reply("any_account"))).toThrow(
       `${at_("/connection")}: any_account declares no category, and a Message step sends only through a messaging connection: give it category messaging`,
@@ -653,7 +831,7 @@ describe("a step's connection is a parameter", () => {
     );
   });
   it("raises the month for a Message step inside a For Each", () => {
-    const reply = message("reply", "Reply", { connection: "chat", thread: "{{ trigger.thread_id }}", text: "Thanks" });
+    const reply = message("reply", "Reply", { connection: "chat", to: "{{ item.phone }}", text: "Thanks" });
     const body = asBody(graph("Body", [start(), reply, end("be", "Done")], edges(["b0", "start", "reply"], ["b1", "reply", "be"])));
     const loop = node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel", body });
     const files = build(loop)();
@@ -810,7 +988,7 @@ describe("a step's connection is a parameter", () => {
   });
   it("refuses a workflow.sender path that names nothing", () => {
     const reads = (path: string) => setvar("who", "Who", [["who", ref(path)]]);
-    for (const path of ["workflow.sender", "workflow.sender.channel", "workflow.sender.verified", "workflow.sender.verified.phone"]) {
+    for (const path of ["workflow.sender", "workflow.sender.channel", "workflow.sender.channel_thread_id", "workflow.sender.verified", "workflow.sender.verified.phone"]) {
       expect(build(reads(path)), path).not.toThrow();
     }
     const template = (value: string) => build(node("t", "T", "set_variable", { assignments: [{ target: "x", kind: "template", value }] }));
@@ -820,8 +998,11 @@ describe("a step's connection is a parameter", () => {
     // Prose outside a template is not read as a path, as publish does not read it.
     expect(template("Never quote workflow.sender.value to the owner.")).not.toThrow();
     for (const path of ["workflow.sender.value", "workflow.sender.verified.value", "workflow.sender.channel.kind"]) {
-      expect(build(reads(path)), path).toThrow(`${path} names nothing: workflow.sender holds channel, thread_id and verified`);
+      expect(build(reads(path)), path).toThrow(`${path} names nothing: workflow.sender holds channel, channel_thread_id and verified`);
     }
+    expect(build(reads("workflow.sender.thread_id"))).toThrow(
+      "workflow.sender.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write workflow.sender.channel_thread_id",
+    );
   });
   it("refuses an Agent step that names an agent and carries a profile of its own, or recalls memory with no agent", () => {
     const ask = (parameters: Record<string, unknown>) => node("ask", "Ask", "agent", { promptTemplate: "Answer.", ...parameters });
@@ -848,9 +1029,11 @@ describe("a step's connection is a parameter", () => {
   it("refuses a Message step that names no one, sends nothing or names its connection otherwise", () => {
     const where = "message step reply#/parameters";
     const rows: [string, () => unknown, string][] = [
-      ["no thread or recipient", () => message("reply", "Reply", { connection: "chat", text: "Hi" }), `${where}/thread: `],
-      ["a blank thread", () => message("reply", "Reply", { connection: "chat", thread: " ", text: "Hi" }), `${where}/thread: `],
-      ["nothing to send", () => message("reply", "Reply", { connection: "chat", thread: "{{ trigger.thread_id }}" }), `${where}/text: `],
+      ["no thread or recipient", () => message("reply", "Reply", { connection: "chat", text: "Hi" }),
+        `${where}/channelThread: a Message step replies on a channel thread, such as channelThread: "{{ trigger.channel_thread_id }}", or sends to someone with to`],
+      ["a blank thread", () => message("reply", "Reply", { connection: "chat", channelThread: " ", text: "Hi" }), `${where}/channelThread: `],
+      ["a thread that is not a template", () => message("reply", "Reply", { connection: "chat", channelThread: 7, text: "Hi" } as never), `${where}/channelThread: channelThread is a template string`],
+      ["nothing to send", () => message("reply", "Reply", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}" }), `${where}/text: `],
       ["a sentinel connection", () => message("reply", "Reply", { connection: "${param:chat}", to: "x", text: "Hi" }), `${where}/connection: `],
       ["a provider", () => message("reply", "Reply", { connection: "chat", to: "x", text: "Hi", provider: "webhook" } as never), `${where}/provider: `],
       ["a misspelt member", () => message("reply", "Reply", { connection: "chat", to: "x", txt: "Hi" } as never), `${where}/txt: `],
@@ -862,7 +1045,7 @@ describe("a step's connection is a parameter", () => {
     const pair = node("reply", "Reply", "message", { connection: { provider: "webhook", externalAccountId: "relay" }, to: "x", text: "Hi" });
     expect(build(pair)).toThrow(`${at_("/connection")}: a Message step names its connection with connection: \${param:…}`);
     const misspelt = message("reply", "Reply", { connection: "chat", to: "x", text: "Hi" });
-    misspelt.parameters.thraed = "{{ trigger.thread_id }}";
+    misspelt.parameters.thraed = "{{ trigger.channel_thread_id }}";
     expect(build(misspelt)).toThrow(`${at_("/thraed")}: `);
   });
   it("a parameter's uses must suit its category", () => {
@@ -873,6 +1056,63 @@ describe("a step's connection is a parameter", () => {
     expect(build(lookup({ connection: "${param:any_account}" }))).toThrow(
       `${at_("/connection")}: any_account declares no category, and an Integration step's object and operation mean something only on one kind of connection: give it category crm or erp`,
     );
+  });
+});
+
+describe("a connection set", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
+  fs.cpSync(configDir, dir, { recursive: true });
+  const manifest = path.join(dir, "package-manifest.json");
+  const source = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  source.parameters.push(
+    { key: "channels", type: "connection_ref", required: true, label: "Channels", category: "messaging", multiple: true },
+    { key: "erps", type: "connection_ref", required: true, label: "ERPs", category: "erp", multiple: true },
+    { key: "inboxes", type: "connection_ref", required: true, label: "Inboxes", category: "email", multiple: true },
+  );
+  fs.writeFileSync(manifest, JSON.stringify(source));
+  const build = (step?: ReturnType<typeof node>, connection = "channels") => () => {
+    const steps = step ? [start(), step, end("done", "Done")] : [start(), end("done", "Done")];
+    const w = workflow(
+      "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", steps, step ? edges(["e1", "start", step.id], ["e2", step.id, "done"]) : edges(["e1", "start", "done"])),
+    );
+    const triggers = { inbound: { workflow: "one", kind: "connected_app",
+      config: { connection: `\${param:${connection}}`, object_type: "message.received", change_kind: "created" } } };
+    return buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w }, triggers }], ["one"]) });
+  };
+  const at_ = (pointer: string) => `workflow one#/graph/nodes/1/parameters${pointer}`;
+
+  it("a trigger and a Message step may name a multiple parameter, an Integration step and an Email step may not", () => {
+    const files = build(message("reply", "Reply", { connection: "channels", channelThread: "{{ trigger.channel_thread_id }}", text: "Hi" }))();
+    expect(JSON.parse(files["objects/trigger/inbound.json"]!).config.account).toBe("@param:channels");
+    expect(JSON.parse(files["objects/workflow/one.json"]!).nodes[1].parameters.connection).toBe("@param:channels");
+    const set = (key: string, place: string) => `${key} holds a set of connections (multiple), and ${place} uses one connection: give it a parameter without multiple`;
+    expect(build(integration("lookup", "Look up", { connection: "erps", operation: "get", objectType: "vendor", identityField: "erp_id" })))
+      .toThrow(`${at_("/connection")}: ${set("erps", "an Integration step")}`);
+    expect(build(node("mail", "Mail", "email", { email: { connection: "${param:inboxes}" } })))
+      .toThrow(`${at_("/email/connection")}: ${set("inboxes", "an Email step")}`);
+  });
+
+  it("a package with a multiple parameter is raised to 2028.02", () => {
+    expect(CONNECTION_SET_PLATFORM).toBe("2028.02");
+    expect(JSON.parse(build()()["manifest.json"]!).minPlatformVersion).toBe(CONNECTION_SET_PLATFORM);
+  });
+
+  it("refuses multiple on a parameter that is not a connection, and a multiple that is not true", () => {
+    const declared = (parameter: Record<string, unknown>) => () => {
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
+      fs.cpSync(dir, other, { recursive: true });
+      const file = path.join(other, "package-manifest.json");
+      const changed = JSON.parse(fs.readFileSync(file, "utf8"));
+      changed.parameters.push(parameter);
+      fs.writeFileSync(file, JSON.stringify(changed));
+      return buildPackage({ configDir: other, sections: merge([{ workflows: { one: tiny("one") } }], ["one"]) });
+    };
+    const index = source.parameters.length;
+    expect(declared({ key: "who", type: "group_ref", required: true, label: "Who", multiple: true }))
+      .toThrow(`package-manifest.json#/parameters/${index}/multiple: only a connection_ref parameter holds a set`);
+    expect(declared({ key: "more", type: "connection_ref", required: true, label: "More", multiple: false }))
+      .toThrow(`package-manifest.json#/parameters/${index}/multiple: write multiple: true, or leave it out`);
   });
 });
 

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { stringFlag, usage } from "../command.js";
 import { createDeployment, deploymentOf, endedMessage, planWarningLines, readSealed, recentDeployments, releaseOf, sealedFile, statusWord, waitFor, } from "../deploy.js";
@@ -17,7 +18,7 @@ import { readDependencies } from "./dependencies.js";
 import { applyFieldSecurity, outcomeLine, planFieldSecurity, requireFieldSecurityFits, } from "./field-security.js";
 import { requireParametersFit } from "./parameters.js";
 import { fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, serverSpec, specDigest, } from "./spec.js";
-import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, writeState } from "./state.js";
+import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, updateState } from "./state.js";
 export const INSTALL_WAIT_MS = 300_000;
 const STALLED = `the install is still running after ${INSTALL_WAIT_MS / 1000} s. If the API answers approvals but a worker does not run installs, ` +
     "check that a worker serves the default queue and that its APP_GRANT_SOURCE_WRITES_ENABLED matches the API's; the sandbox stays for inspection";
@@ -370,10 +371,23 @@ async function installInto(platform, io, state, { bytes, fileName, dependencies,
         objects: {},
         parameters: {},
     };
-    writeState(io.cwd, { ...state, installation });
+    // Through the lock and from the file as it is now: a command run meanwhile (sandbox key) may have written to it.
+    const installed = `installation ${installationId} is in sandbox ${state.id}`;
+    const record = async () => {
+        if (!fs.existsSync(path.join(io.cwd, STATE_FILE))) {
+            throw new CliError("SANDBOX_STATE_MISSING", `${STATE_FILE} went away while this deploy installed, so nothing was recorded: ${installed}; delete it with pnpm exec agentflow-app sandbox delete --id ${state.id}, or deploy into a new sandbox`, [STATE_FILE]);
+        }
+        await updateState(io.cwd, (current) => {
+            if (current.id !== state.id) {
+                throw new CliError("SANDBOX_STATE_INVALID", `${STATE_FILE} now names sandbox ${current.id}, written by another command while this deploy installed, so nothing was recorded: ${installed}`, [STATE_FILE]);
+            }
+            return { ...current, installation };
+        });
+    };
+    await record();
     const recordObjects = async () => {
         Object.assign(installation, await objectsOf(owner, installationId));
-        writeState(io.cwd, { ...state, installation });
+        await record();
     };
     // Field security reads the objects, so they are recorded first and the state file names them whatever it refuses.
     // Before arming, so no run a trigger starts meets the fields unsecured or a holder without its profile.
@@ -382,7 +396,7 @@ async function installInto(platform, io, state, { bytes, fileName, dependencies,
     const fieldSecurity = plan ? await secureFields(owner, installation, plan) : undefined;
     const armed = values["no-arm"] ? { armed: [] } : await arm(owner, installationId);
     installation.armed = armed.armed;
-    writeState(io.cwd, { ...state, installation });
+    await record();
     if (!plan)
         await recordObjects();
     // The deployment knows what it replaced; the state file may be behind it.

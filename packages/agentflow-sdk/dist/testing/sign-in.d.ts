@@ -13,6 +13,13 @@ export declare function as(handle: string, options?: {
     dir?: string;
     fetch?: RequestFetch;
 }): AgentFlowClient;
+export declare function principalKey(key: string, options?: {
+    dir?: string;
+}): string;
+export declare function asPrincipal(key: string, options?: {
+    dir?: string;
+    fetch?: RequestFetch;
+}): AgentFlowClient;
 export declare function signInAs(page: SignInPage, handle: string, options?: {
     dir?: string;
 }): Promise<void>;

@@ -17,13 +17,14 @@ const ACTIONS = {
     list: ["url", "json"],
     "mail-in": ["connection", "file", "url", "json"],
     "mail-out": ["connection", "url", "json"],
-    "message-in": ["connection", "from", "thread-key", "text", "verified-email", "verified-phone", "file", "url", "json"],
+    "message-in": ["connection", "from", "to", "thread-key", "text", "verified-email", "verified-phone", "file", "url", "json"],
     "message-out": ["connection", "thread-key", "follow", "url", "json"],
     "records-in": ["connection", "stream", "file", "url", "json"],
     "records-out": ["connection", "url", "json"],
     "record-status": ["connection", "external-ref", "status", "url", "json"],
     "record-remove": ["connection", "external-ref", "url", "json"],
     fire: ["trigger", "url", "json"],
+    key: ["principal", "url", "json"],
     open: ["as", "url", "json"],
 };
 const check = async (_values, io) => {
@@ -49,6 +50,8 @@ export function learn(io, state) {
     for (const threads of Object.values(state.chat_sessions ?? {}))
         for (const session of Object.values(threads))
             hideSecret(io, session.token);
+    for (const credential of Object.values(state.credentials ?? {}))
+        hideSecret(io, credential);
 }
 function ttlDays(values) {
     const given = stringFlag(values, "ttl-days");
@@ -356,6 +359,8 @@ function readInjectedMessage(values, cwd) {
     const from = stringFlag(values, "from");
     if (from === undefined || from.trim() === "")
         usage("sandbox message-in needs --from <sender>");
+    // The business address the message was sent to, which AgentFlow judges and names in its 422.
+    const to = stringFlag(values, "to");
     const threadKey = stringFlag(values, "thread-key");
     if (threadKey !== undefined && threadKey.trim() === "")
         usage("--thread-key must not be blank: leave it out for the sender's own thread");
@@ -368,6 +373,7 @@ function readInjectedMessage(values, cwd) {
         usage("sandbox message-in needs --text <text>, a --file, or both");
     const message = {
         from,
+        ...(to === undefined ? {} : { to }),
         ...(threadKey === undefined ? {} : { thread_key: threadKey }),
         ...(text === undefined ? {} : { text }),
         ...(verifiedEmail === undefined ? {} : { verified_email: verifiedEmail }),
@@ -430,6 +436,7 @@ const CHAT_PAGE = 100;
 const IDENTITY_TOKEN_SECONDS = 300;
 const CHAT_REFUSED_FLAGS = [
     ["from", "a chat visitor has no sender address: leave out --from, and prove an email with --verified-email"],
+    ["to", "a chat visitor writes to the site, which has no business address, so a chat connection takes no --to"],
     ["file", "a chat visitor writes text only, so a chat connection takes no --file"],
     ["verified-phone", "a chat visitor proves an email, not a phone, so a chat connection takes no --verified-phone"],
 ];
@@ -820,6 +827,42 @@ const fire = async (values, io) => {
         throw platform.unexpected("a fire without fire_id");
     return { data: { trigger_id: id, fire_id: body.fire_id }, text: [`fired trigger:${key} (fire ${body.fire_id})`] };
 };
+// The new key replaces the principal's earlier ones on the server, so it is written to the state file and never
+// printed: the file is the only place a key lives.
+const key = async (values, io) => {
+    refuseTracked(io.cwd);
+    const principal = stringFlag(values, "principal");
+    if (principal === undefined || principal === "")
+        usage("sandbox key needs --principal <key>, the principal's key in sandbox.json");
+    const state = requireState(io.cwd);
+    const principals = state.ids.principals;
+    const id = Object.hasOwn(principals, principal) ? principals[principal] : undefined;
+    if (id === undefined) {
+        const keys = Object.keys(principals);
+        usage(`${principal} is not one of the sandbox's principals: ${keys.length ? keys.join(", ") : "it declares none"}`);
+    }
+    learn(io, state);
+    const platform = parentPlatform(values, io);
+    let body;
+    try {
+        ({ body } = await platform.postJson(`/sandboxes/${state.id}/service-principals/${id}/credentials`, {}));
+    }
+    catch (error) {
+        if (error instanceof Refusal && error.status === 404 && error.code === "ROUTE_NOT_FOUND") {
+            throw new CliError("SANDBOX_KEY_UNSUPPORTED", "this AgentFlow does not issue sandbox keys: upgrade it, or give the principal \"credential\": true in sandbox.json and recreate the sandbox");
+        }
+        throw error;
+    }
+    const credential = body.credential;
+    if (typeof credential !== "string" || credential === "")
+        throw platform.unexpected("an issued key without credential");
+    hideSecret(io, credential);
+    await updateState(io.cwd, (current) => ({ ...current, credentials: { ...current.credentials, [principal]: credential } }));
+    return {
+        data: { principal, service_principal_id: body.service_principal_id ?? id, written: true },
+        text: [`issued a fresh key for principal:${principal} and wrote it to ${STATE_FILE}; its earlier keys no longer work`],
+    };
+};
 const HANDLERS = {
     check, create, list, delete: remove, open, "mail-in": mailIn, "mail-out": mailOut, "message-in": messageIn, "message-out": messageOut,
     "records-in": recordsIn,
@@ -827,6 +870,7 @@ const HANDLERS = {
     "record-status": recordStatus,
     "record-remove": recordRemove,
     fire,
+    key,
 };
 function refuseForeignFlags(action, values) {
     const taken = ACTIONS[action];
@@ -838,7 +882,7 @@ function refuseForeignFlags(action, values) {
 export const sandboxCommand = async (values, io, positionals) => {
     const action = positionals[0];
     if (action === undefined || !Object.hasOwn(ACTIONS, action)) {
-        return usage("sandbox needs an action: create, delete, list, open, mail-in, mail-out, message-in, message-out, records-in, records-out, record-status, record-remove, fire or check");
+        return usage("sandbox needs an action: create, delete, list, open, mail-in, mail-out, message-in, message-out, records-in, records-out, record-status, record-remove, fire, key or check");
     }
     refuseForeignFlags(action, values);
     const files = values["file"];

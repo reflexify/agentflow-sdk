@@ -6,7 +6,11 @@ export interface EntitySource {
 type Field = Record<string, unknown>;
 type Json = Record<string, unknown>;
 export declare const SYSTEM_FIELDS: string[];
-export type Connections = ReadonlyMap<string, string | undefined>;
+export interface ConnectionParameter {
+    category?: string | undefined;
+    multiple?: boolean;
+}
+export type Connections = ReadonlyMap<string, ConnectionParameter>;
 export type PackageAccess = ReadonlyMap<string, ReadonlySet<string>>;
 declare const USES: {
     readonly email_step: {
@@ -23,11 +27,13 @@ declare const USES: {
         readonly place: "a Message step";
         readonly verb: "send through";
         readonly categories: readonly ["messaging"];
+        readonly set: true;
     };
     readonly trigger: {
         readonly place: "a connected_app trigger";
         readonly verb: "listen through";
         readonly categories: readonly ["crm", "email", "erp", "messaging"];
+        readonly set: true;
     };
     readonly source: {
         readonly place: "a source";

@@ -94,6 +94,14 @@ describe("checkSpec", () => {
     ["a loopback channel AgentFlow does not know", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "fax" }; }, "connections[0].channel", "`fax` is not a channel: write one of sms, whatsapp, slack, teams, voice, webhook"],
     ["a loopback with a channel and settings", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", settings: { from: "desk@example.com" } }; }, "connections[0].settings", "a loopback connection with a channel takes no settings"],
     ["a channel on another kind", (s: any) => { s.connections[0] = { key: "erp", kind: "sandbox_erp", channel: "sms" }; }, "connections[0].channel", "only a loopback connection takes a channel"],
+    ["serves on a connection without a channel", (s: any) => { s.connections[0].serves = ["desk@example.com"]; }, "connections[0].serves", "only a loopback connection with a channel takes serves"],
+    ["a served address that is a bare star", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", serves: ["*"] }; }, "connections[0].serves[0]", "a * is allowed only in a domain pattern, written *@domain"],
+    ["a served address that is blank", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", serves: ["+15550100", "  "] }; }, "connections[0].serves[1]", "an address may not be empty"],
+    ["a served address of 257 characters", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", serves: ["x".repeat(257)] }; }, "connections[0].serves[0]", "an address is at most 256 characters"],
+    ["a domain pattern with no dot", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "webhook", serves: ["*@localhost"] }; }, "connections[0].serves[0]", "a domain pattern needs a domain with a dot, such as *@example.com"],
+    ["a served address repeated in another case", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "webhook", serves: ["desk@example.com", " Desk@Example.COM "] }; }, "connections[0].serves[1]", "this address repeats an earlier entry"],
+    ["a domain pattern whose domain holds an @", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "webhook", serves: ["*@a@b.com"] }; }, "connections[0].serves[0]", "a domain pattern needs a domain with a dot, such as *@example.com"],
+    ["51 served addresses", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", serves: Array.from({ length: 51 }, (_, i) => `+1555${i}`) }; }, "connections[0].serves[50]", "a connection serves at most 50 addresses"],
     ["a from that is not an address", (s: any) => { s.connections[0].settings.from = "desk"; }, "connections[0].settings.from", "`desk` is not an email address"],
     ["a bad timezone", (s: any) => { s.settings.timezone = "Mars/Olympus"; }, "settings.timezone", "`Mars/Olympus` is not an IANA timezone"],
     ["a bad locale", (s: any) => { s.settings.locale = "vi--VN"; }, "settings.locale", "`vi--VN` is not a language tag"],
@@ -136,6 +144,8 @@ describe("checkSpec", () => {
     ["an undeclared group on a profile", (s: any) => { s.field_security.profiles[0].groups = ["sales"]; }, "field_security.profiles[0].groups[0]", "`sales` is not a declared group"],
     ["a group listed twice on a profile", (s: any) => { s.field_security.profiles[0].groups = ["support", "support"]; }, "field_security.profiles[0].groups[1]", "`support` is listed twice"],
     ["a person who is nobody on a profile", (s: any) => { s.field_security.profiles[0].people = ["ghost"]; }, "field_security.profiles[0].people[0]", "`ghost` is not one of the people"],
+    ["a principal's undeclared unit", (s: any) => { s.principals[0].unit = "nowhere"; }, "principals[0].unit", "`nowhere` is not a declared unit"],
+    ["a principal's credential that is not a boolean", (s: any) => { s.principals[0].credential = "yes"; }, "principals[0].credential", "expected a boolean"],
     ["an undeclared principal on a profile", (s: any) => { s.field_security.profiles[0].principals = ["robot"]; }, "field_security.profiles[0].principals[0]", "`robot` is not a declared principal"],
     ["an agent that is no key", (s: any) => { s.field_security.profiles[0].agents = ["Contract reader"]; }, "field_security.profiles[0].agents[0]", "`Contract reader` is not an agent's key"],
     ["a profile name used twice", (s: any) => { s.field_security.profiles.push({ ...s.field_security.profiles[0], name: " Order figures " }); }, "field_security.profiles[1].name", "`Order figures` is already a profile's name"],
@@ -144,6 +154,12 @@ describe("checkSpec", () => {
     const spec = base();
     change(spec);
     expect(checkSpec(spec)).toEqual({ field, message });
+  });
+
+  it("accepts a principal with a credential and a unit", () => {
+    const spec: any = base();
+    spec.principals[0] = { ...spec.principals[0], credential: true, unit: "desk" };
+    expect(checkSpec(spec)).toBeNull();
   });
 
   it("accepts a loopback connection with no secret", () => {
@@ -155,6 +171,19 @@ describe("checkSpec", () => {
   it("accepts a loopback with a channel and no settings, as a messaging loopback", () => {
     const spec = base();
     spec.connections[0] = { key: "sms", kind: "loopback", channel: "sms" } as any;
+    spec.install.parameters.mail = "@connection:sms";
+    expect(checkSpec(spec)).toBeNull();
+  });
+
+  it("accepts a null serves on a connection without a channel", () => {
+    const spec = base();
+    (spec.connections[0] as any).serves = null;
+    expect(checkSpec(spec)).toBeNull();
+  });
+
+  it("accepts a channel loopback with the addresses it serves", () => {
+    const spec = base();
+    spec.connections[0] = { key: "sms", kind: "loopback", channel: "sms", serves: ["+15550100", "*@Example.com"] } as any;
     spec.install.parameters.mail = "@connection:sms";
     expect(checkSpec(spec)).toBeNull();
   });

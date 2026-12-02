@@ -26,7 +26,8 @@ Message received
 | `provider` | text | no | never |
 | `channel` | text | no | never |
 | `provider_message_id` | text | no | the provider names no id for the message |
-| `thread_id` | text | no | the message belongs to no channel thread |
+| `channel_thread_id` | text | no | the message belongs to no channel thread |
+| `thread_id` | text | no | the message belongs to no channel thread (the old name of `channel_thread_id`, written beside it for one release) |
 | `from` | object | yes | the provider reports no sender |
 | `to` | object | yes | the provider reports no recipient |
 | `from_value` | text | yes | the provider reports no sender |
@@ -37,6 +38,7 @@ Message received
 | `attachments` | attachment_list | yes | an empty list when no attachment was stored |
 | `reply_window_ends_at` | datetime | no | the channel imposes no reply window |
 | `channel_data` | object | yes | an empty object when the channel adds nothing |
+| `continues_channel_thread_id` | text | no | null when no closed conversation with the same channel, business address and customer still exists, and always on chat |
 
 ## `message.sent`
 
@@ -47,7 +49,8 @@ Message sent
 | `provider` | text | no | never |
 | `channel` | text | no | never |
 | `provider_message_id` | text | no | the provider names no id for the message |
-| `thread_id` | text | no | the message belongs to no channel thread |
+| `channel_thread_id` | text | no | the message belongs to no channel thread |
+| `thread_id` | text | no | the message belongs to no channel thread (the old name of `channel_thread_id`, written beside it for one release) |
 | `from` | object | yes | the provider reports no sender |
 | `to` | object | yes | the provider reports no recipient |
 | `from_value` | text | yes | the provider reports no sender |
@@ -68,7 +71,8 @@ Message delivered
 | `provider` | text | no | never |
 | `channel` | text | no | never |
 | `provider_message_id` | text | no | the provider names no id for the message |
-| `thread_id` | text | no | the message belongs to no channel thread |
+| `channel_thread_id` | text | no | the message belongs to no channel thread |
+| `thread_id` | text | no | the message belongs to no channel thread (the old name of `channel_thread_id`, written beside it for one release) |
 | `from` | object | yes | the provider reports no sender |
 | `to` | object | yes | the provider reports no recipient |
 | `from_value` | text | yes | the provider reports no sender |
@@ -90,7 +94,8 @@ Message read
 | `provider` | text | no | never |
 | `channel` | text | no | never |
 | `provider_message_id` | text | no | the provider names no id for the message |
-| `thread_id` | text | no | the message belongs to no channel thread |
+| `channel_thread_id` | text | no | the message belongs to no channel thread |
+| `thread_id` | text | no | the message belongs to no channel thread (the old name of `channel_thread_id`, written beside it for one release) |
 | `from` | object | yes | the provider reports no sender |
 | `to` | object | yes | the provider reports no recipient |
 | `from_value` | text | yes | the provider reports no sender |
@@ -112,7 +117,8 @@ Message failed
 | `provider` | text | no | never |
 | `channel` | text | no | never |
 | `provider_message_id` | text | no | the provider names no id for the message |
-| `thread_id` | text | no | the message belongs to no channel thread |
+| `channel_thread_id` | text | no | the message belongs to no channel thread |
+| `thread_id` | text | no | the message belongs to no channel thread (the old name of `channel_thread_id`, written beside it for one release) |
 | `from` | object | yes | the provider reports no sender |
 | `to` | object | yes | the provider reports no recipient |
 | `from_value` | text | yes | the provider reports no sender |

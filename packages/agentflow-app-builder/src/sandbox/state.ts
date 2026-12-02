@@ -40,6 +40,8 @@ export type SandboxState = {
   };
   chat?: Record<string, ChatConnection>;
   chat_sessions?: Record<string, Record<string, ChatSession>>;
+  // Each declared principal's afk_ key, by its key. Absent in a file an older CLI wrote.
+  credentials?: Record<string, string>;
 };
 
 export const STATE_FILE = ".agentflow/sandbox.json";
@@ -78,6 +80,9 @@ function shapeProblem(value: unknown): string | null {
   }
   const install = value.install;
   if (!isRec(install) || !isRec(install.parameters) || !("decisions" in install)) return "install is not parameters and decisions";
+  if (value.credentials !== undefined && !(stringMap(value.credentials) && Object.values(value.credentials as Rec).every(filled))) {
+    return "credentials is not a map of keys";
+  }
   if (value.chat !== undefined && !mapOf(value.chat, isChat)) return "chat is not a map of public_key, identity_secret and origins";
   if (value.chat_sessions !== undefined && !mapOf(value.chat_sessions, (threads) => mapOf(threads, isSession))) {
     return "chat_sessions is not a map of threads, each a token and expires_at";
@@ -245,7 +250,7 @@ export function stateFromCreated(url: string, created: Record<string, unknown>):
       `${url} answered, but not as AgentFlow does for a new sandbox (${problem}): the sandbox may exist, so check pnpm exec agentflow-app sandbox list`,
     );
   }
-  const { id, name, created_at, expires_at, deploy_key, owner, people, ids, install, chat } = created as Rec;
+  const { id, name, created_at, expires_at, deploy_key, owner, people, ids, install, chat, credentials } = created as Rec;
   return {
     version: 1,
     url,
@@ -260,5 +265,6 @@ export function stateFromCreated(url: string, created: Record<string, unknown>):
     install: install as SandboxState["install"],
     installation: null,
     ...(chat === undefined ? {} : { chat: chat as SandboxState["chat"] }),
+    ...(credentials === undefined ? {} : { credentials: credentials as Record<string, string> }),
   };
 }

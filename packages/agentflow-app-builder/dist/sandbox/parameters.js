@@ -57,6 +57,7 @@ function declaredParameters(manifest) {
                 key: parameter.key,
                 type: parameter.type,
                 ...(typeof parameter.category === "string" ? { category: parameter.category } : {}),
+                multiple: parameter.multiple === true,
                 required: parameter.required === true,
                 hasDefault: "default" in parameter,
                 options: Array.isArray(parameter.options) ? parameter.options.filter((o) => typeof o === "string") : [],
@@ -175,6 +176,32 @@ function misfit(parameter, value, kinds) {
     }
     return undefined;
 }
+// A `multiple` connection parameter takes a list of connections, each checked as a single connection is, and each once;
+// any other parameter takes one value and no list.
+function misfitAt(parameter, value, kinds) {
+    if (!parameter.multiple) {
+        if (Array.isArray(value) && parameter.type === "connection_ref") {
+            return { at: "", message: `a list is a set of connections, which only a multiple parameter holds, and ${parameter.key} holds one: write @connection:<key>` };
+        }
+        const message = misfit(parameter, value, kinds);
+        return message === undefined ? undefined : { at: "", message };
+    }
+    if (!Array.isArray(value)) {
+        const example = typeof value === "string" ? JSON.stringify([value]) : '["@connection:<key>"]';
+        return { at: "", message: `${show(value)} is one connection, but ${parameter.key} holds a set (multiple): write a list, such as ${example}` };
+    }
+    const seen = [];
+    for (let i = 0; i < value.length; i++) {
+        const message = misfit(parameter, value[i], kinds);
+        if (message)
+            return { at: `[${i}]`, message };
+        const shown = JSON.stringify(value[i]);
+        if (seen.includes(shown))
+            return { at: `[${i}]`, message: `${show(value[i])} is listed twice` };
+        seen.push(shown);
+    }
+    return undefined;
+}
 // The first way sandbox.json's answers disagree with the parameters package/manifest.json and each dependency's
 // manifest declare, and the answers it leaves out. The platform refuses a required parameter with no default and no
 // value only when an enabled object, a grant or the audience uses it, which the manifest alone cannot tell, so that is
@@ -189,6 +216,11 @@ export function parameterFindings(spec, cwd) {
     const theirs = dependencyFindings(spec, dependencies, kinds);
     return { problem: theirs.problem, warnings: [...own.warnings, ...theirs.warnings] };
 }
+// Whether sandbox.json gives `parameter` a value, as the install reads it: an empty list given a multiple parameter is no
+// value, so a required one without a default is missing.
+function holdsValue(parameter, value) {
+    return value !== undefined && !(parameter.multiple && Array.isArray(value) && value.length === 0);
+}
 function packageFindings(spec, cwd, kinds, dependencies) {
     const manifest = builtManifest(cwd);
     const declared = declaredParameters(manifest);
@@ -198,11 +230,12 @@ function packageFindings(spec, cwd, kinds, dependencies) {
     const install = isObject(spec.install) ? spec.install : {};
     const given = isObject(install.parameters) ? install.parameters : {};
     // Where sandbox.json answers a parameter other than install.parameters: install.decisions.parameters["<package id>"].
-    const decided = (key) => {
+    const decided = (parameter) => {
         const decisions = decidedParameters(spec);
         const id = typeof manifest?.id === "string" ? manifest.id : undefined;
-        return id !== undefined && isObject(decisions[id]) && Object.hasOwn(decisions[id], key)
-            ? `install.decisions.parameters.${id}.${key}`
+        const answers = id === undefined ? undefined : decisions[id];
+        return id !== undefined && isObject(answers) && Object.hasOwn(answers, parameter.key) && holdsValue(parameter, answers[parameter.key])
+            ? `install.decisions.parameters.${id}.${parameter.key}`
             : undefined;
     };
     const users = usersOfParameters(cwd);
@@ -221,7 +254,8 @@ function packageFindings(spec, cwd, kinds, dependencies) {
     }
     for (const parameter of declared) {
         const field = `install.parameters.${parameter.key}`;
-        const supplied = Object.hasOwn(given, parameter.key) && given[parameter.key] !== undefined ? field : decided(parameter.key);
+        const holds = Object.hasOwn(given, parameter.key) && holdsValue(parameter, given[parameter.key]);
+        const supplied = holds ? field : decided(parameter);
         // A value cannot help a parameter a sandbox cannot hold, whatever sandbox.json gives; an unset one is refused when it
         // is required without a default. Either way only when an object uses it: the other cases are the warning below.
         // A value for an optional connection is left alone: setup does not block on an optional parameter, and a secret is
@@ -239,18 +273,15 @@ function packageFindings(spec, cwd, kinds, dependencies) {
             };
             return found;
         }
-        if (!Object.hasOwn(given, parameter.key)) {
+        if (!holds) {
             if (parameter.required && !parameter.hasDefault) {
                 found.warnings.push(`${field}: the manifest requires parameter ${parameter.key} (${parameter.type}), which has no default and no value in sandbox.json; AgentFlow refuses the install when an enabled object, a grant or the audience uses it`);
             }
             continue;
         }
-        const value = given[parameter.key];
-        if (value === undefined)
-            continue;
-        const message = misfit(parameter, value, kinds);
-        if (message) {
-            found.problem = { field, message };
+        const refused = misfitAt(parameter, given[parameter.key], kinds);
+        if (refused) {
+            found.problem = { field: `${field}${refused.at}`, message: refused.message };
             return found;
         }
     }
@@ -293,7 +324,7 @@ function dependencyFindings(spec, dependencies, kinds) {
         }
         for (const parameter of declared) {
             const field = `${at}.${parameter.key}`;
-            if (!Object.hasOwn(given, parameter.key) || given[parameter.key] === undefined) {
+            if (!Object.hasOwn(given, parameter.key) || !holdsValue(parameter, given[parameter.key])) {
                 if (parameter.required && !parameter.hasDefault) {
                     found.warnings.push(`${field}: ${dependency.id} requires parameter ${parameter.key} (${parameter.type}), which has no default and no value in sandbox.json; AgentFlow refuses the install when an enabled object, a grant or the audience uses it`);
                 }
@@ -305,9 +336,9 @@ function dependencyFindings(spec, dependencies, kinds) {
                 found.problem = { field, message: `${parameter.key} (${kind}) is given a value, but ${why}, so AgentFlow refuses the install (${SEE})` };
                 return found;
             }
-            const message = misfit(parameter, given[parameter.key], kinds);
-            if (message) {
-                found.problem = { field, message };
+            const refused = misfitAt(parameter, given[parameter.key], kinds);
+            if (refused) {
+                found.problem = { field: `${field}${refused.at}`, message: refused.message };
                 return found;
             }
         }

@@ -522,6 +522,11 @@ export const PUBLISHED_OPERATIONS = [
   },
   {
     "method": "POST",
+    "path": "/sandboxes/{sandbox_id}/service-principals/{service_principal_id}/credentials",
+    "idempotent": false
+  },
+  {
+    "method": "POST",
     "path": "/sandboxes/{sandbox_id}/sign-in-links",
     "idempotent": false
   },

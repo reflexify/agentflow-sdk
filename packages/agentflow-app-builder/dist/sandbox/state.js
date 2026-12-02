@@ -39,6 +39,9 @@ function shapeProblem(value) {
     const install = value.install;
     if (!isRec(install) || !isRec(install.parameters) || !("decisions" in install))
         return "install is not parameters and decisions";
+    if (value.credentials !== undefined && !(stringMap(value.credentials) && Object.values(value.credentials).every(filled))) {
+        return "credentials is not a map of keys";
+    }
     if (value.chat !== undefined && !mapOf(value.chat, isChat))
         return "chat is not a map of public_key, identity_secret and origins";
     if (value.chat_sessions !== undefined && !mapOf(value.chat_sessions, (threads) => mapOf(threads, isSession))) {
@@ -195,7 +198,7 @@ export function stateFromCreated(url, created) {
     if (problem) {
         throw new CliError("DEPLOY_UNREACHABLE", `${url} answered, but not as AgentFlow does for a new sandbox (${problem}): the sandbox may exist, so check pnpm exec agentflow-app sandbox list`);
     }
-    const { id, name, created_at, expires_at, deploy_key, owner, people, ids, install, chat } = created;
+    const { id, name, created_at, expires_at, deploy_key, owner, people, ids, install, chat, credentials } = created;
     return {
         version: 1,
         url,
@@ -210,6 +213,7 @@ export function stateFromCreated(url, created) {
         install: install,
         installation: null,
         ...(chat === undefined ? {} : { chat: chat }),
+        ...(credentials === undefined ? {} : { credentials: credentials }),
     };
 }
 //# sourceMappingURL=state.js.map

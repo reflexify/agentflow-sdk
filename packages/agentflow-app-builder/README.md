@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.17.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.18.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.17.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.18.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -57,13 +57,14 @@ pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.17.0&path:packages/age
 | `sandbox open --as <handle>` | Opens your browser signed in as one of the sandbox's people. It never prints the sign-in link (good once, for 5 minutes) and fails with `SANDBOX_OPEN_FAILED` where no browser can start. |
 | `sandbox mail-in --connection <key> --file <message.json>` | Delivers the message in the file (`from`, `to`, `subject`, and optionally `cc`, `text`, `html` and `headers`) to the sandbox's `loopback` connection `<key>` as received mail, which starts the app's `email.received` workflows. Prints `recorded`, or `discarded (auto_submitted)` for a message carrying `Auto-Submitted`; `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox mail-out --connection <key>` | Lists what the sandbox's `loopback` connection `<key>` sent, newest first, one line each (time, recipient, subject, Message-ID); `--json` gives `{ "sends": [...] }`, never with blind copies. |
-| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a `chat` connection it writes `--text` as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--file` and `--verified-phone` are refused. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
+| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--to <address>` (the business address it was sent to), `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a `chat` connection it writes `--text` as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--to`, `--file` and `--verified-phone` are refused. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
 | `sandbox message-out --connection <key>` | Lists what the app's Message steps sent on the sandbox's `loopback` connection `<key>` with a channel, newest first, one line each (time, thread, the recipient when the step named one rather than replying, the text on one line); `--json` gives `{ "sends": [{ "outbound_id", "sent_at", "thread_id", "channel", "to", "text", "attachment_ids", "instance_id" }] }`. On a `chat` connection it prints the chats `message-in` opened, or the one `--thread-key` names, oldest first, and `--follow` prints that thread's stream (`default` when absent) until the chat closes (the release skill's `sandbox-testing.md`). |
 | `sandbox records-in --connection <key> --stream <stream> --file <records.json>` | Records the file's canonical ERP records on the sandbox's `sandbox_erp` connection `<key>` as an ERP read of `<stream>` would (`company`, `currency`, `uom`, `tax_code`, `vendor`, `item`, `purchase_order`, `goods_receipt` or `vendor_bill`), so erp-core's sources and the app's triggers read them. The file is a list of records, or `{ "stream", "records" }` (then `--stream` may be left out). A record's key defaults to its `company_erp_id` (or `""`) and `erp_id`, its stamp to its `source_changed_at`; an entry `{ "key", "stamp", "record" }` or `{ "key", "stamp", "deleted": true }` gives them. It sends at most 500 records, and under 2 MiB, per request, and prints one line each (`records 1-500: recorded 499, 1 already there`); the same record with the same stamp records nothing. `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox records-out --connection <key>` | Lists the bills apps wrote to the sandbox's `sandbox_erp` connection `<key>`, oldest first, one line each (time, object, `external_ref`, `erp_id`); `--json` gives `{ "writes": [{ "object_type", "external_ref", "erp_id", "written_at", "record" }] }`, where `record.status` is `draft` until `record-status` sets another. |
 | `sandbox record-status --connection <key> --external-ref <ref> --status <status>` | Sets the status the bill written under `<ref>` reads back with: `draft`, `posted` or `cancelled`. Prints `<ref> reads back <status>`; `--json` gives the bill as `records-out` lists it. `NOT_FOUND` when no bill was written under `<ref>`. |
 | `sandbox record-remove --connection <key> --external-ref <ref>` | Removes the bill written under `<ref>`, so a read of it finds nothing and the next write makes a new draft. `NOT_FOUND` when no bill was written under `<ref>`. |
 | `sandbox fire --trigger <key>` | Fires the schedule trigger `<key>` (its key in the package's `triggers`) now, as its cron would, and leaves its next occurrence alone. Needs the installation `deploy --sandbox` recorded. Prints `fired trigger:<key> (fire <fire id>)`; `--json` gives `{ "trigger_id", "fire_id" }`. `TRIGGER_DISABLED` for a trigger that is off, `TRIGGER_NOT_SCHEDULE` for one that is not a schedule. |
+| `sandbox key --principal <key>` | Issues the principal `<key>` (its key in `sandbox.json`'s `principals`) a fresh `afk_` key and writes it to `credentials.<key>` in `.agentflow/sandbox.json`; the principal's earlier keys stop working. Works for a principal declared without `credential: true` too. Never prints the key. Prints `issued a fresh key for principal:<key> …`; `--json` gives `{ "principal", "service_principal_id", "written" }`. `SANDBOX_KEY_UNSUPPORTED` from an AgentFlow too old to issue sandbox keys. |
 | `sandbox delete [--id <id>]` | Deletes the sandbox in `.agentflow/sandbox.json`, or the one named, and removes the file. |
 | `types [--out <file>] [--check]` | Writes TypeScript for the objects in `package/` to `src/generated/app.ts` (or `--out`); see "Typed keys". `--check` writes nothing and fails with `TYPES_STALE` when the file is not what `package/` generates. |
 
@@ -1051,12 +1052,25 @@ above; these only save typing.
   what publish refuses: an empty `url` or `source`, a `get` or `upsert` with no `identityField`, an `upsert` that
   maps no value to it, a `captureTo` outside `vars.` and `input.`, and an inline `delivery` on a read. They also
   refuse any `delivery` on a read and an `operator` outside a `search`, which AgentFlow would ignore.
-  `message(id, name, { connection, thread?, to?, text?, attachments?, typing? })` sends one message through the
-  messaging connection the `connection_ref` parameter `connection` names: a reply on `thread` (a template, such as
-  `"{{ trigger.thread_id }}"`), or, with no thread yet, a message to `to`. It refuses a step that names neither, one
-  with no `text` and no `attachments`, and a member it does not have; the build refuses a parameter whose category is
-  not `messaging` (or that declares none) and raises `minPlatformVersion` to `MESSAGE_PLATFORM` (`2027.08`) for a
-  package with a Message step.
+  `message(id, name, { connection, channelThread?, to?, text?, attachments?, typing? })` sends one message through
+  the messaging connection the `connection_ref` parameter `connection` names: a reply on `channelThread` (a template,
+  such as `"{{ trigger.channel_thread_id }}"`), or, with no thread yet, a message to `to`. It refuses a step that
+  names neither, one with no `text` and no `attachments`, a member it does not have, and `thread`, the old name of
+  `channelThread`; the build refuses a parameter whose category is not `messaging` (or that declares none) and raises
+  `minPlatformVersion` to `MESSAGE_PLATFORM` (`2027.08`) for a package with a Message step.
+  The build refuses the channel thread's old names, which AgentFlow's lint refuses (`channel_thread_renamed`): a
+  Message step's `thread`, a read of `trigger.thread_id`, `workflow.sender.thread_id` or a Message step's
+  `nodes.<id>.output.thread_id` in any string of a workflow (its steps at any For Each depth, a graph variable's
+  default, its schemas), and a `message.*` trigger's `properties.thread_id`, each naming its new name. It raises
+  `minPlatformVersion` to `CHANNEL_THREAD_PLATFORM` (`2028.02`) for the new ones, wherever they are read: a
+  Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's
+  `nodes.<id>.output.channel_thread_id` or `.channel`, and a `message.*` trigger's `properties.channel_thread_id`
+  (`holdsChannelThreadNames`, `readsChannelThreadId`).
+  A `connection_ref` parameter with `"multiple": true` in `package-manifest.json` holds a set of connections. A
+  `connected_app` trigger's and a Message step's `connection` may name one; the build refuses it on an Email step,
+  an Integration step and a source, which use one connection, refuses `multiple` on any other type or written as
+  anything but `true`, and raises `minPlatformVersion` to `CONNECTION_SET_PLATFORM` (`2028.02`) for a package that
+  declares one (`usesConnectionSet`). In `sandbox.json` it takes a list of `@connection:<key>`.
   An Agent step written with `node(id, name, "agent", { …, toolSettings })` that sets a non-empty `toolSettings`
   raises `minPlatformVersion` to `TOOL_SETTINGS_PLATFORM` (`2027.08`), at any For Each depth (`holdsToolSettings`).
   One that sets `knowledge` or `memory.searchTool` raises it to `KNOWLEDGE_RECALL_PLATFORM` (`2027.08`), at any For

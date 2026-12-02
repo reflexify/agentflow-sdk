@@ -23,9 +23,9 @@ export { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFOR
 export { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
 export { notificationsOf } from "./notifications.js";
 export { CONFIG_MEMBERS } from "./members.js";
-export { MANIFEST_MEMBERS, manifestSource, RUN_FOLLOW_PLATFORM } from "./manifest.js";
+export { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, RUN_FOLLOW_PLATFORM, usesConnectionSet } from "./manifest.js";
 export { buildUi, checkUi, MOUNT_EXPORT, UI_EXTENSIONS } from "./ui.js";
 export { generateTypes, payloadObjects } from "./types/generate.js";
 export { schemaToTs } from "./types/schema.js";
-export { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, EXPECT_EACH_PLATFORM, MESSAGE_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, NOTIFICATIONS_PLATFORM, RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, startGrants, TASK_PAGES_PLATFORM, TOOL_SETTINGS_PLATFORM, triggerObject, WORKFLOW_TOOL_ORDER_PLATFORM, workflowObject, type ActionSource, type RunOutcome, type TriggerSource, type WorkflowSource, } from "./workflow.js";
+export { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, EXPECT_EACH_PLATFORM, MESSAGE_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, NOTIFICATIONS_PLATFORM, RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, startGrants, TASK_PAGES_PLATFORM, TOOL_SETTINGS_PLATFORM, triggerObject, WORKFLOW_TOOL_ORDER_PLATFORM, workflowObject, type ActionSource, type RunOutcome, type TriggerSource, type WorkflowSource, } from "./workflow.js";
 //# sourceMappingURL=index.d.ts.map

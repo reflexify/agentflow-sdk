@@ -517,19 +517,73 @@ describe("deploy --sandbox", () => {
     expect(out.code).toBe(2);
   });
 
+  it("keeps what another command wrote to the state file while it installed, such as a principal's fresh key", async () => {
+    const app = withSpec(await sealedApp());
+    const file = path.join(app, ".agentflow", "sandbox.json");
+    const server = await stub(
+      routes({
+        "POST /api/v1/app-installations/inst-1/arm": () => {
+          const current = JSON.parse(fs.readFileSync(file, "utf8"));
+          fs.writeFileSync(file, JSON.stringify({ ...current, credentials: { chatbot: "afk_concurrent" } }));
+          return { status: 200, json: { triggers: ["trigger:t"], activated_at: "x" } };
+        },
+      }),
+    );
+    expect((await runCli(app, ["sandbox", "create"], { env: envWith(server.url) })).code).toBe(0);
+    const out = await runCli(app, ["deploy", "--sandbox", "--file", sealedPath(app)], { env: envWith(server.url), ...fast });
+    expect(out.code, out.stderr).toBe(0);
+    expect(STATE(app)).toMatchObject({ credentials: { chatbot: "afk_concurrent" }, installation: { id: "inst-1", armed: ["trigger:t"] } });
+  });
+
+  it.each([
+    ["removed", (file: string) => fs.rmSync(file), "SANDBOX_STATE_MISSING", "went away while this deploy installed"],
+    ["replaced by another sandbox's", (file: string) => {
+      const current = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...current, id: "other-sandbox" }));
+    }, "SANDBOX_STATE_INVALID", "now names sandbox other-sandbox"],
+  ] as const)("names what it installed when the state file is %s while it installs, and records nothing", async (_name, change, code, says) => {
+    const app = withSpec(await sealedApp());
+    const file = path.join(app, ".agentflow", "sandbox.json");
+    const server = await stub(
+      routes({
+        "GET /api/v1/app-deployments/dep-1": () => {
+          change(file);
+          return { status: 200, json: { deployment_id: "dep-1", status: "installed", installation_id: "inst-1", approve_url: "u" } };
+        },
+      }),
+    );
+    expect((await runCli(app, ["sandbox", "create"], { env: envWith(server.url) })).code).toBe(0);
+    const out = await runCli(app, ["deploy", "--sandbox", "--file", sealedPath(app)], { env: envWith(server.url), ...fast });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain(code);
+    expect(out.stderr).toContain(says);
+    expect(out.stderr).toContain(`installation inst-1 is in sandbox ${SANDBOX}`);
+    if (fs.existsSync(file)) expect(STATE(app).installation ?? null).toBeNull();
+  });
+
   it("reports an arm refusal and still records the installation", async () => {
     const app = withSpec(await sealedApp());
     const server = await stub(
       routes({
         "POST /api/v1/app-installations/inst-1/arm": {
           status: 409,
-          problem: { type: "APP_ARM_REFUSED", detail: "a trigger is not ready", extensions: { findings: [{ trigger: "trigger:t", reason: "run_account_missing" }] } },
+          problem: {
+            type: "APP_ARM_REFUSED",
+            detail: "a trigger is not ready",
+            extensions: {
+              findings: [
+                { trigger: "trigger:t", reason: "run_account_missing" },
+                { trigger: "trigger:inbound", reason: "connection_missing", connection: { provider: "chat", external_account_id: "acct-1" } },
+              ],
+            },
+          },
         },
       }),
     );
     const out = await runCli(app, ["deploy", "--sandbox", "--file", sealedPath(app)], { env: envWith(server.url), ...fast });
     expect(out.code).toBe(1);
-    expect(out.stderr).toContain("trigger:t: run_account_missing");
+    expect(out.stderr).toContain("trigger:t: run_account_missing\n");
+    expect(out.stderr).toContain("trigger:inbound: connection_missing (chat · acct-1)");
     noSecrets(out);
     expect(STATE(app).installation).toMatchObject({ armed: [], objects: { "entity:case": "e-1" } });
   });

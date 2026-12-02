@@ -36,12 +36,14 @@ const GOVERNING = ["rules", "stage_model", "work", "document", "create_form"];
 const DATE_UNITS = ["days", "weeks", "months", "years"];
 const CATEGORIES = ["none", "active", "waiting", "done", "cancelled"];
 const PRIORITIES = ["urgent", "high", "normal", "low"];
-// The categories of connection each place a connection parameter is bound can be served by.
+// The categories of connection each place a connection parameter is bound can be served by, and whether it takes a
+// set of connections: a trigger listens to every connection of one, and a Message step replies through its thread's
+// own connection or sends through the one of them that can.
 const USES = {
     email_step: { place: "an Email step", verb: "send through", categories: ["email"] },
     integration_step: { place: "an Integration step", verb: "call through", categories: ["crm", "erp"] },
-    message_step: { place: "a Message step", verb: "send through", categories: ["messaging"] },
-    trigger: { place: "a connected_app trigger", verb: "listen through", categories: ["crm", "email", "erp", "messaging"] },
+    message_step: { place: "a Message step", verb: "send through", categories: ["messaging"], set: true },
+    trigger: { place: "a connected_app trigger", verb: "listen through", categories: ["crm", "email", "erp", "messaging"], set: true },
     source: { place: "a source", verb: "read through", categories: ["crm", "erp"] },
 };
 // A parameter whose declared category cannot serve the place it is bound is refused; one that declares none is
@@ -50,8 +52,11 @@ const USES = {
 export function checkConnectionUse(connections, use, key, where, pointer) {
     if (!connections.has(key))
         return;
-    const category = connections.get(key);
+    const { category, multiple } = connections.get(key);
     const { place, verb, categories } = USES[use];
+    if (multiple && !("set" in USES[use])) {
+        refuse(where, pointer, `${key} holds a set of connections (multiple), and ${place} uses one connection: give it a parameter without multiple`);
+    }
     const list = categories;
     if (category === undefined) {
         if (use === "integration_step") {

@@ -73,6 +73,15 @@ async function dueSoon(host: Pick<AppHost, 'api'>, entity_id: string, from: stri
   list tile's result, and `listTileQuery` builds the query from them ("Drawing a tile", below).
 - `include_capabilities: true` adds `capabilities` to each record: what the person may do with it ("What the person
   may do", below). It does not filter and it is not in the cursor.
+- **A record just written may be missing from the query for a few seconds.** On a deployment that searches with
+  OpenSearch, the query (with or without `q`, but for a conversation's messages entity and the Workflow task entity
+  without `q`) reads an index that trails the store: typically about 1.5 s, about 2 s at p95, and longer while the
+  deployment is busy re-indexing; no bound is promised. A read by id
+  (`GET /entities/{entity_id}/records/{record_id}`) and a count without `q` see the write at once, so for those seconds a
+  count can be higher than the list. After the person creates or changes a record, put it on the screen from the
+  write's own answer (or read it by id) instead of running the query again, and never wait a fixed time for the
+  list to catch up. A workflow's Search step without words reads the store; with words it waits up to 2 s for its
+  own run's writes and then answers `freshness: "behind"`, so another writer's record can still be missing.
 - "Only my records" is a filter you send yourself, `{ field: 'borrower', op: 'eq', value: host.context.person.id }`.
   It is not a security boundary: what the person may read is decided by their grants.
 

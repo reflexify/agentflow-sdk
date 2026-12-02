@@ -579,8 +579,8 @@ describe("sandbox message-in", () => {
     const json = await runCli(
       dir,
       [
-        "sandbox", "message-in", "--connection", "sms", "--from", "+15550001", "--thread-key", "order-17", "--verified-email", "bob@example.com",
-        "--verified-phone", "+15550001", "--file", "invoice.pdf", "--file", "notes", "--json",
+        "sandbox", "message-in", "--connection", "sms", "--from", "+15550001", "--to", "support@acme.com", "--thread-key", "order-17",
+        "--verified-email", "bob@example.com", "--verified-phone", "+15550001", "--file", "invoice.pdf", "--file", "notes", "--json",
       ],
       { env: envWith(server.url) },
     );
@@ -588,6 +588,7 @@ describe("sandbox message-in", () => {
     expect(JSON.parse(json.stdout)).toEqual(RECORDED);
     expect(JSON.parse(server.seen[1]!.body.toString())).toEqual({
       from: "+15550001",
+      to: "support@acme.com",
       thread_key: "order-17",
       verified_email: "bob@example.com",
       verified_phone: "+15550001",
@@ -667,8 +668,8 @@ describe("sandbox message-in", () => {
     expect(out.code).toBe(2);
     expect(out.stderr).toContain("sandbox mail-in takes one --file");
     const help = await runCli(dir, ["sandbox", "--help"], { env: {} });
-    expect(help.stdout).toContain("sandbox message-in --connection <key> --from <sender> [--thread-key <key>] [--text <text>] [--verified-email <address>]");
-    expect(help.stdout).toContain("[--verified-phone <number>] [--file <path>]...");
+    expect(help.stdout).toContain("sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]");
+    expect(help.stdout).toContain("[--verified-email <address>] [--verified-phone <number>] [--file <path>]...");
     expect(help.stdout).toContain("sandbox message-in --connection <key> --text <text> [--thread-key <key>] [--verified-email <address>]");
     expect(help.stdout).toContain("sandbox message-out --connection <key> [--thread-key <key>] [--follow]");
   });
@@ -817,6 +818,13 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       args: ["message-in", "--connection", "site_chat", "--text", "Hi", "--file", "a.pdf"],
       code: 2,
       stderr: "a chat visitor writes text only, so a chat connection takes no --file",
+      sent: [],
+    },
+    {
+      name: "--to is refused",
+      args: ["message-in", "--connection", "site_chat", "--text", "Hi", "--to", "support@acme.com"],
+      code: 2,
+      stderr: "a chat visitor writes to the site, which has no business address, so a chat connection takes no --to",
       sent: [],
     },
     {
@@ -1206,6 +1214,93 @@ describe("sandbox fire", () => {
     expect(undeployed.code).toBe(2);
     expect(undeployed.stderr).toContain("sandbox fire needs the installation that deploy --sandbox records");
     expect(server.seen).toHaveLength(2);
+  });
+});
+
+describe("sandbox key", () => {
+  const CHATBOT = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+  const WITH_PRINCIPAL = { ...CREATED, ids: { ...CREATED.ids, principals: { chatbot: CHATBOT } } };
+  const issued = () => ({ status: 201, json: { service_principal_id: CHATBOT, credential: "afk_fresh" } });
+
+  it("writes the fresh key into the state file and never prints it", async () => {
+    const server = await stub(issued);
+    const dir = appDir();
+    const before = { ...stateFromCreated(server.url, WITH_PRINCIPAL), credentials: { chatbot: "afk_old" } };
+    writeState(dir, before);
+    const out = await runCli(dir, ["sandbox", "key", "--principal", "chatbot"], { env: envWith(server.url) });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toContain("issued a fresh key for principal:chatbot");
+    expect(server.seen[0]).toMatchObject({ method: "POST", path: `/api/v1/sandboxes/${SANDBOX}/service-principals/${CHATBOT}/credentials` });
+    expect(server.seen[0]!.headers.authorization).toBe(`Bearer ${PARENT}`);
+    const after = readState(dir)!;
+    expect(after.credentials).toEqual({ chatbot: "afk_fresh" });
+    const { credentials: _a, ...restAfter } = after;
+    const { credentials: _b, ...restBefore } = before;
+    expect(restAfter).toEqual(restBefore);
+
+    const json = await runCli(dir, ["sandbox", "key", "--principal", "chatbot", "--json"], { env: envWith(server.url) });
+    expect(JSON.parse(json.stdout)).toEqual({ principal: "chatbot", service_principal_id: CHATBOT, written: true });
+    for (const run of [out, json]) {
+      expect(run.stdout + run.stderr).not.toContain("afk_fresh");
+    }
+  });
+
+  it("hides a key the state file holds when AgentFlow's refusal repeats it", async () => {
+    const server = await stub(() => ({ status: 409, json: { type: "CONFLICT", title: "Conflict", status: 409, detail: "key afk_held is busy" } }));
+    const dir = appDir();
+    writeState(dir, { ...stateFromCreated(server.url, WITH_PRINCIPAL), credentials: { chatbot: "afk_held" } });
+    const out = await runCli(dir, ["sandbox", "key", "--principal", "chatbot"], { env: envWith(server.url) });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("busy");
+    expect(out.stdout + out.stderr).not.toContain("afk_held");
+  });
+
+  it("writes a key for a principal the create gave none", async () => {
+    const server = await stub(issued);
+    const dir = appDir();
+    writeState(dir, stateFromCreated(server.url, WITH_PRINCIPAL));
+    const out = await runCli(dir, ["sandbox", "key", "--principal", "chatbot"], { env: envWith(server.url) });
+    expect(out.code, out.stderr).toBe(0);
+    expect(readState(dir)!.credentials).toEqual({ chatbot: "afk_fresh" });
+  });
+
+  it("refuses a principal the sandbox does not declare, naming the ones it does", async () => {
+    const server = await stub(issued);
+    const dir = appDir();
+    writeState(dir, stateFromCreated(server.url, WITH_PRINCIPAL));
+    for (const [args, says] of [
+      [[], "sandbox key needs --principal <key>"],
+      [["--principal", "robot"], "robot is not one of the sandbox's principals: chatbot"],
+    ] as const) {
+      const refused = await runCli(dir, ["sandbox", "key", ...args], { env: envWith(server.url) });
+      expect(refused.code, args.join(" ")).toBe(2);
+      expect(refused.stderr, args.join(" ")).toContain(says);
+    }
+    writeState(dir, stateFromCreated(server.url, CREATED));
+    const none = await runCli(dir, ["sandbox", "key", "--principal", "robot"], { env: envWith(server.url) });
+    expect(none.stderr).toContain("it declares none");
+    expect(server.seen).toHaveLength(0);
+  });
+
+  it("says when the AgentFlow is too old to issue sandbox keys", async () => {
+    const server = await stub(() => ({ status: 404, json: { type: "ROUTE_NOT_FOUND", title: "Not Found", status: 404, detail: "no operation matches this path" } }));
+    const dir = appDir();
+    writeState(dir, stateFromCreated(server.url, WITH_PRINCIPAL));
+    const out = await runCli(dir, ["sandbox", "key", "--principal", "chatbot"], { env: envWith(server.url) });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("does not issue sandbox keys");
+    expect(readState(dir)!.credentials).toBeUndefined();
+  });
+});
+
+describe("the principals' keys a sandbox answers", () => {
+  it("keeps credentials, reads a file without them, and refuses one that is not a map of keys", () => {
+    const answered = { ...CREATED, credentials: { chatbot: "afk_x" } };
+    expect(stateFromCreated("http://127.0.0.1:9", answered).credentials).toEqual({ chatbot: "afk_x" });
+    expect(stateFromCreated("http://127.0.0.1:9", CREATED).credentials).toBeUndefined();
+    const dir = appDir();
+    writeState(dir, { ...stateFromCreated("http://127.0.0.1:9", CREATED), credentials: { chatbot: 3 } } as any);
+    expect(() => readState(dir)).toThrow(/credentials is not a map of keys/);
   });
 });
 

@@ -34,8 +34,8 @@ export const COMMANDS = {
   withdraw: ["--reason", "--url", "--json"],
   deploy: ["--file", "--parameters", "--decisions", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--url", "--json"],
   sandbox: [
-    "--name", "--ttl-days", "--id", "--as", "--connection", "--stream", "--file", "--from", "--thread-key", "--text", "--verified-email",
-    "--verified-phone", "--follow", "--external-ref", "--status", "--trigger", "--url", "--json",
+    "--name", "--ttl-days", "--id", "--as", "--connection", "--stream", "--file", "--from", "--to", "--thread-key", "--text",
+    "--verified-email", "--verified-phone", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
   ],
   types: ["--out", "--check", "--json"],
   status: ["--url", "--json"],
@@ -52,7 +52,7 @@ export const ERROR_CODES = [
   "INIT_NAME_INVALID", "INIT_DIR_UNWRITABLE", "INIT_STARTER_INVALID", "DRAFT_INVALID", "DRAFT_UNSUPPORTED", "DRAFT_REBUILD_DIFFERS",
   "DEPLOY_NOT_CONFIGURED", "DEPLOY_UNREACHABLE", "SEAL_MISSING", "DEPLOY_FAILED", "SANDBOX_SPEC_MISSING", "SANDBOX_SPEC_INVALID", "SANDBOX_SECRET_MISSING",
   "SANDBOX_STATE_TRACKED", "SANDBOX_STATE_MISSING", "SANDBOX_STATE_INVALID", "SANDBOX_OPEN_FAILED", "DEPLOY_STALLED", "DEPLOY_NOT_APPROVABLE",
-  "SANDBOX_GONE", "SANDBOX_ELSEWHERE", "SANDBOX_HOLDS_PACKAGE", "SANDBOX_SPEC_CHANGED", "SANDBOX_KEY_MISMATCH", "SANDBOX_FIELD_SECURITY_UNSUPPORTED",
+  "SANDBOX_GONE", "SANDBOX_ELSEWHERE", "SANDBOX_HOLDS_PACKAGE", "SANDBOX_SPEC_CHANGED", "SANDBOX_KEY_MISMATCH", "SANDBOX_FIELD_SECURITY_UNSUPPORTED", "SANDBOX_KEY_UNSUPPORTED",
   "TYPES_STALE", "INTERNAL",
 ] as const;
 
@@ -100,12 +100,12 @@ Commands:
   sandbox mail-in --connection <key> --file <message.json>
                                       deliver the message in the file to the sandbox's loopback connection <key>
   sandbox mail-out --connection <key> list what the sandbox's loopback connection <key> sent, newest first
-  sandbox message-in --connection <key> --from <sender> [--thread-key <key>] [--text <text>] [--verified-email <address>]
-                     [--verified-phone <number>] [--file <path>]...
+  sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]
+                     [--verified-email <address>] [--verified-phone <number>] [--file <path>]...
                                       deliver a message to the sandbox's loopback connection <key> with a channel, on
-                                      the thread <key> names (the sender's own when absent); --verified-email and
-                                      --verified-phone mark the sender verified by that address or number, and each
-                                      --file is attached
+                                      the thread <key> names (the sender's own when absent); --to is the business
+                                      address it was sent to, --verified-email and --verified-phone mark the sender
+                                      verified by that address or number, and each --file is attached
   sandbox message-in --connection <key> --text <text> [--thread-key <key>] [--verified-email <address>]
                                       write as a visitor on the sandbox's chat connection <key>, in the chat this folder
                                       keeps for the thread key (default when absent), opening one first when it has none
@@ -127,6 +127,7 @@ Commands:
                                       remove the bill written under <ref>, so a read of it finds nothing and the next write
                                       makes a new draft
   sandbox fire --trigger <key>        fire the schedule trigger <key> now, as its cron would; its next occurrence stays
+  sandbox key --principal <key>       issue the declared principal <key> a fresh afk_ key; the earlier ones stop working
   sandbox delete [--id <id>]          delete the sandbox in .agentflow/sandbox.json, or the one named
   types [--out <file>] [--check]      write TypeScript for the package's objects (default src/generated/app.ts); --check only compares
   status [--url <url>]                show this package's newest deployments and this folder's sandbox; reads only

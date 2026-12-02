@@ -11,6 +11,8 @@ export type SandboxFile = {
   deploy_key: string;
   owner: string;
   people: Record<string, { user_id: string; token: string }>;
+  // Each declared principal's afk_ key, by its key in sandbox.json. Absent in a file an older CLI wrote.
+  credentials?: Record<string, string>;
   ids: {
     groups: Record<string, string>;
     units: Record<string, string>;

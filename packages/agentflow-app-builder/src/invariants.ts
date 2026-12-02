@@ -52,18 +52,27 @@ const DATE_UNITS = ["days", "weeks", "months", "years"];
 const CATEGORIES = ["none", "active", "waiting", "done", "cancelled"];
 const PRIORITIES = ["urgent", "high", "normal", "low"];
 
-// The connection parameters of a package, each with the category it declares (none when it declares none).
-export type Connections = ReadonlyMap<string, string | undefined>;
+// A connection parameter as a place it is bound reads it: the category it declares (none when it declares none), and
+// whether it holds a set of connections.
+export interface ConnectionParameter {
+  category?: string | undefined;
+  multiple?: boolean;
+}
+
+// The connection parameters of a package, by key.
+export type Connections = ReadonlyMap<string, ConnectionParameter>;
 
 // Each required package with the logical keys of the objects its `requires.packages` entry declares access to.
 export type PackageAccess = ReadonlyMap<string, ReadonlySet<string>>;
 
-// The categories of connection each place a connection parameter is bound can be served by.
+// The categories of connection each place a connection parameter is bound can be served by, and whether it takes a
+// set of connections: a trigger listens to every connection of one, and a Message step replies through its thread's
+// own connection or sends through the one of them that can.
 const USES = {
   email_step: { place: "an Email step", verb: "send through", categories: ["email"] },
   integration_step: { place: "an Integration step", verb: "call through", categories: ["crm", "erp"] },
-  message_step: { place: "a Message step", verb: "send through", categories: ["messaging"] },
-  trigger: { place: "a connected_app trigger", verb: "listen through", categories: ["crm", "email", "erp", "messaging"] },
+  message_step: { place: "a Message step", verb: "send through", categories: ["messaging"], set: true },
+  trigger: { place: "a connected_app trigger", verb: "listen through", categories: ["crm", "email", "erp", "messaging"], set: true },
   source: { place: "a source", verb: "read through", categories: ["crm", "erp"] },
 } as const;
 
@@ -72,8 +81,11 @@ const USES = {
 // and on a Message step, which AgentFlow verifies against a messaging parameter only.
 export function checkConnectionUse(connections: Connections, use: keyof typeof USES, key: string, where: string, pointer: string): void {
   if (!connections.has(key)) return;
-  const category = connections.get(key);
+  const { category, multiple } = connections.get(key)!;
   const { place, verb, categories } = USES[use];
+  if (multiple && !("set" in USES[use])) {
+    refuse(where, pointer, `${key} holds a set of connections (multiple), and ${place} uses one connection: give it a parameter without multiple`);
+  }
   const list = categories as readonly string[];
   if (category === undefined) {
     if (use === "integration_step") {

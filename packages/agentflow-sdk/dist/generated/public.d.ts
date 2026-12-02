@@ -1941,6 +1941,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/{sandbox_id}/service-principals/{service_principal_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a sandbox's service principal a fresh `afk_` key. The new key
+         *     replaces every earlier key of the principal, which stop working at once,
+         *     and it is answered once. It carries the principal's roles and groups, with
+         *     no scopes and no expiry of its own; it ends with the sandbox. The caller is
+         *     the parent organization's key that made the sandbox.
+         */
+        post: operations["issue_sandbox_credential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}/sign-in-links": {
         parameters: {
             query?: never;
@@ -4033,7 +4056,7 @@ export interface components {
             given_email: string | null;
             /**
              * Format: uuid
-             * @description The thread, the `thread_id` its `message.received` events carry.
+             * @description The thread, the `channel_thread_id` its `message.received` events carry.
              */
             id: string;
             /**
@@ -4092,6 +4115,11 @@ export interface components {
             score?: number | null;
             source_meta?: unknown;
             text: string;
+            /**
+             * @description The viewer may not read the record this passage belongs to: only the
+             *     chunk id is kept, so the chip still renders and says so.
+             */
+            withheld?: boolean;
         };
         CitationStep: {
             node_id: string;
@@ -4550,6 +4578,13 @@ export interface components {
             };
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description An `afk_` key for each principal the spec gave `credential: true`, by
+             *     its key. Answered once.
+             */
+            credentials: {
+                [key: string]: string;
+            };
             /** @description An `afk_` key in the sandbox holding `integration.admin`. Answered once. */
             deploy_key: string;
             /** Format: date-time */
@@ -4768,10 +4803,19 @@ export interface components {
             carried: boolean;
             default: unknown;
             help: string | null;
-            /** @description The value the installation holds now, when it holds one. */
+            /**
+             * @description The value the installation holds now as this release takes it, when it
+             *     holds one: a lone connection carried into a `multiple` parameter is
+             *     `[pair]`.
+             */
             installed_value?: unknown;
             key: string;
             label: string;
+            /**
+             * @description A connection parameter that takes a set of connections: its value is a
+             *     list of them. Written only when true.
+             */
+            multiple?: boolean;
             options: components["schemas"]["DeploymentOptionDto"][] | null;
             required: boolean;
             type: components["schemas"]["DeploymentParameterType"];
@@ -5729,6 +5773,10 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "agent_output_ceiling_reached";
+        } | {
+            closed_reason?: null | components["schemas"]["ThreadClosedReason"];
+            /** @enum {string} */
+            kind: "thread_closed";
         };
         FieldCitation: {
             run: null | components["schemas"]["RunRef"];
@@ -6460,6 +6508,12 @@ export interface components {
              */
             thread_key?: string | null;
             /**
+             * @description The business address the message was sent to, the event's `to`, of
+             *     the same kinds as `from` and at most 256 bytes. The thread records it
+             *     as the address the conversation is with. No `to` when absent.
+             */
+            to?: string | null;
+            /**
              * @description An address the sandbox vouches for: the event's `from.verified` is
              *     `{method: channel, email}`, with `phone` beside it when
              *     `verified_phone` is given too. Unverified when both are absent.
@@ -6715,6 +6769,12 @@ export interface components {
             /** @enum {string} */
             kind: "entity_record_set";
             selection: components["schemas"]["Selection"];
+        };
+        IssuedSandboxCredential: {
+            /** @description The principal's new `afk_` key. Answered once. */
+            credential: string;
+            /** Format: uuid */
+            service_principal_id: string;
         };
         /**
          * @description Why a key's build failed, with a bounded sample of the collisions.
@@ -8681,6 +8741,12 @@ export interface components {
              * Format: uuid
              * @description The channel thread a reply goes on.
              */
+            channel_thread_id: string | null;
+            /**
+             * Format: uuid
+             * @description `channel_thread_id` under its old name, with the same value. A later
+             *     release stops writing it.
+             */
             thread_id: string | null;
             /**
              * @description What a verification proved about the sender, or null for a sender
@@ -9065,7 +9131,10 @@ export interface components {
         };
         /** @description The reason a stats request answered no figures. */
         StatsUnavailable: {
-            /** @description The stable error code of the refusal it stands for. */
+            /**
+             * @description The stable error code of the refusal it stands for, one the API
+             *     document's `x-error-codes` lists among its embedded statuses.
+             */
             code: string;
             detail: string;
         };
@@ -9455,6 +9524,12 @@ export interface components {
          * @enum {string}
          */
         TaskViewerAccess: "full";
+        /**
+         * @description Why a conversation closed: it went idle, it expired, the visitor closed
+         *     it, or the connection it was on was removed.
+         * @enum {string}
+         */
+        ThreadClosedReason: "idle" | "expired" | "closed_by_visitor" | "connection_removed";
         /**
          * @description How a rank resolves equal values.
          * @enum {string}
@@ -12015,7 +12090,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The chat thread, as `thread_id` on its `message.received` */
+                /** @description The chat thread, as `channel_thread_id` on its `message.received` */
                 thread_id: string;
             };
             cookie?: never;
@@ -13496,7 +13571,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Each metric under its id, over the records the filter matches in the caller's scope */
+            /** @description Each metric under its id, over the records the filter matches in the caller's scope. When the filter's words match more records than the figures can be computed over, the figures are empty and `unavailable` names `ENTITY_RECORD_WORDS_TOO_BROAD` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17563,7 +17638,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The message is malformed: no `from`, a blank or overlong `thread_key`, a `verified_email` that is not an address, a `verified_phone` that is not a `+` and up to 15 digits, neither `text` nor an attachment, or an attachment with no filename or content that is not base64; `extensions.field` names the member (`VALIDATION_ERROR`) */
+            /** @description The message is malformed: no `from`, a blank or overlong `to` or `thread_key`, a `verified_email` that is not an address, a `verified_phone` that is not a `+` and up to 15 digits, neither `text` nor an attachment, or an attachment with no filename or content that is not base64; `extensions.field` names the member (`VALIDATION_ERROR`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18001,6 +18076,80 @@ export interface operations {
             };
             /** @description Sandboxes are not enabled on this deployment (`ROUTE_NOT_FOUND`), or no such sandbox of the caller's organization, or no `loopback` connection with that id in it (`NOT_FOUND`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    issue_sandbox_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Sandbox id */
+                sandbox_id: string;
+                /** @description The principal's id, as `ids.principals` of the created sandbox names it */
+                service_principal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key was issued and the principal's earlier keys revoked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedSandboxCredential"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller is not a key holding `sandbox.create` (`FORBIDDEN`). An installed app is refused this operation whatever its ceiling covers (`APP_CEILING_DENIED`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sandboxes are not enabled on this deployment (`ROUTE_NOT_FOUND`), or no such sandbox of the caller's organization, or no service principal with that id in it (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The sandbox is expired, deleted or purged (`SANDBOX_NOT_LIVE`), or the principal belongs to an installed app (`SERVICE_PRINCIPAL_MANAGED_BY_APP`) or is an agent's ceiling (`SERVICE_PRINCIPAL_IS_AGENT_CEILING`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The principal is disabled (`PRINCIPAL_INACTIVE`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

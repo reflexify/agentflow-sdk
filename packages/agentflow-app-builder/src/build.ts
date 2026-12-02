@@ -21,10 +21,11 @@ import { DOCUMENT_PLATFORM, holdsDocumentContract } from "./document-contract.js
 import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
-import { MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS } from "./manifest.js";
+import { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS, usesConnectionSet } from "./manifest.js";
 import {
   actionObject,
   AUTO_NUMBER_FLOOR_PLATFORM,
+  CHANNEL_THREAD_PLATFORM,
   checkGraph,
   checkNotify,
   checkWorkflowTools,
@@ -37,6 +38,7 @@ import {
   DECLINE_ROUTE_PLATFORM,
   EXPECT_EACH_PLATFORM,
   holdsAutoNumberFloor,
+  holdsChannelThreadNames,
   holdsDeclineRoute,
   holdsExpectEach,
   holdsMessage,
@@ -47,6 +49,7 @@ import {
   holdsTaskPage,
   NOTIFICATIONS_PLATFORM,
   installedKey,
+  readsChannelThreadId,
   MESSAGE_PLATFORM,
   TOOL_SETTINGS_PLATFORM,
   KNOWLEDGE_RECALL_PLATFORM,
@@ -332,7 +335,9 @@ export function buildPackage(
   const dashboards = jsonStems(configDir, "dashboards");
   const templates = jsonStems(configDir, "document_templates");
   const params = new Map(source.parameters.map((p) => [p.key, p.type]));
-  const connections = new Map(source.parameters.filter((p) => p.type === "connection_ref").map((p) => [p.key, p.category]));
+  const connections = new Map(
+    source.parameters.filter((p) => p.type === "connection_ref").map((p) => [p.key, { category: p.category, multiple: p.multiple === true }]),
+  );
   const requiredPackages = (source.requires as { packages?: unknown } | undefined)?.packages;
   const access: PackageAccess = new Map(
     (Array.isArray(requiredPackages) ? requiredPackages : []).flatMap((p) =>
@@ -432,6 +437,12 @@ export function buildPackage(
               [order.some((name) => holdsAutoNumberFloor(workflows[name]!.graph)), AUTO_NUMBER_FLOOR_PLATFORM, "an Auto Number step's floor"],
               [order.some((name) => holdsExpectEach(workflows[name]!.graph)), EXPECT_EACH_PLATFORM, "an update_each step's expect.each"],
               [holdsRunOutcome(triggers), RUN_OUTCOME_PLATFORM, "a run-outcome trigger"],
+              [usesConnectionSet(source.parameters), CONNECTION_SET_PLATFORM, "a connection set"],
+              [
+                order.some((name) => holdsChannelThreadNames(workflows[name]!)) || Object.values(triggers).some(readsChannelThreadId),
+                CHANNEL_THREAD_PLATFORM,
+                "the channel thread's new names",
+              ],
               [extensions.length > 0, EXTENSIONS_PLATFORM, "an entity extension"],
               [[...sources.values()].some(usesQueriedByApp), QUERIED_BY_APP_PLATFORM, "a field's queriedByApp"],
               [

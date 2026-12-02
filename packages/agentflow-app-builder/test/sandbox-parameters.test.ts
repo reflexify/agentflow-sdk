@@ -238,6 +238,11 @@ describe("sandbox check against what a sandbox cannot hold", () => {
     const decided = built({ parameters: [KEY] }, { "workflow/lookup.json": WORKFLOW });
     decide(decided, { parameters: { "acme/desk": { api_key: ID } } });
     expect(await refusal(decided)).toContain("sandbox.json: install.decisions.parameters.acme/desk.api_key: api_key (secret_ref) is given a value");
+    const emptySet = built({ parameters: [{ ...ERP, multiple: true }] }, { "entity/contact.json": ENTITY });
+    decide(emptySet, { parameters: { "acme/desk": { erp: [] } } });
+    expect(await refusal(emptySet), "an empty set decided is no value").toBe(
+      `sandbox.json: install.parameters.erp: the manifest requires parameter erp (connection_ref, category erp), which has no default and no value, and ${NO_ERP}; entity:contact uses it, so AgentFlow refuses the install. Test what needs it on a real installation ${SEE}`,
+    );
   });
 
   it("refuses a value for an optional secret, and leaves a value for an optional connection alone, since setup does not block on it", async () => {
@@ -324,6 +329,35 @@ describe("sandbox check against what a sandbox cannot hold", () => {
         `sandbox.json: install.parameters.mail: \`@connection:${connection.key}\` is ${noun}, but mail is an email connection: name a resend connection or a loopback without a channel`,
       );
     }
+  });
+
+  it("takes a list of @connection:<key> for a multiple parameter, each checked as one connection is", async () => {
+    const CHANNELS = { key: "channels", type: "connection_ref", required: true, label: "Channels", category: "messaging", multiple: true };
+    const CHAT = { key: "chat", type: "connection_ref", required: true, label: "Chat", category: "messaging" };
+    const objects = { "workflow/reply.json": { graph: { nodes: [{ parameters: { connection: "@param:channels" } }] } } };
+    const given = (install: Record<string, unknown>): string => {
+      const dir = built({ parameters: [CHANNELS, CHAT] }, objects, install);
+      const spec = JSON.parse(fs.readFileSync(path.join(dir, "sandbox.json"), "utf8"));
+      const connections = [{ key: "sms", kind: "loopback", channel: "sms" }, { key: "site_chat", kind: "chat" }, { key: "mailer", kind: "loopback", settings: { from: "a@example.com" } }];
+      fs.writeFileSync(path.join(dir, "sandbox.json"), JSON.stringify({ ...spec, connections }));
+      return dir;
+    };
+    expect((await check(given({ channels: ["@connection:sms", "@connection:site_chat"], chat: "@connection:sms" }))).code).toBe(0);
+    const rows: [Record<string, unknown>, string][] = [
+      [{ channels: "@connection:sms" }, "install.parameters.channels: `@connection:sms` is one connection, but channels holds a set (multiple): write a list, such as [\"@connection:sms\"]"],
+      [{ channels: ["@connection:sms", "@connection:mailer"] },
+        "install.parameters.channels[1]: `@connection:mailer` is a loopback connection, but channels is a messaging connection: name a loopback with a channel or a chat connection"],
+      [{ channels: ["@connection:sms", "@connection:sms"] }, "install.parameters.channels[1]: `@connection:sms` is listed twice"],
+      [{ channels: ["@connection:sms", "@connection:nope"] }, "install.parameters.channels[1]: `@connection:nope` names no connection in this file"],
+      [{ channels: ["@connection:sms"], chat: ["@connection:sms"] },
+        "install.parameters.chat: a list is a set of connections, which only a multiple parameter holds, and chat holds one: write @connection:<key>"],
+    ];
+    for (const [install, message] of rows) expect(await refusal(given(install)), message).toBe(`sandbox.json: ${message}`);
+    const emptied = await check(given({ channels: [], chat: "@connection:sms" }));
+    expect(emptied.code, "an empty set is no value, as the install takes it").toBe(0);
+    expect(JSON.parse(emptied.stdout).warnings).toContain(
+      "install.parameters.channels: the manifest requires parameter channels (connection_ref), which has no default and no value in sandbox.json; AgentFlow refuses the install when an enabled object, a grant or the audience uses it",
+    );
   });
 
 });

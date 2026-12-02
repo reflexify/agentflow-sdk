@@ -27,6 +27,27 @@ export function uiContractWarnings(source) {
         `ui.contract 7 is the contract of host.realtime.followRun, which needs AgentFlow ${RUN_FOLLOW_PLATFORM}: set minPlatformVersion in package-manifest.json to ${RUN_FOLLOW_PLATFORM}, not ${month}`,
     ];
 }
+// The first platform month whose builds let a trigger and a Message step name a set of connections, which a
+// `multiple` connection parameter holds. An older build's `Parameter` denies unknown members, so it refuses a manifest
+// that declares `multiple` with PACKAGE_MANIFEST_INVALID, which names the member but not the cause; on a build from
+// before this month the month makes that refusal a clear PLATFORM_TOO_OLD.
+export const CONNECTION_SET_PLATFORM = "2028.02";
+// Whether a parameter holds a set of connections.
+export const usesConnectionSet = (parameters) => parameters.some((p) => p.multiple === true);
+// AgentFlow writes `multiple` only when it is true, and only a connection parameter holds a set.
+function checkMultiple(parameters) {
+    if (!Array.isArray(parameters))
+        return;
+    parameters.forEach((parameter, i) => {
+        if (!isObject(parameter) || !("multiple" in parameter))
+            return;
+        const pointer = at(at("/parameters", i), "multiple");
+        if (parameter.multiple !== true)
+            refuse("package-manifest.json", pointer, "write multiple: true, or leave it out");
+        if (parameter.type !== "connection_ref")
+            refuse("package-manifest.json", pointer, "only a connection_ref parameter holds a set");
+    });
+}
 export function manifestSource(configDir) {
     const where = "package-manifest.json";
     const source = readJson(path.join(configDir, where));
@@ -44,6 +65,7 @@ export function manifestSource(configDir) {
     }
     if ("ui" in source)
         checkUiMember(source.ui);
+    checkMultiple(source.parameters);
     return source;
 }
 //# sourceMappingURL=manifest.js.map

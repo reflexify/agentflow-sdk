@@ -34,6 +34,35 @@ export function as(handle, options) {
         fetch: appObjectsThroughTheOwner(sandbox, options?.fetch ?? ((req) => globalThis.fetch(req))),
     });
 }
+function credentialOf(sandbox, key) {
+    const principals = sandbox.ids.principals;
+    if (!Object.hasOwn(principals, key)) {
+        const declared = Object.keys(principals);
+        throw new Error(`${key} is not one of the sandbox's principals: ${declared.length ? declared.join(', ') : 'it declares none'}`);
+    }
+    const credentials = sandbox.credentials ?? {};
+    const credential = Object.hasOwn(credentials, key) ? credentials[key] : undefined;
+    if (typeof credential !== 'string' || credential === '') {
+        throw new Error(`${key} has no key in .agentflow/sandbox.json: run pnpm exec agentflow-app sandbox key --principal ${key}, or give it "credential": true in sandbox.json for the next sandbox`);
+    }
+    return credential;
+}
+// The raw afk_ key of the sandbox's declared service principal `key`, for a caller the SDK's client does not cover,
+// such as an MCP client.
+export function principalKey(key, options) {
+    return credentialOf(readSandbox(options?.dir), key);
+}
+// A client calling as the sandbox's declared service principal `key`, with the afk_ key in the state file. A key is not
+// a person, so `GET /app/objects` goes to the server as any other call does.
+export function asPrincipal(key, options) {
+    const sandbox = readSandbox(options?.dir);
+    const credential = credentialOf(sandbox, key);
+    return createAgentFlowClient({
+        baseUrl: `${sandbox.url}/api/v1`,
+        auth: bearerAdapter(async () => credential),
+        fetch: options?.fetch ?? ((req) => globalThis.fetch(req)),
+    });
+}
 export async function signInAs(page, handle, options) {
     const sandbox = readSandbox(options?.dir);
     const { token } = person(sandbox, handle);

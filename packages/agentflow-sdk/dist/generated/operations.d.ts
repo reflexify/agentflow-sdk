@@ -416,6 +416,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
     readonly idempotent: false;
 }, {
     readonly method: "POST";
+    readonly path: "/sandboxes/{sandbox_id}/service-principals/{service_principal_id}/credentials";
+    readonly idempotent: false;
+}, {
+    readonly method: "POST";
     readonly path: "/sandboxes/{sandbox_id}/sign-in-links";
     readonly idempotent: false;
 }, {

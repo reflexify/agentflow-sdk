@@ -20,7 +20,9 @@ answers more slowly every step is slower in proportion. Measure on the deploymen
   arms.
 - **Bind each step's output directly** into the step that reads it. Gathering values into a Set Variable step first
   makes the run slower, not faster.
-- **Narrow at the source**: a search's `fields` and `limit`, a reference read bare as its id.
+- **Narrow at the source**: a search's `fields` and `limit`, a reference read bare as its id. A search's answer is
+  labelled by every field it stores, so `fields` naming only what later steps read also lets a person who may not
+  read some other field of those records be shown it.
 - **Give a Code step only the inputs `main` reads**, and do in one Code step what two would do over the same inputs.
 - **Keep a Code step well under its time limit.** A timeout is retried, and your code runs again on every attempt.
 - **Measure in a sandbox** on the deployment you ship to, with data the size you expect, and read the run's trace.
