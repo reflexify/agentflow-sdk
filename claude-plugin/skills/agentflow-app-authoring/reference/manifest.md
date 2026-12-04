@@ -70,7 +70,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.18.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.19.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -114,6 +114,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | code that follows a run: `host.realtime.followRun` (with `ui.contract` 7), `follow` on `GET /events/stream`, or `GET /instances/{instance_id}/stream` | `2028.01` (nothing raises it: name it yourself; `build` warns for `ui.contract` 7 below it) |
   | the channel thread's new names: a Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's `output.channel_thread_id` or `output.channel`, a `message.*` trigger's `properties.channel_thread_id`; the thread a new one continues, `trigger.continues_channel_thread_id` (`trigger.events[i].` too) or a `message.*` trigger's `properties.continues_channel_thread_id` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | a `connection_ref` parameter with `"multiple": true` (a set of connections) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a `connected_app` trigger on `message.thread_closed` (a conversation's close) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -282,7 +283,7 @@ parameter`).
 | `user_ref` | a person | a `user` assignee |
 | `unit_ref` | a unit | a `unit` assignee's `anchor.unit_id`, a grant scope anchored at a unit (`access.md`, "Units"), a step's `destinationUnit` (`steps.md`, "The unit a created record is filed in") |
 | `service_principal_ref` | a service principal | a workflow's `servicePrincipal(...)` run-as |
-| `connection_ref` | a connected account, such as an email provider's or HubSpot's; may declare `category` (`crm`, `database`, `data_warehouse`, `file_storage`, `email`, `erp`, `messaging`) | an email step's connection (`email`), an integration step's `connection` (`crm`, `erp`; the category is required), a `connected_app` trigger (`crm`, `email`, `erp`, `messaging`), an entity's `source` (`crm`, `erp`) |
+| `connection_ref` | a connected account, such as an email provider's or HubSpot's; may declare `category` (`crm`, `database`, `data_warehouse`, `file_storage`, `email`, `erp`, `messaging`) | an email step's connection (`email`), an integration step's `connection` (`crm`, `erp`; the category is required), a `connected_app` trigger (`crm`, `email`, `erp`, `messaging`), a Message step's `connection` and a conversation's `channel` (`messaging`, which setup also binds to an email connection, so one `messaging` parameter is an email app's mailbox), an entity's `source` (`crm`, `erp`) |
 | `secret_ref` | a stored secret | a webhook step's `auth.secretId` |
 | `sla_policy_ref` | an SLA policy | a deadline clock's `sla_policy` |
 | `escalation_policy_ref` | an escalation policy | a deadline clock's `escalation_policy` |

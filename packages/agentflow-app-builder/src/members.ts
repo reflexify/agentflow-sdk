@@ -26,6 +26,9 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
     "auto_number_format", "format", "formula_expression", "formula_result_type", "rollup", "item_fields",
     "constraints", "reference_filter", "on_target_delete", "sortable", "recommendedSecured", "queriedByApp",
   ],
+  conversation_channel: ["connections", "authors", "sent", "fill"],
+  channel_authors: ["customer", "agent", "person", "system"],
+  channel_fill: ["channel", "customer", "customer_name", "continues", "delivery"],
   column: ["key", "label", "type", "required", "history", "enum_values", "mentions"],
   constraints: ["min_length", "max_length", "pattern", "minimum", "maximum", "min_items", "max_items", "enforce_format"],
   rollup: ["inverseKey", "agg", "field", "filter"],
@@ -46,7 +49,10 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   graph: ["schemaVersion", "name", "start", "end", "nodes", "edges", "transaction", "variables"],
   start_access: ["mode", "group_ids"],
   notify: ["id", "label", "notification", "recipients", "except"],
-  message: ["id", "label", "connection", "channelThread", "to", "text", "attachments", "typing", "author", "authorDisplay"],
+  message: [
+    "id", "label", "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "attachments", "typing", "author",
+    "authorDisplay", "cc", "subject", "replyTo", "channel",
+  ],
   "notify_source.field": ["type", "path"],
   "notify_source.user": ["type", "user_id"],
   "notify_source.group": ["type", "group_id"],
@@ -72,7 +78,7 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   // What a measure that follows a metric by key may carry beside the key; AgentFlow's installer refuses anything else.
   // Mirrors METRIC_KEY_MEMBERS in backend/crates/agentflow-app-packages/src/body.rs.
   followed_measure: ["metric", "id", "primary", "key", "color"],
-  document_template: ["key", "name", "description", "schema_json", "sensitive_field_paths", "template"],
+  document_template: ["key", "name", "description", "schema_json", "sensitive_field_paths", "template", "customizable"],
   block_tree: ["version", "settings", "header", "footer", "blocks"],
   block_region: ["blocks"],
   skill_frontmatter: ["name", "description"],

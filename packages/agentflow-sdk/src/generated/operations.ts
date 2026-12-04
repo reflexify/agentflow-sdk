@@ -66,6 +66,11 @@ export const PUBLISHED_OPERATIONS = [
     "idempotent": false
   },
   {
+    "method": "POST",
+    "path": "/app-installations/{installation_id}/conversation/writes/{write_id}/retry",
+    "idempotent": false
+  },
+  {
     "method": "GET",
     "path": "/app-installations/{installation_id}/objects",
     "idempotent": false
@@ -153,6 +158,11 @@ export const PUBLISHED_OPERATIONS = [
   {
     "method": "GET",
     "path": "/entities/{entity_id}",
+    "idempotent": false
+  },
+  {
+    "method": "POST",
+    "path": "/entities/{entity_id}/conversation/writes/{write_id}/retry",
     "idempotent": false
   },
   {

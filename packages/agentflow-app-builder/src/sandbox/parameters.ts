@@ -24,11 +24,12 @@ const ID_ONLY: Record<string, string> = { secret_ref: "a secret" };
 // messaging connections (a loopback with a channel, or chat) and ERP connections (sandbox_erp or odoo) only.
 const NO_SANDBOX_CONNECTION = new Set(["crm", "database", "data_warehouse", "file_storage"]);
 const ERP_KINDS: ReadonlySet<string> = new Set(["sandbox_erp", "odoo"]);
-const MESSAGING_KINDS: ReadonlySet<string> = new Set([LOOPBACK_MESSAGING, "chat"]);
+// Setup takes an email connection for a messaging parameter, since email is a channel of the message contract.
+const MESSAGING_KINDS: ReadonlySet<string> = new Set([LOOPBACK_MESSAGING, "chat", ...EMAIL_KINDS]);
 const CATEGORY_KINDS: Record<string, { kinds: ReadonlySet<string>; noun: string; write: string }> = {
   email: { kinds: EMAIL_KINDS, noun: "an email connection", write: "a resend connection or a loopback without a channel" },
   erp: { kinds: ERP_KINDS, noun: "an erp connection", write: "a sandbox_erp or odoo connection" },
-  messaging: { kinds: MESSAGING_KINDS, noun: "a messaging connection", write: "a loopback with a channel or a chat connection" },
+  messaging: { kinds: MESSAGING_KINDS, noun: "a messaging connection", write: "a loopback, a chat connection or a resend connection" },
 };
 const SEE = `the release skill's reference/sandbox-json.md, "What a sandbox cannot hold"`;
 const SEE_DEPENDENCIES = `the release skill's reference/sandbox-json.md, "Dependencies"`;
@@ -118,7 +119,7 @@ function ungivable(parameter: Declared, kinds: Map<string, string>): string | un
     return 'sandbox.json declares no sandbox_erp or odoo connection, so there is no erp connection to name: add { "key": "erp", "kind": "sandbox_erp" } to its connections';
   }
   if (parameter.category === "messaging" && ![...kinds.values()].some((kind) => MESSAGING_KINDS.has(kind))) {
-    return 'sandbox.json declares no loopback with a channel and no chat connection, so there is no messaging connection to name: add { "key": "sms", "kind": "loopback", "channel": "sms" } or { "key": "site_chat", "kind": "chat" } to its connections';
+    return 'sandbox.json declares no loopback, chat or resend connection, so there is no messaging connection to name: add { "key": "sms", "kind": "loopback", "channel": "sms" }, { "key": "site_chat", "kind": "chat" } or { "key": "mail", "kind": "loopback", "settings": { "from": "desk@example.com" } } to its connections';
   }
   if (NO_SANDBOX_CONNECTION.has(parameter.category)) {
     return `a sandbox holds email connections (resend or loopback), messaging connections (a loopback with a channel, or chat) and ERP connections (sandbox_erp or odoo) only, so there is no ${parameter.category} connection to name`;

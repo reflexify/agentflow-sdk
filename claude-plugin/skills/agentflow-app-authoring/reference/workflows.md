@@ -221,7 +221,7 @@ export const workflows = {
       start({ subject: INVOICE }),
       node("check", "Check the invoice", "agent", {
         agentRef: { agentId: "${agent:checker}" },
-        promptTemplate: "Check this invoice: {{ subject.record }}",
+        promptTemplate: "Check this invoice: {{ subject.record|tojson }}",
         outputSchema: { type: "object", properties: { verdict: { type: "string" } }, required: ["verdict"] },
       }),
       update("save", "Save the verdict", INVOICE, "subject.record_id", [
@@ -408,7 +408,8 @@ picks and a value to go with it goes on the record (below). A task page can coll
 (below, "A page for the step"). List the step in `exposedSteps` when something outside the workflow completes it.
 
 **The task's title and description** are the step's `taskName` and `taskDescription`, templates rendered when the
-task opens, such as `taskName: "Approve the parts order"`; a blank title falls back to the step's name.
+task opens, such as `taskName: "Approve the parts order"`; a blank title falls back to the step's name. A null
+value prints `None` rather than blank, so a title read from a value that may be null is `{{ x or '' }}`.
 In an installed app's run the task keeps them only when nothing the step read (its templates and its assignee)
 depends on a record's field, and
 otherwise shows the step's name and no description. So in a package, name the step for what the person decides,
@@ -931,8 +932,24 @@ package; give it `category: "email"` (a parameter of another category is refused
 email provider the organization has, and the step sends through it. The builder refuses the object form
 (`{ provider, externalAccountId }`) and any string that is not a `${param:…}`. Declare the parameter's hosts in the
 manifest's `egress` by connection, `{ "connection": "${param:<connection_ref>}", "purpose": "…" }`, so setup admits
-the hosts of whichever provider is chosen (see `manifest.md`). The step's other members, and a whole step, are in
-"A worked example: mail in, an answer out, and replies on the same thread", below.
+the hosts of whichever provider is chosen (see `manifest.md`). An Email step sends a message of its own, such as a
+notification; to answer an email on its thread, use a Message step on the thread ("Email as a channel"), which
+writes the recipients, the subject and the threading headers itself.
+
+- **The Email step's members.** `to` is one template; it may name several addresses, separated by `,` or `;`, and
+  each gets a message of its own unless `delivery: "together"` sends one message to all, which `cc` and `bcc` need
+  (`email.copy_requires_together` otherwise). `replyTo` renders to one address. `headers` maps a name to a template:
+  only `In-Reply-To`, `References` and names starting with `X-` (`email.header_not_allowed` otherwise). A header or
+  `replyTo` that renders blank is left out, but a null value prints `None`, not blank: write `{{ x or '' }}` for a
+  value that may be null (`pitfalls.md`, "References and text").
+  `autoSubmitted` is `auto-generated` (the default), `auto-replied` or `none`, written as the message's
+  `Auto-Submitted` header. AgentFlow records no received message whose `Auto-Submitted` is anything but `no`, so two
+  desks answering each other stop at the first answer; send `none` only to a mailbox that must take the message in
+  as a person's. `attachments`
+  lists files as `{ fromExpr: "<path to a file or a list of files>" }`, or a Document step's file as
+  `{ nodeId, documentId }`.
+- **`body` goes out as written, as both the text and the HTML part of the message.** Write plain text: there is no
+  separate HTML body, and a client that shows the HTML part may run the lines together.
 
 ### Integration steps
 
@@ -1031,6 +1048,13 @@ each as a turn of its author's speaker (`user` or `assistant`). The thread's ent
   `{{ subject.record.<field> }}` when it is about a record whose single reference field points at the thread (a
   message, say). A field that reaches no entity with a conversation is refused at install
   (`agent.conversation_unavailable`).
+- Or `channelThread: "{{ trigger.channel_thread_id }}"` in place of `thread`, for a conversation bound to a channel:
+  the step reads the record the trigger's channel thread is linked to in the conversation of the Start's subject
+  entity. It is that whole template or nothing, the Start must declare a subject entity, and a For Each body may not
+  use it (`agent.conversation_invalid`, which `build` refuses first); a step names one of `thread` and
+  `channelThread`. With no link at run time the step fails `AGENT_CONVERSATION_UNRESOLVED`. On a run a message
+  started, the subject is that record anyway, so `thread: "{{ subject.record_id }}"` reads the same conversation.
+  It needs platform `2028.02`, which the builder writes.
 - `window` is 1 to 200, default 30: the newest messages the model is shown, counted after drafts, `exclude`
   authors and messages with neither text nor a file are left out.
 - The prompt may be `""`; the newest message is then what the agent answers. When that message is the agent's own
@@ -1118,12 +1142,15 @@ every `trigger.`, `workflow.sender.` and Message step output read and in a `mess
 the rename. `2028.02` alone does not say so: an agent's document scope shares the month, so a build with only that
 reports `2028.02` too, takes the package, and its Message step names no thread there.
 
-**A run knows its own message only.** Each message starts a run, and `trigger.text` is that message. No step reads
-the earlier messages of the thread: an Agent step's `conversation` reads the records of an entity that declares a
-conversation ("Agent steps that read a conversation"), not a messaging thread. So unless the app saves each
-message itself to an entity that declares a conversation, an assistant answers each message as if it were the
-first, and its prompt should say so, so that it asks again for what it needs rather
-than refer to an earlier message it cannot see.
+**A run gets the whole conversation through its subject.** Each message starts a run, and `trigger.text` is that
+message; the channel thread itself is never read by a step. To give an assistant the earlier messages, bind an
+entity's conversation to the connection (`entities.md`, "A conversation bound to a channel"): AgentFlow writes each
+message into the customer's thread record before the run starts, and a workflow whose Start takes one record of that
+entity runs with the record as its subject. Its Agent step reads the conversation with
+`conversation: { thread: "{{ subject.record_id }}" }` and its Message step replies with
+`conversation: "{{ subject.record_id }}"` ("A conversation bound to a channel", below). Without a binding an assistant
+answers each message as if it were the first, and its prompt should say so, so that it asks again for what it needs
+rather than refer to an earlier message it cannot see.
 
 **An Agent step that offers the package's own workflows as tools names no agent.** A step that uses an agent
 (`agentRef`) takes its tools from the agent, and a package's agent carries none: the organization gives it its
@@ -1175,7 +1202,13 @@ name the model calls it by: the binding's `alias`, else the key the workflow ins
 - `requires: "none"`: anyone.
 - No entry, or one without `requires`, runs only for a verified customer too, but `lint` refuses it
   (`chat_tool_unbound`), and `pnpm build` refuses it first (`checkToolSettings`), so every tool states whether it is
-  public. Every `message.received` trigger counts, whichever messaging connection the admin binds.
+  public. Every `message.received` trigger counts, whichever messaging connection the admin binds, an email one
+  included.
+- **An email intake's tools.** An email sender is never verified (`from.verified` is `null`: a passing DMARC check
+  proves a domain, not a mailbox), so on a workflow an email starts a `verified_sender` tool is always
+  `not_available`. Mark `requires: "none"` the tools anyone may use, such as one that answers from public information,
+  and keep a tool that acts on someone's account behind `verified_sender`: on email the agent cannot offer it, and
+  says so.
 
 **Who may call a tool, and as whom.** The caller is the run the step is in, so the service principal the triggered
 workflow runs as, never the customer. A call starts only when that principal may start the tool's workflow, as an
@@ -1217,6 +1250,30 @@ such a tool act on a customer's records.
   "Testing inbound messages"). Its `--to` names the business address the customer wrote to: without it a thread has
   no business end, so it never follows a connection that serves the address and `continues_channel_thread_id` stays
   `null`.
+
+**When a conversation ends.** A `connected_app` trigger on `message.thread_closed` starts a run when a channel thread
+closes, to resolve a ticket, stop a clock or send a survey, rather than learning it from a reply that fails
+`MESSAGE_THREAD_CLOSED`. `trigger.reason` says why: `idle` (the customer wrote nothing for the deployment's idle
+horizon, 30 days by default), `expired` (a website chat 24 hours after its last message) or `closed_by_visitor` (the
+visitor pressed End chat), and `trigger.closed_at` says when. `trigger.channel_thread_id` names the thread, and
+`trigger.from_value` and `trigger.to_value` its customer and business address. The package names platform `2028.02`,
+which the builder raises.
+
+- A close is told within minutes of it (End chat at once), never for a thread that received no message (most website chats where nobody
+  wrote) and never for a connection an admin removed.
+- Do not reply from such a run: the thread is closed, so a Message step on it fails `MESSAGE_THREAD_CLOSED`. Write to
+  the customer on a new thread (`to`) if you must. On a conversation bound to a channel that new thread gets its own
+  thread record; `channel` is a literal (`email`, `sms`, `whatsapp`, …), never a template, so write one step per
+  channel behind a Decision; a set with two connections that can open the thread fails `MESSAGE_CHANNEL_AMBIGUOUS`;
+  and a website chat's visitor has no address to write to.
+- To test such a workflow in a sandbox, end a website chat (the release skill's `sandbox-testing.md`, "Testing website
+  chat"); a messaging or email thread closes only after the idle horizon.
+- A close is not ordered against the messages. When the customer writes again, the new thread's `message.received`,
+  whose `continues_channel_thread_id` names the closed thread, can arrive first. An app that joins the two threads to
+  one ticket compares `trigger.closed_at` with the ticket's newest message before acting, so a stale close does not end
+  a conversation that has resumed.
+- A module reads a website chat's `closed_reason` from `GET /app/chat-threads/{thread_id}`; `open`, not
+  `closed_reason`, says whether the visitor can still write.
 
 **Putting the chat on a website.** A `chat` connection is website chat. Its page in AgentFlow (**Admin →
 Integrations**, the connection) shows its public key and the snippet the website's developer pastes into each page:
@@ -1268,6 +1325,179 @@ Integrations**, the connection) shows its public key and the snippet the website
   a time that stops moving once the visitor left. It is told only on a chat connection that a trigger of the app
   listens to for `message.received`, and a package whose code calls it names `minPlatformVersion` `2027.12`.
   Write to `verified.email`, never to `given_email`, when the email must reach the person who chatted.
+
+### A conversation bound to a channel
+
+When an entity's conversation names a `channel` (`entities.md`), every message a customer sends on its connections
+is a record of the customer's thread record, written before any run starts, and every reply the app's Message step
+sends there is a record too. A workflow answers it like this:
+
+```js
+start({ subject: "${entity:conversation}" }),
+node("answer", "Answer", "agent", {
+  systemPrompt: "You answer the organization's customers. …",
+  model: "${param:assistant_model}",
+  conversation: { thread: "{{ subject.record_id }}", window: 30 },
+  stream: { label: "Writing a reply" },
+}),
+message("reply", "Reply", {
+  connection: "channels",
+  conversation: "{{ subject.record_id }}",
+  text: "{{ nodes.answer.output.text }}",
+}),
+```
+
+with its trigger grouped by the channel thread:
+
+```js
+inbound: { workflow: "answer", kind: "connected_app", config: {
+  connection: "${param:channels}", object_type: "message.received", change_kind: "created", filter: {},
+  input_mappings: [], group: { by: { kind: "template", template: "{{ event.properties.channel_thread_id }}" } } } },
+```
+
+`examples/chat-assistant` in the SDK is this app whole.
+
+- **The run's subject is the thread record.** A `message.*` event (`message.received`, `message.sent`,
+  `message.failed`, `message.thread_closed`, …) that starts a workflow whose Start takes one record of the bound
+  entity gives the run the record the event's channel thread is linked to. `trigger.*` stays the event. An event
+  with no linked record (a thread the binding never wrote, an Email step's outcome, a connection the entity is not
+  bound to) starts nothing, recorded as `conversation_not_linked` in the trigger's fire history; a workflow that
+  must hear such events declares no subject entity. A `message.received` workflow on a bound subject must listen
+  only on connections the entity is bound to (setup's `conversation_not_bound`).
+- **A start waits for its conversation.** A run never reads a conversation with a gap: a start whose message, or an
+  earlier one, is still being written waits for it (`waiting_for_conversation`), and after the deployment's gap wait
+  (120 s by default) reads without an earlier message that never arrived, which the needs-attention entry names. A
+  start whose own message could not be written is skipped as `conversation_write_failed`.
+- **Group the trigger by the thread.** A batch's run reads one thread's record, so a grouped `connected_app` trigger
+  on a bound subject groups by `{{ event.properties.channel_thread_id }}` or not at all (`lint`'s
+  `group_not_by_thread`, refused at install). Grouping is what makes a burst wait for the run already answering, and
+  `lint` warns `message_trigger_not_grouped` when a `message.received` trigger whose workflow replies on the trigger's
+  thread is not grouped.
+- **The Message step's `conversation`** replies on the record's channel thread and writes the reply into it, in the
+  transaction that sends it. The run must be able to read the record, its entity must be the app's own
+  (`message.conversation_not_own` at publish, `MESSAGE_CONVERSATION_NOT_OWN` at run time) and bound to the
+  connection the thread is on (`MESSAGE_CONVERSATION_NOT_LIVE`). A reply on `channelThread` writes into the app's
+  conversation too when the thread is linked to one; a `to` send opens the thread's record with the opener in it.
+- **A reply records what its agent read.** When `text` reads `nodes.<agent>.output.*` of exactly one Agent step, or
+  `answers: "<agent step id>"` names it (for text that reaches the step through another step), the reply carries
+  that agent's turn, so the next run replays the agent's lookups, and the point it had read up to. Publish warns
+  `message.reply_without_agent` for an `author: agent` reply that names no agent: it covers nothing. `author: person`
+  covers what had arrived when it was sent; `author: system` covers nothing.
+- **Where each reply sits.** An Agent step reads the records in this order: an agent's reply right after the last
+  message its agent read, every other reply at its send position, and the customer's messages that no reply covers
+  last, in their own order. A message is covered when a reply's agent read it (or a person replied after it arrived).
+  So a message that arrived while the agent wrote reads after the answer, and the window keeps it however late it was
+  written. This applies to thread records that hold platform-written messages; a thread record the app writes alone
+  keeps the plain `order`.
+- **A start with nothing new to answer does not happen.** When every message of a start (one event, or a grouped
+  batch as a whole) is covered by a reply already sent, the start is skipped as `already_answered`, and no run starts.
+  This applies only to a workflow whose Start takes the bound entity, that `message.received` starts, and that holds
+  an Agent step reading the conversation or a Message step on it. A triage or deadline workflow on the same subject
+  starts for every message.
+- **Drafts for review.** A drafting workflow saves the agent's answer as a draft record (key `draft:<thread record>`,
+  with the conversation check). A Send action then claims it and sends it with
+  `message(…, { conversation: "{{ subject.record_id }}", draft: "{{ nodes.claim.output.record.id }}", author: "person" })`:
+  the send turns the draft into the reply instead of writing a second record, keeping its turn and what the drafting
+  agent read, and `text` defaults to the draft's body. A record that is not a draft of that conversation fails
+  `MESSAGE_DRAFT_INVALID`, and `draft` needs `conversation` (`message.draft_without_conversation`).
+- **Delivery.** A reply's `delivery` is `queued` (relays) or `sent` (chat), then `sent` or `failed` as the channel
+  reports. A failed reply is left out of what an agent reads and covers nothing, so the next start answers again.
+- **Interrupted answers.** A streamed answer the chat visitor read but whose run then failed before its Message step
+  is written when the run ends, with `delivery` `interrupted`, so the agent sees what the visitor saw. A retried run
+  whose Message step sends an answer that begins with those words turns that record into the sent reply; an answer
+  worded otherwise leaves both.
+- **When a write fails.** A message or reply whose record cannot be written (an archived entity, a broken field)
+  never fails the receipt or the send: it is retried for a while, and once its retries are given up the installation's
+  needs attention shows a `conversation:` entry naming it, with a retry once the cause is fixed. A failing draft conversion is the
+  exception: it fails the send, so a second Send does not send twice. A script reads the entry from
+  `GET /app-installations/{installation_id}/attention` (its `writes`) and retries one with
+  `POST /app-installations/{installation_id}/conversation/writes/{write_id}/retry`
+  (`retry_app_installation_conversation_write` in the generated types). Both take only a person holding
+  `integration.admin`: a service key (`afk_`) is refused `USER_IDENTITY_REQUIRED`. In a sandbox call them with the
+  owner's `afs_` token (`people.<owner>.token` in `.agentflow/sandbox.json`); elsewhere AgentFlow has no personal key for
+  a script, so it needs a person's sign-in token.
+- **Keep an all-or-nothing pass short.** In an all-or-nothing workflow a reply names its conversation as
+  `{{ subject.record_id }}` or its thread as `{{ trigger.channel_thread_id }}` (`message.recipient_not_static`), since
+  the run takes the thread before its first step, and sends no `attachments` (`message.attachments_in_atomic`); a
+  draft's own files are sent as they are. Such a run holds the conversation for its whole pass, so keep it to the
+  claim and the Message step.
+- **Email too.** `channel.connections` names a `messaging` parameter, and an admin may bind email connections to it,
+  so each email of a customer is written into their thread record as a chat message is, and a reply by
+  `conversation` goes out as an email on the thread ("Email as a channel", below).
+- `channel`, a Message step's `conversation`, `draft` and `answers`, and an Agent step's `channelThread` need
+  platform `2028.02`, which the builder writes.
+
+### Email as a channel
+
+Email is a channel of the message contract: an email connection (Resend, or a sandbox's `loopback`) records
+`message.received`, `message.sent`, `message.delivered`, `message.failed`, `message.opted_out` and
+`message.thread_closed` with `channel: "email"`, and a Message step answers an email on its thread. There is no
+`email.*` event: `build` and upload refuse a trigger on one (`email_event_removed`, whose fix names the `message.*`
+event). `examples/email-desk` in the SDK is a whole email app.
+
+- **One parameter for the trigger and the reply.** A Message step names a `connection_ref` of category `messaging`,
+  and setup takes an email connection for one, so an email app declares its mailbox as `messaging` and its trigger
+  listens through the same parameter. (A `message.*` trigger on an `email` parameter reads email too, and needs
+  `minPlatformVersion` `2028.02`, but a Message step cannot name that parameter.) Name it in `egress` by connection.
+- **Threading is the standard headers.** AgentFlow keeps each email conversation as a channel thread keyed by its
+  first Message-ID and finds the thread of each email by its `In-Reply-To` and `References`, with a check that the
+  sender belongs to the thread (its customer, a participant of its first email, or a sender of it) and that the email
+  reached the thread's address. A reply on `channelThread: "{{ trigger.channel_thread_id }}"` (or by `conversation`)
+  goes to the thread's customer with `Re: ` and the thread's subject, `In-Reply-To` the newest email received and
+  `References` the thread's chain, Cc the thread's participants (never one of the connection's own addresses), and
+  the customer's answer comes back on the same thread. The HTML part is the text, escaped. A second delivery of one
+  email (the same Message-ID and content) is recorded once.
+- **The app matches the rest.** Which request, ticket or case an email is about is the app's to decide, from
+  `trigger.channel_data` (`message-events.md`, "The email channel"): `subject`, `message_id`, `in_reply_to`,
+  `references`, `to_all`, `cc`, `reply_to` and `plus_tags`, the `{ address, tag }` of each recipient address with a
+  `+` (`desk+t42@…` gives `t42`). Look a record up by the channel thread first, for an answer that kept its headers,
+  then by `trigger.continues_channel_thread_id` for an answer to a thread that has since closed, and only then by a tag
+  or a token in the subject (`[#1042]`), for one whose mail client dropped them, which opens a new thread.
+  `plus_tags` lists every tagged address in To and Cc, the customer's own among them, so take a tag only of the app's
+  own form, never `plus_tags[0]`, and let an exact lookup paired with the sender decide. Pair what the sender wrote with the sender before trusting it: a tag or a token is only text anyone
+  can copy.
+- **Plus-tagged reply addresses.** `replyTo` on the Message step sets the Reply-To of that email, such as
+  `"desk+{{ subject.record_id }}@acme.example"`, so the customer's answer goes to an address that names the record.
+  AgentFlow adds it to the thread's reply addresses, so an answer to it that keeps its threading headers joins the
+  thread: reply addresses count only once the headers have found the thread. An answer without them opens a new
+  thread, and matching it to the record is the app's job. `serves` matches whole addresses or `*@<domain>`, never a
+  plus tag: on a connection that serves only `desk@acme.example`, an answer to `desk+42@…` is received on
+  `desk@acme.example`, so `to` holds no tag; read the tag from `channel_data.plus_tags`. Match such an answer
+  whatever its `to`: when `serves` lists several exact addresses it does not cover `desk+…@`, so the answer arrives
+  with `to_confirmed` false, and its reply still goes out From its thread's business address. Ask for a confirmed `to`
+  only where the app builds on it, such as opening a record whose reply address comes from `to`; a new email to a
+  tagged address is confirmed only when `serves` covers it (`*@<domain>`, or a single served address).
+- **Never answer from an unconfirmed `to`.** `trigger.to.value` is the address the email reached only when the
+  connection receives for it (an address its `serves` covers, or with no `serves` one on a domain it receives on), and
+  then `trigger.channel_data.to_confirmed` is `true`. Otherwise `to` is the first To address, which the sender chose:
+  do not build a reply address, a From or a routing decision on it. Test it where the app builds on it, with a
+  Decision branch `{ "==": [{ "var": "trigger.channel_data.to_confirmed" }, true] }`, not with a trigger `filter`,
+  which would drop the answers above too. AgentFlow's
+  own reply goes out From the thread's business address only when the connection's `serves` covers it and the
+  connection sends for its domain (a Resend domain verified for sending, a loopback's own), else from the connection's
+  default From.
+- **`serves` names the mailboxes.** On a Resend connection the admin sets it through the API (`resend.serves`); in a
+  sandbox, on the `loopback` entry of `sandbox.json` (`"serves": ["desk@example.com"]`, the release skill's
+  `sandbox-json.md`). A thread follows its business address to another email connection only through `serves`.
+- **Opening a thread.** A Message step's `to` on an email connection opens a thread: `to` is exactly one mailbox
+  (`message.to_invalid` at publish for one written out that is not, `MESSAGE_ADDRESS_UNROUTABLE` at run time), whose
+  bare address is the thread's customer while the To header keeps the display name; `subject` is required
+  (`message.subject_required` at publish where the step's set holds an email connection that may send it); `cc` adds
+  copies, never one of the connection's own addresses. With no `channel`, or `channel: "email"`, any value with an `@` is an email address and goes to
+  the email connection of the step's set (a set with two fails `MESSAGE_CHANNEL_AMBIGUOUS`; on a set with none, a
+  well-formed one such as a Teams UPN passes publish and the run fails `MESSAGE_ADDRESS_UNROUTABLE`, since publish's
+  `message.to_invalid` refuses only a written `to` that is not one mailbox); a written `channel` other than `email`
+  decides the route instead, so name the `channel` for a handle that looks like an address, such as a Teams UPN on a
+  relay. An email carries a Message-ID of AgentFlow's only where the provider keeps
+  it (a sandbox's loopback does); on Resend, until that is checked, it carries none, and a thread a `to` send opens
+  there is keyed by its outbound row, so a customer's answer to it opens a thread of its own: match it by a plus-tagged
+  `replyTo` or a token in the subject.
+- **Email is not answered at chat speed.** Its events settle and dispatch on the default queue, not the live lane, and
+  a sender is never verified, so a workflow an email starts carries `workflow.sender.verified: null` ("Tools in a
+  workflow a message starts", above).
+- `cc`, `subject`, `replyTo` and `channel` on a Message step, a `message.*` trigger on an `email` parameter, a trigger
+  on `message.opted_out`, and a read of `message.failed`'s `permanent` need platform `2028.02`, which the builder
+  writes.
 
 ### Saving from an agent's answer: the conversation check
 
@@ -1570,6 +1800,12 @@ module itself, with no admin step.
   may not wait on people (a Human or Signature step, or a Call into a workflow that has one) unless the group sets
   `hold_while_waiting: true`, which keeps the key through the wait: `lint` reports `group_hold_missing`, and the
   install refuses it with `trigger.group_waiting_step`.
+  A connected-app trigger whose workflow's Start takes one record of an entity whose `conversation` declares a
+  `channel` groups by the channel thread or not at all, `by: { kind: "template", template: "{{ event.properties.channel_thread_id }}" }`,
+  since a batch's run reads one thread's record: `lint` reports any other key as `group_not_by_thread`, and the
+  install refuses it with `trigger.group_not_by_thread`. A held Human step there keeps the runs for the customer's next
+  messages waiting until a person answers, so for a reply a person approves, end the message workflow with a draft and let a
+  person send it from a record action ("A conversation bound to a channel", "Drafts for review").
 - `kind: "schedule"`: `config` has `cron`, `timezone` and `input_template`, and nothing else:
   ```js
   evening: { workflow: "tidy", kind: "schedule", config: { cron: "0 18 * * 1-6", timezone: "${param:timezone}", input_template: {} } },
@@ -1584,13 +1820,16 @@ module itself, with no admin step.
   differs in letter case, and any other member, which AgentFlow would drop. The install refuses a cron its parser
   cannot read (`SCHEDULE_CRON_INVALID`) and a time zone `build` cannot judge, such as one a parameter gave, that is
   not one (`SCHEDULE_TIMEZONE_INVALID`).
-- `kind: "connected_app"`: `config.connection` is a `${param:…}`, a `connection_ref` parameter: the one an Email
-  step names (category `email`), or one of category `messaging` for a `message.*` event ("Tools in a workflow a
-  message starts", above, writes one); without it the trigger is refused. The builder writes it as the trigger's `account`.
-  `config.provider` and `config.external_account_id` are refused, naming `connection`. On an email connection it starts a run on an email event: `email.received`, `email.sent`, `email.delivered`,
-  `email.bounced`, `email.complained`, `email.suppressed` or `email.failed`. `email.sent` fires once per message
-  the provider accepts (a send that goes out as separate messages fires once for each). `email-events.md`
-  lists each event's fields and which provider sends which event. Its `config` also takes `object_type` (the event),
+- `kind: "connected_app"`: `config.connection` is a `${param:…}`, a `connection_ref` parameter: one of category
+  `messaging` for a `message.*` event, which an admin may bind to an email connection too ("Email as a channel",
+  above), or the one an Email step names (category `email`); without it the trigger is refused. The builder writes it as the trigger's `account`.
+  `config.provider` and `config.external_account_id` are refused, naming `connection`. On an email connection it starts a run on a `message.*` event with `channel: "email"`, as every channel's are:
+  `message.received`, `message.sent`, `message.delivered`, `message.failed` (a bounce, a failure or a suppression,
+  `permanent` true when retrying cannot help) or `message.opted_out` (a spam complaint). Upload refuses an `email.*`
+  event (`email_event_removed`), and one on an email connection needs `minPlatformVersion` `2028.02`.
+  `message.sent` fires once per message the provider accepts (a send that goes out as separate messages fires once
+  for each). `message-events.md` lists each event's fields, what an email carries in `channel_data`, and which
+  provider sends which event. Its `config` also takes `object_type` (the event),
   `change_kind: "created"`, `filter` and `input_mappings`; "A worked example: mail in, an answer out, and replies on
   the same thread", below, writes one and says what a mapping and a filter read.
 - `kind: "run_outcome"`: starts its workflow, a cleanup, when a run of a workflow it watches ends badly, so the
@@ -1720,134 +1959,159 @@ export const actions = {
 
 ## A worked example: mail in, an answer out, and replies on the same thread
 
-A desk takes requests by email. Each new message opens a request and is answered at once; a reply on the same thread
-is added to the request it answers, not opened as a new one. Every received message is kept as a `message` record
-(`body` text, `files` a File field, `request` a reference to the request), so a reply's attachments have a place
-without replacing the request's own. The request has a `title` and a `thread_id` text field. The package declares
-`mail` (`connection_ref`, `category: "email"`, also named in `egress` by connection) and the automation principal
-and group of "Who a workflow runs as".
+A desk takes requests by email (`examples/email-desk` in the SDK). Each new email is filed as a request and answered on its
+thread; a customer's answer is added to the request it answers, not filed as a new one. The request has `subject`,
+`customer`, `thread` (the channel thread it is answered on, filterable), `reply_address` and `latest` text fields, and two natural
+keys, `by_thread` over `thread` and `customer` and `by_reply` over `reply_address` and `customer`. The package declares `mail_connection_id` (`connection_ref`,
+`category: "messaging"`, named in `egress` by connection), which the admin binds to the desk's email connection, and
+the automation principal and group of "Who a workflow runs as".
 
-**The trigger.** A run of a `connected_app` trigger reads each mapped field as `input.<to>`; a mapping's `from` is
-`event.properties.<field>` (`email-events.md` lists the fields). A `filter` reads the same fields without
-`event.`, as `{ "var": "properties.subject" }`, and cannot read `attachments`, which are stored only after a filter
-admits the message:
+**The trigger** takes every email, and is grouped by the thread, so a second email waits for the answer to the
+first:
 
 ```js
 export const triggers = {
-  mail_in: { workflow: "take_mail", kind: "connected_app", config: {
-    connection: "${param:mail}",
-    object_type: "email.received", change_kind: "created", filter: {},
-    input_mappings: [
-      { from: "event.properties.from_address", to: "from_address" },
-      { from: "event.properties.subject", to: "subject" },
-      { from: "event.properties.text", to: "text" },
-      { from: "event.properties.message_id", to: "message_id" },
-      { from: "event.properties.in_reply_to", to: "in_reply_to" },
-      { from: "event.properties.references", to: "references" },
-      { from: "event.properties.attachments", to: "attachments" },
-    ] } },
+  intake: { workflow: "answer", kind: "connected_app", config: {
+    connection: "${param:mail_connection_id}",
+    object_type: "message.received", change_kind: "created",
+    filter: {}, input_mappings: [],
+    group: { by: { kind: "template", template: "{{ event.properties.channel_thread_id }}" } } } },
 };
 ```
 
-**How a reply finds its request.** A mail client writes a reply's `References` as the parent's `References` followed
-by the parent's Message-ID, so its first entry is the message that started the thread, even when the first message
-the desk sees was itself a reply. A Code step reads that root, and the request stores it as `thread_id`. The answer's
-`References` is the incoming chain followed by the message's own id, so every reply to the answer, or to the message,
-starts with the same root. `references` and `in_reply_to` hold ids with their angle brackets (`<id@host>`), and
-`message_id` holds the header as it came, so the step puts the brackets on it before comparing:
+The run reads the email as `trigger.*` with no mapping: `trigger.from.value`, `trigger.text`,
+`trigger.channel_thread_id` and `trigger.channel_data.<name>` (`message-events.md`), all but `channel_data.html` and
+`channel_data.headers`, which a mapping copies from `event.properties.channel_data` when a run needs them.
+
+**How an answer finds its request.** Always paired with the sender, so only the request's customer adds to it, and
+in this order:
+
+1. **By its thread.** An answer that kept its threading headers arrives on the request's own channel thread, so
+   `trigger.channel_thread_id` is the request's `thread` (natural key `by_thread`, over `thread` and `customer`).
+2. **By the thread it continues.** An answer to a thread that has since closed arrives on a new thread, whose
+   `trigger.continues_channel_thread_id` is the closed one. The request is found by that and follows its customer to
+   the new thread, which takes the next answers.
+3. **By a reply address.** One whose mail client dropped the headers opens a new thread, but went to the request's
+   reply address, `desk+req-<thread>@…` (natural key `by_reply`, over `reply_address` and `customer`). Take the first
+   recipient, To or Cc, whose tag has the app's own form (`req-`), whatever `to` is: `plus_tags` lists every tagged
+   address, a customer's own `bob+billing@…` among them, so never `plus_tags[0]`, and an unconfirmed `to` is the
+   sender's choice. The exact lookup decides; one that finds nothing is **unmatched**.
+4. Otherwise it is **a new request**, filed only when its `to` is confirmed and its thread holds no request yet.
+
+**A participant is not the customer.** Someone Cc'd on the customer's email who answers it with its headers lands on
+the customer's thread, and finds no request of their own there. An acknowledgement on that thread would go to the
+customer, so the desk files nothing there: the email ends **unmatched**. Adding a participant's answer to the
+customer's request is the app's choice, made by matching participants too.
+
+That rule has two limits:
+
+- **The example's `unmatched` end is silent.** The sender gets no reply and nobody is told, which also happens to a
+  customer writing from another address. A real app routes such an email to a person.
+- **Only the customer's own answer carries a request across a close.** If a participant is the first to answer after
+  the thread closed, the new thread is theirs and so is the request filed on it. The customer's request stays on the
+  closed thread, still found through its tagged reply address.
 
 ```js
-// config/code/thread-root.js
-function main(inputs) {
-  const references = Array.isArray(inputs.references) ? inputs.references : [];
-  const raw = typeof inputs.message_id === "string" ? inputs.message_id.trim() : "";
-  const own = raw === "" ? null : raw.startsWith("<") ? raw : `<${raw}>`;
-  const chain = [...new Set([...references, own].filter(Boolean))];
-  return { root: references[0] || inputs.in_reply_to || own, own, references: chain.join(" ") };
-}
+const REQUEST = "${entity:request}";
+
+// A request's reply address is the desk's address the email reached, any plus tag taken off, tagged `req-<thread>`.
+// Only an email whose `to` is confirmed, an address the connection receives for, opens a request, so it is always one
+// of the desk's own addresses.
+const REPLY_ADDRESS = "{%- set addr = trigger.to.value | lower -%}" +
+  "{%- set local = addr | split('@') | first | split('+') | first -%}{%- set domain = addr | split('@') | last -%}" +
+  "{{ local ~ '+req-' ~ trigger.channel_thread_id ~ '@' ~ domain }}";
+
+// The first recipient tagged `req-`, To or Cc, whatever the email's `to` is. Any other tagged recipient (a customer's
+// own `bob+billing@…`, a desk published as `desk+web@…`) is not a reply address; the lookup by_reply, exact on the
+// address and the sender, decides whether this one is.
+const DESK_REPLY =
+  "{%- set ns = namespace(address='') -%}{%- for t in trigger.channel_data.plus_tags -%}" +
+  "{%- if not ns.address and t.tag[:4] == 'req-' -%}{%- set ns.address = t.address -%}{%- endif -%}" +
+  "{%- endfor -%}{{ ns.address }}";
+
+// Which request an email belongs to is the app's to find, from what the email carries, always paired with its sender,
+// so only the request's customer adds to it:
+// - an answer that kept its threading headers arrives on the request's own channel thread;
+// - one that answers a thread that has since closed arrives on a new thread that continues it;
+// - one whose mail client dropped them opens a new thread, but went to the request's reply address.
+
+graph("Answer an email", [
+  start(),
+  getByKey("on_thread", "Find the request of this thread", REQUEST, "by_thread", [
+    bind("thread", ref("trigger.channel_thread_id")), bind("customer", ref("trigger.from.value")),
+  ]),
+  decision("route", "An answer on its thread?", [
+    when("e_known", { "==": [{ var: "nodes.on_thread.output.found" }, true] }),
+    when("e_continues", { "!!": [{ var: "trigger.continues_channel_thread_id" }] }),
+    otherwise("e_other"),
+  ]),
+  getByKey("on_earlier", "Find the request of the thread it continues", REQUEST, "by_thread", [
+    bind("thread", ref("trigger.continues_channel_thread_id")), bind("customer", ref("trigger.from.value")),
+  ]),
+  decision("earlier", "An answer to a closed thread?", [
+    when("e_earlier", { "==": [{ var: "nodes.on_earlier.output.found" }, true] }), otherwise("e_not_earlier"),
+  ]),
+  update("follow", "Move the request to the new thread", REQUEST, "nodes.on_earlier.output.record.id", [
+    bind("thread", ref("trigger.channel_thread_id")),
+  ]),
+  setvar("desk_tag", "Read the desk's reply address", [["desk_reply", tpl(DESK_REPLY)]]),
+  decision("tagged", "Sent to a request's reply address?", [
+    when("e_tagged", { "!!": [{ var: "vars.desk_reply" }] }),
+    when("e_fresh", { "==": [{ var: "trigger.channel_data.to_confirmed" }, true] }),
+    otherwise("e_unconfirmed"),
+  ]),
+  getByKey("by_tag", "Find the request of this address", REQUEST, "by_reply", [
+    bind("reply_address", ref("vars.desk_reply")), bind("customer", ref("trigger.from.value")),
+  ]),
+  decision("matched", "Is it the sender's request?", [
+    when("e_matched", { "==": [{ var: "nodes.by_tag.output.found" }, true] }), otherwise("e_unmatched"),
+  ]),
+  search("held", "Does the thread hold a request?", REQUEST, [flt("thread", "eq", ref("trigger.channel_thread_id"))], { limit: 1 }),
+  decision("taken", "Another sender's thread?", [
+    when("e_taken", { ">": [{ var: "nodes.held.output.returnedCount" }, 0] }), otherwise("e_new"),
+  ]),
+  // of_thread, of_earlier and of_tag: setvar the found record's id as `request` and its reply_address as `reply_to`
+  update("note", "Add the answer", REQUEST, "vars.request", [bind("latest", ref("trigger.text"))]),
+  message("noted", "Confirm the answer", {
+    connection: "mail_connection_id", channelThread: "{{ trigger.channel_thread_id }}", replyTo: "{{ vars.reply_to }}",
+    text: "Thank you, we have added your message to your request.",
+  }),
+  create("file", "File the request", REQUEST, [
+    bind("subject", ref("trigger.channel_data.subject")), bind("customer", ref("trigger.from.value")),
+    bind("thread", ref("trigger.channel_thread_id")), bind("reply_address", tpl(REPLY_ADDRESS)),
+    bind("latest", ref("trigger.text")),
+  ]),
+  message("ack", "Acknowledge the request", {
+    connection: "mail_connection_id", channelThread: "{{ trigger.channel_thread_id }}", replyTo: REPLY_ADDRESS,
+    text: "Thank you for writing to us. We have your request, and answering this email adds to it.",
+  }),
+  end("added", "Added to its request", "added"), end("filed", "Filed", "filed"),
+  end("unmatched", "No request of this sender", "unmatched"),
+  end("unconfirmed", "Not sent to the desk's own address", "unconfirmed"),
+], edges(/* the example's config/build/desk.mjs lists every edge */))
 ```
 
-Do not wait for the answer's own Message-ID: with Resend it is chosen by the provider (the step's output
-says `message_id_source: "provider"` and `messages[].message_id` is `null`), and only an `email.sent` event tells it.
-
-**The workflow:**
-
-```js
-const REQUEST = "${entity:request}", MESSAGE = "${entity:message}";
-
-export const workflows = {
-  take_mail: workflow(
-    "take_mail", "Take a mail",
-    "Opens a request for a new email and answers it, or adds a reply to the request it answers.",
-    servicePrincipal("automation_principal"), NOBODY,
-    graph("Take a mail", [
-      start({ params: true }),
-      code("thread", "Find the thread", "code/thread-root.js", [
-        ["references", ref("input.references")], ["in_reply_to", ref("input.in_reply_to")],
-        ["message_id", ref("input.message_id")],
-      ], { type: "object", properties: {
-        root: { type: ["string", "null"] }, own: { type: ["string", "null"] }, references: { type: "string" },
-      } }),
-      search("find", "Find its request", REQUEST,
-        [flt("thread_id", "eq", ref("nodes.thread.output.root"))], { limit: 1 }),
-      decision("known", "A reply?", [
-        when("e_reply", { ">": [{ var: "nodes.find.output.returnedCount" }, 0] }),
-        otherwise("e_new"),
-      ]),
-      setvar("is_reply", "Its request", [["request", ref("nodes.find.output.records[0].id")]]),
-      create("open", "Open a request", REQUEST, [
-        bind("title", ref("input.subject")), bind("thread_id", ref("nodes.thread.output.root")),
-      ]),
-      node("answer", "Answer the sender", "email", { email: {
-        connection: "${param:mail}",
-        to: "{{ input.from_address }}",
-        subject: "Re: {{ input.subject }}",
-        body: "We have your request and will answer on this thread.",
-        headers: { "In-Reply-To": "{{ nodes.thread.output.own }}", "References": "{{ nodes.thread.output.references }}" },
-        autoSubmitted: "auto-replied",
-      } }),
-      setvar("is_new", "The new request", [["request", ref("nodes.open.output.record.id")]]),
-      create("keep", "Keep the message", MESSAGE, [
-        bind("request", ref("vars.request")), bind("body", ref("input.text")),
-        bind("files", ref("input.attachments")),
-      ]),
-      end("done", "Done"),
-    ], edges(
-      ["e0", "start", "thread"], ["e1", "thread", "find"], ["e2", "find", "known"],
-      ["e_reply", "known", "is_reply"], ["e_new", "known", "open"],
-      ["e3", "open", "answer"], ["e4", "answer", "is_new"],
-      ["e5", "is_reply", "keep"], ["e6", "is_new", "keep"], ["e7", "keep", "done"],
-    )),
-    { type: "object", properties: {
-      from_address: { type: "string" }, subject: { type: "string" }, text: { type: "string" },
-      message_id: { type: ["string", "null"] }, in_reply_to: { type: ["string", "null"] },
-      references: { type: "array", items: { type: "string" } }, attachments: { type: "array" },
-    } },
-  ),
-};
-```
-
-- **The Email step's members.** `to` is one template; it may name several addresses, separated by `,` or `;`, and
-  each gets a message of its own unless `delivery: "together"` sends one message to all, which `cc` and `bcc` need
-  (`email.copy_requires_together` otherwise). `replyTo` renders to one address. `headers` maps a name to a template:
-  only `In-Reply-To`, `References` and names starting with `X-` (`email.header_not_allowed` otherwise).
-  `autoSubmitted` is `auto-generated` (the default), `auto-replied` or `none`, written as the message's
-  `Auto-Submitted` header. AgentFlow records no received message whose `Auto-Submitted` is anything but `no`, so two
-  desks answering each other stop at the first answer; send `none` only to a mailbox that must take the message in
-  as a person's. `attachments`
-  lists files as `{ fromExpr: "<path to a file or a list of files>" }`, or a Document step's file as
-  `{ nodeId, documentId }`.
-- **`body` goes out as written, as both the text and the HTML part of the message.** Write plain text: there is no
-  separate HTML body, and a client that shows the HTML part may run the lines together.
+- **The reply is AgentFlow's to compose.** To the thread's customer, Cc its participants, `Re: ` and its subject,
+  `In-Reply-To` and `References` from the thread, `Auto-Submitted` set, From the thread's business address when the
+  connection's `serves` covers it and the connection sends for its domain. The step adds only the text and, here, the
+  Reply-To.
+- **Only opening a request needs a confirmed `to`.** The filing branch takes only an email that names no desk reply
+  address and whose `to` is confirmed, so the reply address built from `trigger.to.value`, its tag taken off, is one
+  of the desk's own addresses. An answer needs
+  none: with `serves` listing `desk@` and `sales@`, an answer to `desk+req-<thread>@…` arrives with `to_confirmed` false
+  and still lands on its request, its reply From the thread's business address.
+- **A `getByKey` with a blank key member fails the step** (`INTEGRATION_MISSING_KEY`): here both are always set. A
+  sender nobody has a request under gives `found: false`, not an error.
 - **Unit:** the run is about no record, so on an entity filed in a unit `from: "trigger"` has nothing to follow and
   the principal has no unit of its own. File what it creates with a `unit_ref` parameter the admin answers:
   `{ destinationUnit: { from: "unit", unit: "${param:mail_office}" } }`. Nothing reads who owns the mailbox.
-- **Plus addresses.** `plus_tags` lists each recipient address with a `+` as `{ "address", "tag" }` (`desk+t42@…`
-  gives the tag `t42`), an empty list when none has one. It finds a record only when the address people write to
-  carries the tag, such as a `replyTo` the package builds from its own address with `readParameters`.
-- **Test it** in a sandbox with a `loopback` connection and `sandbox mail-in` (`agentflow-app-release`,
-  `sandbox-testing.md`, "Testing inbound mail"), giving the message a `Message-ID` header written `<id@host>`, and a
-  second message, as a reply, an `In-Reply-To` and a `References` naming it.
+- **Keep every message.** To keep each email, its text and files, as a record of the request, bind an entity's
+  conversation to the mailbox parameter ("A conversation bound to a channel"): AgentFlow writes every email and every
+  reply into it, and the workflow takes the thread's record as its subject.
+- **Test it** in a sandbox with an email `loopback` that `serves` the desk's address, `sandbox mail-in` and
+  `sandbox mail-out` (`agentflow-app-release`, `sandbox-testing.md`, "Testing inbound mail"): give the message a
+  `Message-ID` header written `<id@host>`, and the customer's answer an `In-Reply-To` and a `References` naming the
+  desk's reply (`mail-out` lists its `message_id`). `examples/email-desk/e2e/email.sandbox.test.ts` does both.
 
 ## A worked example: only one group moves the status
 

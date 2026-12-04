@@ -15,7 +15,8 @@ and member, with the values each takes, and is the reference when this file does
 - **The build** validates `template` against that schema: a member no block has (a misspelt `loop_sourse`), a value
   outside a member's set, a wrong type, a missing required member, a heading `level` past 3, a column group of fewer
   than 2 or more than 4 columns, a repeated row without `loop_as`. A `null` on a member that is not required reads as
-  absent, as AgentFlow reads it. The build also refuses a block `id` that is not a UUID, any `image` block, a
+  absent, as AgentFlow reads it. The build also refuses a block `id` that is not a UUID, a block `id` another block of
+  the template already has (header, footer and nested blocks counted, case ignored), any `image` block, a
   `field_ref` or `rich_text` `path` that is not a property of `schema_json` (outside a repeated row), and the designer
   export's `{ "mode", "kind", "block_tree" }` envelope. Like everywhere in `config/`, a string that holds `${` is
   refused unless it is a whole reference, and a string that starts with `@` is refused, which includes a `text` run's
@@ -29,6 +30,28 @@ and member, with the values each takes, and is the reference when this file does
   fails to render does not fail the step: the step goes on, and `nodes.<id>.output.documents` holds
   `{ "documentId", "status": "failed", "error" }` for it (`"skipped"` when it made no file). Only a document a
   signing step needs fails the step when its PDF is missing.
+
+## What an organization may change
+
+`customizable` on the template file says what an organization may change once it has installed the template:
+
+- `layout`, the default the build writes when the file names nothing: the layout, the name and the description.
+  `schema_json` and `sensitive_field_paths` stay as the package has them, so every step that fills the template keeps
+  matching it. Pick it for a template a workflow fills.
+- `none`: nothing. The editor shows the template read-only. Pick it for a document whose wording must not change.
+- `all`: everything, as for a template the organization made itself.
+
+An edit the level locks is refused (`APP_OBJECT_GUARDED`) unless it brings that part back to the package's version,
+and the organization can always reset the template to the package's version. Detaching the app lifts the level. An
+upgrade that raises the level over a template the organization already changed keeps the organization's version and
+says so on the plan (`app_customization_now_locked`); nothing is discarded. A template the organization drafted
+and `init --from` converted carries `"customizable": "all"`, so the rebuild matches the draft: change it on purpose.
+
+Who may edit is the organization's choice, not the package's: a package ships no roles and grants no design rights.
+Editing a template needs `document_template.design` from one of the organization's roles (the built-in `designer`
+holds it; `workflow.design` alone only reads templates). `requires.permissions` (`manifest.md`) can make setup check
+that a group's members hold it, but never grants it. A sandbox declares such a role in `sandbox.json` (the release
+skill's `sandbox-json.md`).
 
 ## The data a template reads
 

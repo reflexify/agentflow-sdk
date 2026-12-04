@@ -1,0 +1,33 @@
+{
+  "key": "message",
+  "name": "Message",
+  "description": "One message of a conversation: the customer's, an answer, or a person's reply.",
+  "icon": "phone",
+  "accent": "indigo",
+  "fields": [
+    { "key": "conversation", "label": "Conversation", "type": "reference", "target_entity_id": "${entity:conversation}",
+      "inverse_key": "messages", "inverse_label": "Messages" },
+    { "key": "order", "label": "Order", "type": "number", "sortable": true },
+    { "key": "author", "label": "From", "type": "enum", "facetable": true,
+      "enum_values": [ { "value": "customer", "label": "Customer" }, { "value": "assistant", "label": "Assistant" },
+                       { "value": "staff", "label": "Staff" }, { "value": "system", "label": "System" } ] },
+    { "key": "body", "label": "Message", "type": "text", "searchable": true },
+    { "key": "files", "label": "Files", "type": "file" },
+    { "key": "status", "label": "Status", "type": "enum",
+      "enum_values": [ { "value": "draft", "label": "Draft" }, { "value": "sent", "label": "Sent" } ] },
+    { "key": "key", "label": "Message key", "type": "text" },
+    { "key": "delivery", "label": "Delivery", "type": "enum",
+      "enum_values": [ { "value": "queued", "label": "Queued" }, { "value": "sent", "label": "Sent" },
+                       { "value": "delivered", "label": "Delivered" }, { "value": "read", "label": "Read" },
+                       { "value": "failed", "label": "Failed", "color": "rose" }, { "value": "interrupted", "label": "Interrupted", "color": "amber" } ] }
+  ],
+  "natural_key": [ { "id": "key", "name": "Message key", "fields": ["key"] } ],
+  "display_field": "body",
+  "views": [
+    { "key": "all", "name": "Messages", "columns": ["conversation", "author", "body", "delivery"], "sort": { "key": "order", "dir": "asc" } }
+  ],
+  "access": { "mode": "restricted", "grants": [
+    { "principal": { "kind": "group", "id": "${param:app_users}" }, "design": false,
+      "operations": [ { "operation": "read", "scope": "organization" }, { "operation": "list", "scope": "organization" } ] } ] },
+  "conversation": null
+}

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Answer a customer",
+  "description": "Answers the newest messages of a conversation, with the whole conversation in view.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "entity",
+            "entityId": "@obj:entity:conversation",
+            "arity": "single"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "answer",
+      "name": "Answer",
+      "node_type": "agent",
+      "parameters": {
+        "id": "answer",
+        "label": "Answer",
+        "systemPrompt": "You answer the organization's customers. The conversation so far is above: answer what the customer wrote since your last answer, in their language. When you do not know, say so and offer to have a person follow up.",
+        "model": "@param:assistant_model",
+        "conversation": {
+          "thread": "{{ subject.record_id }}",
+          "window": 30
+        },
+        "stream": {
+          "label": "Writing a reply"
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "reply",
+      "name": "Reply",
+      "node_type": "message",
+      "parameters": {
+        "id": "reply",
+        "label": "Reply",
+        "connection": "@param:channels",
+        "conversation": "{{ subject.record_id }}",
+        "text": "{{ nodes.answer.output.text }}"
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Answered",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Answered",
+        "outcomeLabel": "answered"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "answer"
+    },
+    {
+      "id": "e_answer",
+      "from": "answer",
+      "to": "reply"
+    },
+    {
+      "id": "e_reply",
+      "from": "reply",
+      "to": "done"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "workflow": "@obj:workflow:answer",
+  "kind": "connected_app",
+  "enabled": false,
+  "config": {
+    "account": "@param:channels",
+    "object_type": "message.received",
+    "change_kind": "created",
+    "filter": {},
+    "input_mappings": [],
+    "group": {
+      "by": {
+        "kind": "template",
+        "template": "{{ event.properties.channel_thread_id }}"
+      }
+    }
+  }
+}

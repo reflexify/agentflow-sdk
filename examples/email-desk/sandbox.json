@@ -1,0 +1,27 @@
+{
+  "owner": "admin",
+  "roles": [
+    { "name": "Desk", "permissions": ["entity.read", "entity.list", "entity.write"] }
+  ],
+  "groups": [
+    { "key": "desk", "name": "Desk" }
+  ],
+  "principals": [
+    { "key": "desk_bot", "name": "Desk automation", "roles": ["Desk"], "groups": ["desk"] }
+  ],
+  "people": [
+    { "handle": "admin", "name": "Sandbox Admin", "roles": ["admin"] },
+    { "handle": "dana", "name": "Dana Desk", "roles": ["Desk"], "groups": ["desk"] }
+  ],
+  "connections": [
+    { "key": "mail", "kind": "loopback", "settings": { "from": "desk@example.com" }, "serves": ["desk@example.com"] }
+  ],
+  "install": {
+    "parameters": {
+      "support_group_id": "@group:desk",
+      "automation_principal_id": "@principal:desk_bot",
+      "mail_connection_id": "@connection:mail"
+    },
+    "decisions": {}
+  }
+}

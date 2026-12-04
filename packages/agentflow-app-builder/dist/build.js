@@ -6,6 +6,7 @@ import { documentTemplateObject } from "./document-template.js";
 import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles } from "./core.js";
 import { entityObjects, entitySource } from "./entity.js";
 import { checkModulePage, EXTENSIONS_PLATFORM, extensionBody, nameableKeysOf, QUERIED_BY_APP_PLATFORM, usesQueriedByApp, } from "./invariants.js";
+import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
@@ -14,7 +15,7 @@ import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
 import { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS, usesConnectionSet } from "./manifest.js";
-import { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAutoNumberFloor, holdsChannelThreadNames, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
+import { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
 // The sections merged, with the workflows' build-local names in publish order (a workflow comes after
 // every workflow it calls). Every graph passes its checks, or this throws.
 export function merge(sectionModules, order) {
@@ -403,6 +404,19 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                         order.some((name) => holdsChannelThreadNames(workflows[name])) || Object.values(triggers).some(readsChannelThreadId),
                         CHANNEL_THREAD_PLATFORM,
                         "the channel thread's new names",
+                    ],
+                    [Object.values(triggers).some(triggersOnThreadClosed), THREAD_CLOSED_PLATFORM, "a trigger on message.thread_closed"],
+                    [
+                        Object.values(triggers).some((trigger) => readsEmailChannel(trigger, connections)),
+                        EMAIL_CHANNEL_PLATFORM,
+                        "a message.* trigger on an email connection, on message.opted_out, or reading message.failed's permanent",
+                    ],
+                    [order.some((name) => holdsEmailMessageMembers(workflows[name].graph)), EMAIL_CHANNEL_PLATFORM, "a Message step's cc, subject, replyTo or channel"],
+                    [[...sources.values()].some(holdsConversationChannel), CONVERSATION_CHANNEL_PLATFORM, "a conversation bound to a channel"],
+                    [
+                        order.some((name) => holdsConversationReply(workflows[name].graph)),
+                        CONVERSATION_CHANNEL_PLATFORM,
+                        "a Message step's conversation, draft or answers, or an Agent step's channelThread",
                     ],
                     [extensions.length > 0, EXTENSIONS_PLATFORM, "an entity extension"],
                     [[...sources.values()].some(usesQueriedByApp), QUERIED_BY_APP_PLATFORM, "a field's queriedByApp"],

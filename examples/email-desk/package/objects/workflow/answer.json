@@ -1,0 +1,686 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Answer an email",
+  "description": "Files a new email as a request and acknowledges it, or adds a customer's answer to their request.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "added",
+    "filed",
+    "unmatched",
+    "unconfirmed"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "on_thread",
+      "name": "Find the request of this thread",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "on_thread",
+        "label": "Find the request of this thread",
+        "operation": "get",
+        "entityId": "@obj:entity:request",
+        "matchBy": "key",
+        "matchKey": "by_thread",
+        "body": [
+          {
+            "field": "thread",
+            "kind": "reference",
+            "value": "trigger.channel_thread_id"
+          },
+          {
+            "field": "customer",
+            "kind": "reference",
+            "value": "trigger.from.value"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "route",
+      "name": "An answer on its thread?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "route",
+        "label": "An answer on its thread?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_known"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.on_thread.output.found"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_continues"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "trigger.continues_channel_thread_id"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_other"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "on_earlier",
+      "name": "Find the request of the thread it continues",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "on_earlier",
+        "label": "Find the request of the thread it continues",
+        "operation": "get",
+        "entityId": "@obj:entity:request",
+        "matchBy": "key",
+        "matchKey": "by_thread",
+        "body": [
+          {
+            "field": "thread",
+            "kind": "reference",
+            "value": "trigger.continues_channel_thread_id"
+          },
+          {
+            "field": "customer",
+            "kind": "reference",
+            "value": "trigger.from.value"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "earlier",
+      "name": "An answer to a closed thread?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "earlier",
+        "label": "An answer to a closed thread?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_earlier"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.on_earlier.output.found"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_not_earlier"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "follow",
+      "name": "Move the request to the new thread",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "follow",
+        "label": "Move the request to the new thread",
+        "operation": "update",
+        "entityId": "@obj:entity:request",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "nodes.on_earlier.output.record.id"
+        },
+        "body": [
+          {
+            "field": "thread",
+            "kind": "reference",
+            "value": "trigger.channel_thread_id"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "desk_tag",
+      "name": "Read the desk's reply address",
+      "node_type": "set_variable",
+      "parameters": {
+        "id": "desk_tag",
+        "label": "Read the desk's reply address",
+        "assignments": [
+          {
+            "target": "desk_reply",
+            "kind": "template",
+            "value": "{%- set ns = namespace(address='') -%}{%- for t in trigger.channel_data.plus_tags -%}{%- if not ns.address and t.tag[:4] == 'req-' -%}{%- set ns.address = t.address -%}{%- endif -%}{%- endfor -%}{{ ns.address }}"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "tagged",
+      "name": "Sent to a request's reply address?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "tagged",
+        "label": "Sent to a request's reply address?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_tagged"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "vars.desk_reply"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_fresh"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "trigger.channel_data.to_confirmed"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_unconfirmed"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "by_tag",
+      "name": "Find the request of this address",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "by_tag",
+        "label": "Find the request of this address",
+        "operation": "get",
+        "entityId": "@obj:entity:request",
+        "matchBy": "key",
+        "matchKey": "by_reply",
+        "body": [
+          {
+            "field": "reply_address",
+            "kind": "reference",
+            "value": "vars.desk_reply"
+          },
+          {
+            "field": "customer",
+            "kind": "reference",
+            "value": "trigger.from.value"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "matched",
+      "name": "Is it the sender's request?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "matched",
+        "label": "Is it the sender's request?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_matched"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.by_tag.output.found"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_unmatched"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "held",
+      "name": "Does the thread hold a request?",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "held",
+        "label": "Does the thread hold a request?",
+        "operation": "search",
+        "entityId": "@obj:entity:request",
+        "filters": [
+          {
+            "field": "thread",
+            "op": "eq",
+            "value": {
+              "kind": "reference",
+              "value": "trigger.channel_thread_id"
+            }
+          }
+        ],
+        "limit": 1
+      },
+      "settings": {}
+    },
+    {
+      "id": "taken",
+      "name": "Another sender's thread?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "taken",
+        "label": "Another sender's thread?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_taken"
+            ],
+            "when": {
+              ">": [
+                {
+                  "var": "nodes.held.output.returnedCount"
+                },
+                0
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_new"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "of_thread",
+      "name": "The thread's request",
+      "node_type": "set_variable",
+      "parameters": {
+        "id": "of_thread",
+        "label": "The thread's request",
+        "assignments": [
+          {
+            "target": "request",
+            "kind": "reference",
+            "value": "nodes.on_thread.output.record.id"
+          },
+          {
+            "target": "reply_to",
+            "kind": "reference",
+            "value": "nodes.on_thread.output.record.reply_address"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "of_earlier",
+      "name": "The continued thread's request",
+      "node_type": "set_variable",
+      "parameters": {
+        "id": "of_earlier",
+        "label": "The continued thread's request",
+        "assignments": [
+          {
+            "target": "request",
+            "kind": "reference",
+            "value": "nodes.on_earlier.output.record.id"
+          },
+          {
+            "target": "reply_to",
+            "kind": "reference",
+            "value": "nodes.on_earlier.output.record.reply_address"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "of_tag",
+      "name": "The address's request",
+      "node_type": "set_variable",
+      "parameters": {
+        "id": "of_tag",
+        "label": "The address's request",
+        "assignments": [
+          {
+            "target": "request",
+            "kind": "reference",
+            "value": "nodes.by_tag.output.record.id"
+          },
+          {
+            "target": "reply_to",
+            "kind": "reference",
+            "value": "nodes.by_tag.output.record.reply_address"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "note",
+      "name": "Add the answer",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "note",
+        "label": "Add the answer",
+        "operation": "update",
+        "entityId": "@obj:entity:request",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "vars.request"
+        },
+        "body": [
+          {
+            "field": "latest",
+            "kind": "reference",
+            "value": "trigger.text"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "noted",
+      "name": "Confirm the answer",
+      "node_type": "message",
+      "parameters": {
+        "id": "noted",
+        "label": "Confirm the answer",
+        "connection": "@param:mail_connection_id",
+        "channelThread": "{{ trigger.channel_thread_id }}",
+        "text": "Thank you, we have added your message to your request.",
+        "replyTo": "{{ vars.reply_to }}"
+      },
+      "settings": {}
+    },
+    {
+      "id": "file",
+      "name": "File the request",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "file",
+        "label": "File the request",
+        "operation": "create",
+        "entityId": "@obj:entity:request",
+        "body": [
+          {
+            "field": "subject",
+            "kind": "reference",
+            "value": "trigger.channel_data.subject"
+          },
+          {
+            "field": "customer",
+            "kind": "reference",
+            "value": "trigger.from.value"
+          },
+          {
+            "field": "thread",
+            "kind": "reference",
+            "value": "trigger.channel_thread_id"
+          },
+          {
+            "field": "reply_address",
+            "kind": "template",
+            "value": "{%- set addr = trigger.to.value | lower -%}{%- set local = addr | split('@') | first | split('+') | first -%}{%- set domain = addr | split('@') | last -%}{{ local ~ '+req-' ~ trigger.channel_thread_id ~ '@' ~ domain }}"
+          },
+          {
+            "field": "latest",
+            "kind": "reference",
+            "value": "trigger.text"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "ack",
+      "name": "Acknowledge the request",
+      "node_type": "message",
+      "parameters": {
+        "id": "ack",
+        "label": "Acknowledge the request",
+        "connection": "@param:mail_connection_id",
+        "channelThread": "{{ trigger.channel_thread_id }}",
+        "text": "Thank you for writing to us. We have your request, and answering this email adds to it.",
+        "replyTo": "{%- set addr = trigger.to.value | lower -%}{%- set local = addr | split('@') | first | split('+') | first -%}{%- set domain = addr | split('@') | last -%}{{ local ~ '+req-' ~ trigger.channel_thread_id ~ '@' ~ domain }}"
+      },
+      "settings": {}
+    },
+    {
+      "id": "added",
+      "name": "Added to its request",
+      "node_type": "end",
+      "parameters": {
+        "id": "added",
+        "label": "Added to its request",
+        "outcomeLabel": "added"
+      },
+      "settings": {}
+    },
+    {
+      "id": "filed",
+      "name": "Filed",
+      "node_type": "end",
+      "parameters": {
+        "id": "filed",
+        "label": "Filed",
+        "outcomeLabel": "filed"
+      },
+      "settings": {}
+    },
+    {
+      "id": "unmatched",
+      "name": "No request of this sender",
+      "node_type": "end",
+      "parameters": {
+        "id": "unmatched",
+        "label": "No request of this sender",
+        "outcomeLabel": "unmatched"
+      },
+      "settings": {}
+    },
+    {
+      "id": "unconfirmed",
+      "name": "Not sent to the desk's own address",
+      "node_type": "end",
+      "parameters": {
+        "id": "unconfirmed",
+        "label": "Not sent to the desk's own address",
+        "outcomeLabel": "unconfirmed"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "on_thread"
+    },
+    {
+      "id": "e_thread",
+      "from": "on_thread",
+      "to": "route"
+    },
+    {
+      "id": "e_known",
+      "from": "route",
+      "to": "of_thread"
+    },
+    {
+      "id": "e_continues",
+      "from": "route",
+      "to": "on_earlier"
+    },
+    {
+      "id": "e_other",
+      "from": "route",
+      "to": "desk_tag"
+    },
+    {
+      "id": "e_on_earlier",
+      "from": "on_earlier",
+      "to": "earlier"
+    },
+    {
+      "id": "e_earlier",
+      "from": "earlier",
+      "to": "follow"
+    },
+    {
+      "id": "e_not_earlier",
+      "from": "earlier",
+      "to": "desk_tag"
+    },
+    {
+      "id": "e_follow",
+      "from": "follow",
+      "to": "of_earlier"
+    },
+    {
+      "id": "e_desk_tag",
+      "from": "desk_tag",
+      "to": "tagged"
+    },
+    {
+      "id": "e_tagged",
+      "from": "tagged",
+      "to": "by_tag"
+    },
+    {
+      "id": "e_by_tag",
+      "from": "by_tag",
+      "to": "matched"
+    },
+    {
+      "id": "e_matched",
+      "from": "matched",
+      "to": "of_tag"
+    },
+    {
+      "id": "e_unmatched",
+      "from": "matched",
+      "to": "unmatched"
+    },
+    {
+      "id": "e_fresh",
+      "from": "tagged",
+      "to": "held"
+    },
+    {
+      "id": "e_held",
+      "from": "held",
+      "to": "taken"
+    },
+    {
+      "id": "e_taken",
+      "from": "taken",
+      "to": "unmatched"
+    },
+    {
+      "id": "e_new",
+      "from": "taken",
+      "to": "file"
+    },
+    {
+      "id": "e_of_thread",
+      "from": "of_thread",
+      "to": "note"
+    },
+    {
+      "id": "e_of_earlier",
+      "from": "of_earlier",
+      "to": "note"
+    },
+    {
+      "id": "e_of_tag",
+      "from": "of_tag",
+      "to": "note"
+    },
+    {
+      "id": "e_note",
+      "from": "note",
+      "to": "noted"
+    },
+    {
+      "id": "e_noted",
+      "from": "noted",
+      "to": "added"
+    },
+    {
+      "id": "e_file",
+      "from": "file",
+      "to": "ack"
+    },
+    {
+      "id": "e_ack",
+      "from": "ack",
+      "to": "filed"
+    },
+    {
+      "id": "e_unconfirmed",
+      "from": "tagged",
+      "to": "unconfirmed"
+    }
+  ]
+}

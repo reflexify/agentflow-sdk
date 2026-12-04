@@ -198,6 +198,14 @@ describe("field members", () => {
       "entities/task.json#/fields/0/sensitive: a package never secures a field, the organization does: write recommendedSecured: true",
     );
   });
+  it("sends a constraint written on the field itself under constraints, and refuses any other unknown member plainly", () => {
+    expect(() => body({ key: "t", type: "text", max_length: 80 })).toThrow(
+      'entities/task.json#/fields/0/max_length: a constraint, which goes under the field\'s constraints: write "constraints": { "max_length": … }',
+    );
+    expect(() => body({ key: "t", type: "text", width: 80 })).toThrow(
+      "entities/task.json#/fields/0/width: not a member the package's entity_field lists",
+    );
+  });
   it("carries queriedByApp, and refuses a value that is no boolean", () => {
     expect(body({ key: "status", type: "enum", label: "Status", queriedByApp: true }).queriedByApp).toBe(true);
     expect(body({ key: "status", type: "text", queriedByApp: false }).queriedByApp).toBe(false);

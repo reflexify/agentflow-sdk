@@ -12,6 +12,7 @@ const KEY = /^[a-z][a-z0-9_]*$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BLOCK_TYPES = ["text", "heading", "blockquote", "column_group", "row", "image", "table", "static_table", "page_break", "spacer", "rich_text"];
 const ENVELOPE = ["mode", "kind", "block_tree"];
+const CUSTOMIZABLE = ["all", "layout", "none"];
 // The same walk the platform's layout check makes: a dotted path down `properties`.
 function resolves(schema, dotted) {
     let current = schema;
@@ -82,6 +83,35 @@ function checkBlocks(blocks, schema, where, pointer, scoped) {
         }
     });
 }
+// Block ids are unique across the whole tree, header, footer and body together, compared as UUIDs: AgentFlow refuses
+// a repeat when someone saves the layout, so a package that shipped one would install a template nobody could save.
+// Runs after the contract check, so every block, column, row and cell already has its shape.
+function checkUniqueIds(template, where) {
+    const first = new Map();
+    const walk = (blocks, pointer) => {
+        blocks.forEach((block, i) => {
+            const here = at(pointer, i);
+            const holder = first.get(block.id.toLowerCase());
+            if (holder !== undefined)
+                refuse(where, at(here, "id"), `repeats block id ${block.id}, which ${holder} already has; give each block its own id`);
+            first.set(block.id.toLowerCase(), here);
+            if (block.type === "column_group" || block.type === "row") {
+                block.columns.forEach((column, c) => walk(column.blocks, at(at(at(here, "columns"), c), "blocks")));
+            }
+            // A data-bound table's own columns hold no blocks; its header rows' cells do.
+            const rows = block.type === "static_table" ? "rows" : block.type === "table" ? "header_rows" : undefined;
+            if (rows) {
+                (block[rows] ?? []).forEach((row, r) => row.cells.forEach((cell, c) => walk(cell.blocks, at(at(at(at(at(here, rows), r), "cells"), c), "blocks"))));
+            }
+        });
+    };
+    for (const region of ["header", "footer"]) {
+        const value = template[region];
+        if (isObject(value))
+            walk(value.blocks, at(at("/template", region), "blocks"));
+    }
+    walk(template.blocks, "/template/blocks");
+}
 function checkLayout(template, schema, where) {
     const pointer = "/template";
     if (isObject(template) && ENVELOPE.some((member) => member in template)) {
@@ -109,6 +139,7 @@ function checkLayout(template, schema, where) {
     const [problem] = (blockTree ??= SchemaCheck.load(BLOCK_TREE_SCHEMA, "the block tree")).problems(template, pointer);
     if (problem)
         refuse(where, problem.pointer, problem.message.startsWith("a member") ? `${problem.message}; ${SCHEMA_HINT}` : problem.message);
+    checkUniqueIds(template, where);
 }
 export function documentTemplateObject(configDir, fileName, entities) {
     const where = `document_templates/${fileName}`;
@@ -133,6 +164,9 @@ export function documentTemplateObject(configDir, fileName, entities) {
         if (!Array.isArray(paths) || !paths.every((p) => typeof p === "string"))
             refuse(where, "/sensitive_field_paths", "must be an array of strings");
     }
+    if ("customizable" in file && !CUSTOMIZABLE.includes(file.customizable)) {
+        refuse(where, "/customizable", "must be all, layout or none: what the organization may change once the template is installed");
+    }
     // A template may have no layout yet, as AgentFlow allows: it installs, and renders nothing until laid out.
     if (file.template != null)
         checkLayout(file.template, file.schema_json, where);
@@ -144,6 +178,12 @@ export function documentTemplateObject(configDir, fileName, entities) {
         body.sensitive_field_paths = file.sensitive_field_paths;
     if (file.template != null)
         body.template = translate(file.template, where, "/template");
+    // What an organization may change once it installs the template. Left out, a package keeps the variables its
+    // workflows fill and lets the layout change; AgentFlow reads a body without the member as all, so all is written as
+    // nothing.
+    const customizable = file.customizable ?? "layout";
+    if (customizable !== "all")
+        body.customizable = customizable;
     return [`document_template:${stem}`, body];
 }
 //# sourceMappingURL=document-template.js.map

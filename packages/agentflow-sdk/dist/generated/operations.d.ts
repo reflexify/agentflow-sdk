@@ -51,6 +51,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
     readonly path: "/app-installations/{installation_id}/attention";
     readonly idempotent: false;
 }, {
+    readonly method: "POST";
+    readonly path: "/app-installations/{installation_id}/conversation/writes/{write_id}/retry";
+    readonly idempotent: false;
+}, {
     readonly method: "GET";
     readonly path: "/app-installations/{installation_id}/objects";
     readonly idempotent: false;
@@ -121,6 +125,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
 }, {
     readonly method: "GET";
     readonly path: "/entities/{entity_id}";
+    readonly idempotent: false;
+}, {
+    readonly method: "POST";
+    readonly path: "/entities/{entity_id}/conversation/writes/{write_id}/retry";
     readonly idempotent: false;
 }, {
     readonly method: "GET";

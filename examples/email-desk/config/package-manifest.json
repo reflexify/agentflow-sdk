@@ -1,0 +1,41 @@
+{
+  "configVersion": 1,
+  "formatVersion": 1,
+  "id": "acme/email-desk",
+  "version": "0.1.0",
+  "name": "Email desk",
+  "summary": "File each email a customer sends to the desk as a request, answer it on its thread, and add the customer's later answers to the same request.",
+  "publisher": { "name": "Acme", "contact": "apps@acme.example", "support": "https://acme.example/support" },
+  "license": "Proprietary",
+  "dataHandling": {
+    "purpose": "Filing and acknowledging the requests customers send the desk by email",
+    "storage": "In the organization's AgentFlow",
+    "retention": "As long as the organization keeps its requests",
+    "privacy": "https://acme.example/privacy",
+    "recipients": ["The organization's email provider"]
+  },
+  "changelog": "First release: the Request entity and the Answer workflow, which files a new email as a request and acknowledges it, and adds a later answer to its request.",
+  "contentLocale": "en",
+  "minPlatformVersion": "2028.02",
+  "requires": {
+    "platformCapabilities": [],
+    "entities": [],
+    "permissions": [
+      { "group": "@param:support_group_id", "permissions": ["entity.read", "entity.list", "entity.write"] }
+    ]
+  },
+  "parameters": [
+    { "key": "support_group_id", "type": "group_ref", "required": true, "label": "Desk",
+      "help": "Everyone who reads the requests, and the automation principal: the Answer workflow files and updates requests through this group's grant. Give its members a role with entity.read, entity.list and entity.write: a role does not come from a group." },
+    { "key": "automation_principal_id", "type": "service_principal_ref", "required": true, "label": "Automation principal",
+      "help": "The service principal the Answer workflow runs as. Add it to the Desk group, and issue it no credential: it never signs in." },
+    { "key": "mail_connection_id", "type": "connection_ref", "category": "messaging", "required": true, "label": "Desk mailbox",
+      "help": "The email connection customers write to, such as a Resend connection. A messaging parameter takes an email connection: email is a channel of AgentFlow's messages. Set its serves to the desk's own addresses, so the desk knows the address each email reached: a new email opens a request only when it reached one of them, and one sent to a plus-tagged address only when serves covers that address too (a *@domain entry, or a single served address)." }
+  ],
+  "audience": "@param:support_group_id",
+  "egress": [
+    { "connection": "${param:mail_connection_id}", "purpose": "Answering each email on its thread" }
+  ],
+  "ceiling": { "narrow": {} },
+  "tests": []
+}

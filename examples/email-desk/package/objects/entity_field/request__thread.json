@@ -1,0 +1,6 @@
+{
+  "label": "Channel thread",
+  "type": "text",
+  "required": true,
+  "filterable": true
+}

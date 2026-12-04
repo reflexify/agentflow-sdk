@@ -1,5 +1,6 @@
 import path from "node:path";
 import { DEP_REFERENCE, at, clip, isObject, onlyMembers, parameterOf, readJson, refuse, targetEntity, translate } from "./core.js";
+import { checkConversationChannel, holdsConversationChannel } from "./conversation.js";
 import { CONFIG_MEMBERS } from "./members.js";
 import { nearest } from "./suggest.js";
 import { checkFilterRule } from "./view-filters.js";
@@ -271,8 +272,12 @@ export function fieldBody(entityKey, field, where, pointer) {
         if (member === "sensitive") {
             refuse(where, at(pointer, member), "a package never secures a field, the organization does: write recommendedSecured: true");
         }
-        if (!FIELD_MEMBERS.has(member))
-            refuse(where, at(pointer, member), "not a member the package's entity_field lists");
+        if (!FIELD_MEMBERS.has(member)) {
+            const constraint = CONFIG_MEMBERS.constraints.includes(member);
+            refuse(where, at(pointer, member), constraint
+                ? `a constraint, which goes under the field's constraints: write "constraints": { "${member}": … }`
+                : "not a member the package's entity_field lists");
+        }
     }
     const { key, ...rest } = field;
     const stated = (member) => at(pointer, member);
@@ -695,6 +700,8 @@ export function entityObjects(configDir, entityKey, entities, params = new Map()
         entity.requires_unit_classification = file.requires_unit_classification;
     if (file.create_form)
         entity.create_form = `@obj:form:${entityKey}`;
+    if (holdsConversationChannel(file))
+        checkConversationChannel(file, sources, connections, where);
     if (file.conversation)
         entity.conversation = translate(file.conversation, where, "/conversation");
     Object.assign(entity, entityInvariants(file, params, new Map([...sources, [entityKey, file]]), where, connections, packages));

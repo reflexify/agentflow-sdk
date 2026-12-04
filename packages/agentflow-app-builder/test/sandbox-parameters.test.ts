@@ -304,7 +304,7 @@ describe("sandbox check against what a sandbox cannot hold", () => {
     );
   });
 
-  it("takes a messaging connection from a loopback with a channel or a chat connection, and no other", async () => {
+  it("takes a messaging connection from a loopback, with a channel or without, or a chat connection, and no other", async () => {
     const CHAT = { key: "chat", type: "connection_ref", required: true, label: "Chat", category: "messaging" };
     const objects = { "workflow/reply.json": { graph: { nodes: [{ parameters: { connection: "@param:chat" } }] } } };
     const withConnections = (install: Record<string, unknown>, connections: unknown[], parameters = [CHAT]): string => {
@@ -316,13 +316,15 @@ describe("sandbox check against what a sandbox cannot hold", () => {
     const SMS = { key: "sms", kind: "loopback", channel: "sms" };
     const MAILER = { key: "mailer", kind: "loopback", settings: { from: "a@example.com" } };
     const SITE_CHAT = { key: "site_chat", kind: "chat" };
-    expect(await refusal(withConnections({}, [MAILER]))).toContain(
-      'sandbox.json declares no loopback with a channel and no chat connection, so there is no messaging connection to name: add { "key": "sms", "kind": "loopback", "channel": "sms" } or { "key": "site_chat", "kind": "chat" } to its connections',
+    const ERP = { key: "erp", kind: "sandbox_erp" };
+    expect(await refusal(withConnections({}, [ERP]))).toContain(
+      'sandbox.json declares no loopback, chat or resend connection, so there is no messaging connection to name: add { "key": "sms", "kind": "loopback", "channel": "sms" }, { "key": "site_chat", "kind": "chat" } or { "key": "mail", "kind": "loopback", "settings": { "from": "desk@example.com" } } to its connections',
     );
     expect((await check(withConnections({ chat: "@connection:sms" }, [SMS, MAILER]))).code).toBe(0);
     expect((await check(withConnections({ chat: "@connection:site_chat" }, [SITE_CHAT]))).code).toBe(0);
-    expect(await refusal(withConnections({ chat: "@connection:mailer" }, [SMS, MAILER]))).toBe(
-      "sandbox.json: install.parameters.chat: `@connection:mailer` is a loopback connection, but chat is a messaging connection: name a loopback with a channel or a chat connection",
+    expect((await check(withConnections({ chat: "@connection:mailer" }, [SMS, MAILER]))).code, "setup takes an email connection for a messaging parameter").toBe(0);
+    expect(await refusal(withConnections({ chat: "@connection:erp" }, [SMS, ERP]))).toBe(
+      "sandbox.json: install.parameters.chat: `@connection:erp` is a sandbox_erp connection, but chat is a messaging connection: name a loopback, a chat connection or a resend connection",
     );
     for (const [connection, noun] of [[SMS, "a messaging loopback"], [SITE_CHAT, "a chat connection"]] as const) {
       expect(await refusal(withConnections({ mail: `@connection:${connection.key}` }, [connection], [MAIL]))).toBe(
@@ -338,15 +340,15 @@ describe("sandbox check against what a sandbox cannot hold", () => {
     const given = (install: Record<string, unknown>): string => {
       const dir = built({ parameters: [CHANNELS, CHAT] }, objects, install);
       const spec = JSON.parse(fs.readFileSync(path.join(dir, "sandbox.json"), "utf8"));
-      const connections = [{ key: "sms", kind: "loopback", channel: "sms" }, { key: "site_chat", kind: "chat" }, { key: "mailer", kind: "loopback", settings: { from: "a@example.com" } }];
+      const connections = [{ key: "sms", kind: "loopback", channel: "sms" }, { key: "site_chat", kind: "chat" }, { key: "erp", kind: "sandbox_erp" }];
       fs.writeFileSync(path.join(dir, "sandbox.json"), JSON.stringify({ ...spec, connections }));
       return dir;
     };
     expect((await check(given({ channels: ["@connection:sms", "@connection:site_chat"], chat: "@connection:sms" }))).code).toBe(0);
     const rows: [Record<string, unknown>, string][] = [
       [{ channels: "@connection:sms" }, "install.parameters.channels: `@connection:sms` is one connection, but channels holds a set (multiple): write a list, such as [\"@connection:sms\"]"],
-      [{ channels: ["@connection:sms", "@connection:mailer"] },
-        "install.parameters.channels[1]: `@connection:mailer` is a loopback connection, but channels is a messaging connection: name a loopback with a channel or a chat connection"],
+      [{ channels: ["@connection:sms", "@connection:erp"] },
+        "install.parameters.channels[1]: `@connection:erp` is a sandbox_erp connection, but channels is a messaging connection: name a loopback, a chat connection or a resend connection"],
       [{ channels: ["@connection:sms", "@connection:sms"] }, "install.parameters.channels[1]: `@connection:sms` is listed twice"],
       [{ channels: ["@connection:sms", "@connection:nope"] }, "install.parameters.channels[1]: `@connection:nope` names no connection in this file"],
       [{ channels: ["@connection:sms"], chat: ["@connection:sms"] },

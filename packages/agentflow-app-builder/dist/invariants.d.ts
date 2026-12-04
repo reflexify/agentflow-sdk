@@ -40,6 +40,12 @@ declare const USES: {
         readonly verb: "read through";
         readonly categories: readonly ["crm", "erp"];
     };
+    readonly conversation_channel: {
+        readonly place: "a conversation's channel";
+        readonly verb: "be written from";
+        readonly categories: readonly ["messaging"];
+        readonly set: true;
+    };
 };
 export declare function checkConnectionUse(connections: Connections, use: keyof typeof USES, key: string, where: string, pointer: string): void;
 export declare const classifiedByUnit: (file: EntitySource) => boolean;

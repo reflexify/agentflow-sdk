@@ -38,8 +38,9 @@ reference field on them that points at the thread (`via`), and the message field
 } }
 ```
 
-The fields have to fit, or the build is refused. `via` is a reference field that points at the thread entity.
-`order` is a datetime, or an `auto_number` with no code format (a plain number). `author.field` and `status.field`
+The fields have to fit, or the install is refused. `via` is a reference field that points at the thread entity.
+`order` is a datetime, a `number` field, or an `auto_number` with no code format (a plain number); a message the
+app writes with no order sorts as the oldest. `author.field` and `status.field`
 are enums, and `speakers` names every option of the author enum and nothing else. `draft` is one of the status
 enum's options. `body` is a text field, `attachments` a file field, and `key` a text field that is the only member
 of an alternate key. Each role needs a field of its own.
@@ -54,6 +55,85 @@ records of another entity, written by people and by an agent. Then:
 
 In an installed app the roles are the app's contract: the organization may add an option to `speakers`, but not
 move a role to another field, map an option to another speaker, or clear the conversation (`APP_OBJECT_GUARDED`).
+
+### A conversation bound to a channel
+
+A conversation can be **bound to a channel**: AgentFlow itself then writes every message a customer sends on the
+app's messaging connections, and every reply the app sends there, as records of the conversation, so the app copies
+nothing. Add `channel` to the declaration:
+
+```json
+{ "conversation": {
+  "messages": { "entity_id": "${entity:message}", "via": "conversation" },
+  "order": "order",
+  "author": { "field": "author", "speakers": { "customer": "user", "assistant": "assistant", "staff": "assistant", "system": "exclude" } },
+  "body": "body", "attachments": "files",
+  "status": { "field": "status", "draft": "draft" },
+  "key": "key",
+  "channel": {
+    "connections": "${param:channels}",
+    "authors": { "customer": "customer", "agent": "assistant", "person": "staff", "system": "system" },
+    "sent": "sent",
+    "fill": { "channel": "channel", "customer": "customer", "customer_name": "customer_name", "continues": "continues", "delivery": "delivery" }
+  }
+} }
+```
+
+- `connections` is a `connection_ref` parameter of category `messaging`, one connection or a `multiple` set
+  (`manifest.md`). Messages on any other connection are not written. The admin may bind email connections to it too:
+  each email is then written as a message of its thread's record, and a reply by `conversation` goes out as an email on the thread (`workflows.md`, "Email as a
+  channel").
+- `authors` names the option of the author field the platform writes for a customer's message (`customer`, spoken as
+  `user`), an agent's reply (`agent`) and a person's reply (`person`), both spoken as `assistant`. `system` is
+  optional: a system message is not written when it is left out.
+- `sent` is the status option of every record the platform writes; it is not the draft option.
+- `fill` (optional) names fields the platform fills: on the thread record `channel`, `customer` (the customer's
+  address) and `customer_name` (text fields), and `continues`, a reference to the thread entity itself, which points
+  at the conversation this one continues after an idle close or a returning customer; on each reply `delivery`, a
+  text field or an enum offering `queued`, `sent`, `delivered`, `read`, `failed` and `interrupted`, which plays no
+  other role.
+- `order` must be a plain `number` field, which the platform fills from the channel thread's own sequence. An
+  `auto_number` or a datetime is refused on a bound conversation.
+- Neither entity may require unit classification, and every required field of either has a default, a role or a
+  `fill`, since the platform's insert supplies nothing else. To limit who reads a conversation by unit, give the
+  thread entity a reference field to Units with a `field` record scope on it, and the messages entity a
+  `parent_field` scope through its reference to the thread record (`access.md`, "Record scopes"), both on the
+  people's grants; the automation group's grants stay organization-wide, since the platform leaves the field empty
+  and the run must read a new thread record. Neither needs classification; a person or a workflow sets the field.
+
+`build` refuses what it can judge of these at `/conversation/channel` (the parameter, the members, the fills, and
+when the messages entity is the package's own, the options, `order` and `delivery`); AgentFlow judges the rest at
+install (`entity.conversation_channel_invalid`). A package with a `channel` needs platform `2028.02`, which the
+builder writes.
+
+**What the platform writes.** For each message a connection receives, it finds the customer's thread record (creating
+it, with its `fill` fields, on the thread's first message) and writes the message record before any run starts,
+keyed `in:<thread record>:<message id>`. Each reply a Message step sends on the conversation is written in the same
+transaction that sends it, keyed `out:<thread record>:<outbound id>`, with the text as sent, `author` from the step's
+`author` (`agent` by default) and `delivery` `sent` on chat or `queued` elsewhere, moving to `sent`, `failed` (left
+out of what an agent reads) or `interrupted` (below). The records are a system write: they have no creator or owner,
+and record triggers on the messages entity fire on them, at depth 0 for a customer's message.
+
+- **The platform owns them.** On a record keyed `in:` or `out:`, the role fields and the `fill` fields are the
+  platform's, as are the thread record's `fill` fields once a channel thread is linked to it: rules and stage gates
+  do not judge them, and any other writer that changes one is refused with `CONVERSATION_FIELD_PLATFORM_OWNED`.
+  A thread record a person or a workflow creates is never linked to a channel thread, so its `fill` fields stay its
+  own and a create form may set them (a request taken by phone). The customer's channel messages land in a thread
+  record the platform creates, and a Message step's `conversation` on the person's record fails
+  `MESSAGE_THREAD_CLOSED`. The app's own records (a draft keyed
+  `draft:<thread record>`, a note) are ordinary, and the app may delete or trash any record. Once `channel` is removed
+  or the app is detached, the records are ordinary again.
+- **Each app writes only its own replies.** A connection may feed several apps' conversations: each gets every
+  customer message, but only its own replies. Setup warns when two bind one connection
+  (`conversation_shared_connection`).
+- **Who may read them.** A run reads the conversation as its own account, so the service principal of a workflow on
+  it reads both entities organization-wide; setup warns when the grants do not (`conversation_unreadable`).
+- **A message the app writes itself** with no `order` sorts after what had arrived and before the next platform
+  message.
+- **What is not written:** messages from before the binding existed.
+
+The workflows a bound conversation starts, what an Agent step reads from it and where each reply sits are in
+`workflows.md`, "A conversation bound to a channel".
 
 When you add an entity, add its key to `entityOrder` in `agentflow.app.mjs` if that file has one: an entity
 file that `entityOrder` does not name is refused, and so is the reverse.
@@ -325,7 +405,7 @@ Each view becomes an `entity_view:<entity>/<key>` object. Members: `key`, `name`
 
   | `type` | `config` member | Field it takes |
   |---|---|---|
-  | `grid` | `group_by_field` (optional) | an enum, reference, boolean or text field |
+  | `grid` | `group_by_field` (optional) | an enum, reference, boolean or text field; an enum with at most 100 options shows its groups in option order, empty options included, then values outside the options, and the no-value group last when it has records; a larger enum's groups come in count order |
   | `kanban` | `group_by_field` (required) | an enum field |
   | `calendar` | `date_field` (required), `end_field` | a date or datetime field |
   | `timeline` | `start_field`, `end_field` (both required) | date or datetime fields |
@@ -466,8 +546,8 @@ JSON Schema of `"type": "object"`; each property names the field it fills with `
 - A `multi_select` property is a list of strings: `{ "type": "array", "items": { "type": "string" }, "x-entityField":
   "tags" }`. AgentFlow writes `items` from the field's options, and the value is the chosen options'
   values; the field's `min_items` and `max_items` apply.
-- A reference property has `"format": "entity"` and `x-entity`: an entity key of the package, `user`, `group`,
-  `org_unit`, or the field's `${dep:<package id>#entity:<key>}` when it targets a required package's entity. The
+- A reference property has `"format": "entity"` and `x-entity`: an entity key of the package, `user` (Users), `group` (Groups; there is
+  no `team`), `org_unit` (Units; not `unit`), or the field's `${dep:<package id>#entity:<key>}` when it targets a required package's entity. The
   builder refuses any other key and says which it takes.
 - A people-list property puts `"format": "entity"` under `items`, and keeps `x-entity` on the array.
 - **A field that references Groups** takes `"x-entity": "group"`, and AgentFlow draws its Groups picker for it. A

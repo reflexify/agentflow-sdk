@@ -1,0 +1,14 @@
+{
+  "name": "Messages",
+  "type": "grid",
+  "columns": [
+    "conversation",
+    "author",
+    "body",
+    "delivery"
+  ],
+  "sort": {
+    "key": "order",
+    "dir": "asc"
+  }
+}

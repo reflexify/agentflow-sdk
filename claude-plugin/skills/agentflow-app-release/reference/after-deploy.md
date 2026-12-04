@@ -102,6 +102,11 @@ once the new connection's host differs). What the switch does to mail in flight:
 - **Messages already queued go out through the connection they were queued with.** If that connection is removed
   first, they retry and then dead-letter.
 - **Events still due from the old connection start nothing.** The triggers now read the new connection, so a
-  delivery event, or an `email.sent`, for a message the old connection sends is matched by no trigger. An app should
+  delivery event, or a `message.sent`, for a message the old connection sends is matched by no trigger. An app should
   treat a message with no later event as sent.
 - **Tell the admin to keep the old connection until its queued sends have gone out,** then remove it.
+- **Open email threads follow only through `serves`.** A reply on a thread of the old connection goes out through the
+  new one, and the customer's next email continues the thread there, only when the new connection's `serves` covers
+  the thread's business address (set through the API on a Resend connection). Otherwise a reply on such a thread fails
+  `MESSAGE_THREAD_WRONG_CONNECTION`, and the customer's next email opens a new thread: an app that matches its records
+  by a plus-tagged reply address or a token in the subject, rather than by the thread alone, finds the record either way.

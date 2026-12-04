@@ -14,6 +14,7 @@ import {
   usesQueriedByApp,
   type PackageAccess,
 } from "./invariants.js";
+import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
@@ -39,6 +40,7 @@ import {
   EXPECT_EACH_PLATFORM,
   holdsAutoNumberFloor,
   holdsChannelThreadNames,
+  holdsConversationReply,
   holdsDeclineRoute,
   holdsExpectEach,
   holdsMessage,
@@ -50,6 +52,11 @@ import {
   NOTIFICATIONS_PLATFORM,
   installedKey,
   readsChannelThreadId,
+  THREAD_CLOSED_PLATFORM,
+  EMAIL_CHANNEL_PLATFORM,
+  holdsEmailMessageMembers,
+  readsEmailChannel,
+  triggersOnThreadClosed,
   MESSAGE_PLATFORM,
   TOOL_SETTINGS_PLATFORM,
   KNOWLEDGE_RECALL_PLATFORM,
@@ -442,6 +449,19 @@ export function buildPackage(
                 order.some((name) => holdsChannelThreadNames(workflows[name]!)) || Object.values(triggers).some(readsChannelThreadId),
                 CHANNEL_THREAD_PLATFORM,
                 "the channel thread's new names",
+              ],
+              [Object.values(triggers).some(triggersOnThreadClosed), THREAD_CLOSED_PLATFORM, "a trigger on message.thread_closed"],
+              [
+                Object.values(triggers).some((trigger) => readsEmailChannel(trigger, connections)),
+                EMAIL_CHANNEL_PLATFORM,
+                "a message.* trigger on an email connection, on message.opted_out, or reading message.failed's permanent",
+              ],
+              [order.some((name) => holdsEmailMessageMembers(workflows[name]!.graph)), EMAIL_CHANNEL_PLATFORM, "a Message step's cc, subject, replyTo or channel"],
+              [[...sources.values()].some(holdsConversationChannel), CONVERSATION_CHANNEL_PLATFORM, "a conversation bound to a channel"],
+              [
+                order.some((name) => holdsConversationReply(workflows[name]!.graph)),
+                CONVERSATION_CHANNEL_PLATFORM,
+                "a Message step's conversation, draft or answers, or an Agent step's channelThread",
               ],
               [extensions.length > 0, EXTENSIONS_PLATFORM, "an entity extension"],
               [[...sources.values()].some(usesQueriedByApp), QUERIED_BY_APP_PLATFORM, "a field's queriedByApp"],

@@ -100,5 +100,6 @@
         ]
       }
     ]
-  }
+  },
+  "customizable": "layout"
 }

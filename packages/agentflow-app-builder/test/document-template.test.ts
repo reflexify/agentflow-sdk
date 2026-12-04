@@ -78,7 +78,14 @@ describe("documentTemplateObject", () => {
     const [key, body] = template(letter());
     expect(key).toBe("document_template:approval_letter");
     const { key: _key, ...rest } = letter();
-    expect(body).toEqual(rest);
+    expect(body).toEqual({ ...rest, customizable: "layout" });
+  });
+  it("writes what the organization may change: layout when the file names nothing, all as nothing, and refuses another value", () => {
+    const level = (value: unknown) => (template(edited((f) => (f.customizable = value)))[1] as Record<string, unknown>).customizable;
+    expect(level("layout")).toBe("layout");
+    expect(level("none")).toBe("none");
+    expect(level("all")).toBeUndefined();
+    expect(() => level("fields")).toThrow(`${W}/customizable: must be all, layout or none`);
   });
   it("keeps sensitive_field_paths and reads an x-entity in the schema as an entity of the package", () => {
     const [, body] = template(edited((f) => {
@@ -97,6 +104,17 @@ describe("documentTemplateObject", () => {
     expect(() => template(edited((f) => (f.template.blocks[0].id = "heading-1")))).toThrow(`${W}/template/blocks/0/id: must be a UUID, such as 0190f8f4-0000-7000-8000-000000000001`);
     expect(() => template(edited((f) => (f.template.blocks[2].columns[0].blocks[0].id = 4)))).toThrow(`${W}/template/blocks/2/columns/0/blocks/0/id: must be a UUID`);
     expect(() => template(edited((f) => (f.template.header = { blocks: [{ type: "spacer" }] })))).toThrow(`${W}/template/header/blocks/0/id: must be a UUID`);
+  });
+  it("refuses a block id the tree already uses, across header and body and inside columns and table cells", () => {
+    const REPEAT = "already has; give each block its own id";
+    expect(() => template(edited((f) => (f.template.blocks[2].columns[0].blocks[0].id = id(1)))))
+      .toThrow(`${W}/template/blocks/2/columns/0/blocks/0/id: repeats block id ${id(1)}, which /template/blocks/0 ${REPEAT}`);
+    // Compared as UUIDs, so a change of case is the same id; the header comes before the body.
+    expect(() => template(edited((f) => (f.template.header = { blocks: [{ id: id(2).toUpperCase(), type: "text", content: [] }] }))))
+      .toThrow(`${W}/template/blocks/1/id: repeats block id ${id(2)}, which /template/header/blocks/0 ${REPEAT}`);
+    const header_rows = [{ cells: [{ blocks: [{ id: id(3), type: "text", content: [] }] }] }];
+    expect(() => template(edited((f) => f.template.blocks.push({ id: id(9), type: "table", array_path: "items", columns: [{ item_field_path: "name", header_label: "Name" }], header_rows }))))
+      .toThrow(`${W}/template/blocks/3/header_rows/0/cells/0/blocks/0/id: repeats block id ${id(3)}, which /template/blocks/2 ${REPEAT}`);
   });
   it("refuses a field reference the schema does not hold", () => {
     expect(() => template(edited((f) => (f.template.blocks[1].content[1].path = "numbr")))).toThrow(`${W}/template/blocks/1/content/1/path: numbr is not a property of schema_json`);

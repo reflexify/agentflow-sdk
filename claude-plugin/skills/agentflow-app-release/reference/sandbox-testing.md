@@ -354,8 +354,8 @@ wrote nothing.
 
 Give `sandbox.json` a `loopback` connection (`sandbox-json.md`, "Connections") and answer the app's email
 `connection_ref` with it. It needs no Resend account and no secret, mails nobody, and accepts every message an Email
-step sends through it. Each send then fires `email.sent` on the connection, as a Resend send does, with the Message-ID
-AgentFlow set (`message_id_source: "ours"`), so a workflow the app starts from `email.sent` runs in the sandbox and a
+step sends through it. Each send then fires `message.sent` on the connection, as a Resend send does, with the Message-ID
+AgentFlow set (`channel_data.message_id_source: "ours"`), so a workflow the app starts from `message.sent` runs in the sandbox and a
 test follows it as any run a trigger starts (above). The step's own result, and the record the workflow writes, are
 read as in any other test. A message sent through a loopback connection is never delivered, so a test cannot read it
 in an inbox: `agentflow-app sandbox mail-out --connection <key>` lists it instead (below).
@@ -363,11 +363,12 @@ in an inbox: `agentflow-app sandbox mail-out --connection <key>` lists it instea
 ## Testing inbound mail
 
 `agentflow-app sandbox mail-in --connection <key> --file <message.json>` delivers a message to the sandbox's `loopback`
-connection `<key>` (its key in `sandbox.json`) as a mail provider would: it is recorded as `email.received` and starts
-the app's `email.received` workflows through the same settle and dispatch as real received mail, with the threading
-fields (`in_reply_to`, `references`, `plus_tags`) read by the same parser. The file holds `from`, `to` (at least one
+connection `<key>` (its key in `sandbox.json`) as a mail provider would: it is recorded as `message.received` with
+`channel: "email"` and starts the app's `message.received` workflows on that connection through the same settle and
+dispatch as real received mail, with the threading fields (`channel_data.in_reply_to`, `channel_data.references`,
+`channel_data.plus_tags`) read by the same parser. The file holds `from`, `to` (at least one
 address), `subject`, and optionally `cc`, `text`, `html` and `headers` (names in any case; a value is a string or a
-list of strings). A `Message-ID` header becomes the event's `message_id`. `attachments` is a list of
+list of strings). A `Message-ID` header becomes the event's `channel_data.message_id`. `attachments` is a list of
 `{"filename", "content_type", "content_base64"}` (standard base64) whose decoded sizes add up to at most 5 MiB; they are
 stored as files, as a received email's are, and listed in the event's `attachments` (and so in a trigger's mapping of
 `event.properties.attachments`) only when a trigger of the app will start on the message. A message
@@ -375,7 +376,8 @@ carrying `Auto-Submitted` with any keyword but `no` is not recorded, and the com
 `discarded (auto_submitted)`. `sandbox mail-out --connection <key>` lists what the connection sent, newest first;
 `--json` prints `{"sends": [...]}`, each send holding `outbound_id` (the id of the send's outbound row), `sent_at`
 (an RFC 3339 time), `to`, `extra_to`, `cc`, `subject`, `text_body`, `html_body`, `message_id`, `in_reply_to` and
-`references` (never a blind copy; the last three are `null` when absent). The routes underneath are `POST`
+`references` (never a blind copy; the last three are `null` when absent). A send's From and Reply-To are not listed,
+so a sandbox test cannot check the Reply-To a step set. The routes underneath are `POST`
 `/api/v1/sandboxes/{sandbox_id}/connections/{connection_id}/inbound` and `GET …/sent`, called with
 `AGENTFLOW_SANDBOX_KEY`; the CLI finds the connection's id under `ids.connections.<key>` in `.agentflow/sandbox.json`.
 
@@ -411,6 +413,26 @@ it('answers a reply on the ticket it threads to', async () => {
 
 The run the injected mail starts is followed as any run a trigger starts (above), and its answer is asserted on its
 structure (who it goes to, its subject, that its `in_reply_to` names the message it answers), never a model's wording.
+
+### An email app's replies on the thread
+
+An app that answers email with a Message step names its mailbox as a `messaging` `connection_ref`, and `sandbox.json`
+answers it with an email `loopback` that serves the desk's address:
+
+```json
+"connections": [
+  { "key": "mail", "kind": "loopback", "settings": { "from": "desk@example.com" }, "serves": ["desk@example.com"] }
+],
+"install": { "parameters": { "mail_connection_id": "@connection:mail" } }
+```
+
+`sandbox mail-in` then threads each message as real mail is threaded: a message with no `In-Reply-To` or `References`
+naming an earlier one opens a thread keyed by its `Message-ID`, and the reply the Message step sends on it is listed
+by `mail-out` with `to` the sender, `subject` `Re: ` and the thread's, `in_reply_to` the message it answers,
+`references` the thread's chain and its own `message_id`. The loopback keeps AgentFlow's Message-ID, so a second
+message whose `In-Reply-To` and `References` name that `message_id` arrives on the same thread
+(`trigger.channel_thread_id` is the first message's). Give each test message a fresh `Message-ID`: one AgentFlow has
+seen with the same content is a second delivery and starts nothing. `examples/email-desk/e2e/email.sandbox.test.ts` injects a new email, waits for the answer, and injects the customer's reply to it.
 
 ## Testing inbound messages
 
@@ -529,6 +551,13 @@ uses.
   stream has not come back within 30 s it exits 1 and says so on stderr.
 - The parent-key route `GET /api/v1/sandboxes/{sandbox_id}/connections/{connection_id}/messages-out` lists a chat's
   replies across all its threads, as for a messaging loopback.
+- **Ending a chat**, to test a `message.thread_closed` workflow: no CLI command does it. Call
+  `DELETE /api/v1/chat/<public key>/session` as the visitor's End chat button does, with the thread's `afv_` token as
+  the bearer (`chat_sessions.<connection key>.<thread key>.token` in `.agentflow/sandbox.json`) and one of the chat's
+  origins as `Origin` (`chat.<connection key>.public_key` and `.origins` there). The thread closes as
+  `closed_by_visitor` and the close is told at once. No route closes a messaging or email loopback's thread: those
+  close only after the deployment's idle horizon (`CHANNEL_THREAD_IDLE_DAYS`, 30 days unless the operator sets it, at
+  least 1), so a test of their close is not practical in a sandbox; test the workflow's logic on a chat close instead.
 
 ```ts
 it('answers the visitor on the chat thread', async () => {

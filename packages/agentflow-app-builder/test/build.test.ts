@@ -7,6 +7,7 @@ import { actionInputWarnings, buildPackage, toolWarnings } from "../src/build.js
 import { QUERIED_BY_APP_PLATFORM } from "../src/invariants.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM } from "../src/measures.js";
 import { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFORM } from "../src/document-contract.js";
+import { CONVERSATION_CHANNEL_PLATFORM } from "../src/conversation.js";
 import { edges, end, graph, INITIATOR, node, restricted, start, TASK_PAGES_PLATFORM, update, workflow } from "../src/workflow.js";
 import { copyApp, writeApp } from "./app-fixture.js";
 import { runCli } from "./http-stub.js";
@@ -342,6 +343,98 @@ describe("entity invariants", () => {
         "entities/note.json#/source/fields/ticket/ref: contact is not read through the same connection as note",
       );
     });
+  });
+});
+
+describe("a conversation bound to a channel", () => {
+  const options = (...values: string[]) => values.map((value) => ({ value, label: value }));
+  const access = { mode: "restricted", grants: [{ principal: { kind: "group", id: "${param:support_group_id}" }, design: false,
+    operations: [{ operation: "read", scope: "organization" }, { operation: "list", scope: "organization" }] }] };
+  const chat = {
+    key: "chat", name: "Chat", natural_key: [], views: [{ key: "all", name: "Chats" }], access,
+    fields: [
+      { key: "title", label: "Title", type: "text" },
+      { key: "channel", label: "Channel", type: "text" },
+      { key: "customer", label: "Customer", type: "text" },
+      { key: "previous", label: "Continues", type: "reference", target_entity_id: "${entity:chat}" },
+      { key: "count", label: "Count", type: "number" },
+    ],
+  };
+  const chatMessage = {
+    key: "chat_message", name: "Chat message", views: [{ key: "all", name: "Messages" }], access,
+    natural_key: [{ fields: ["key"] }],
+    fields: [
+      { key: "chat", label: "Chat", type: "reference", target_entity_id: "${entity:chat}" },
+      { key: "seq", label: "Order", type: "number" },
+      { key: "posted_at", label: "Posted", type: "datetime" },
+      { key: "author", label: "Author", type: "enum", enum_values: options("customer", "bot", "staff", "note") },
+      { key: "body", label: "Body", type: "text" },
+      { key: "status", label: "Status", type: "enum", enum_values: options("draft", "sent") },
+      { key: "key", label: "Key", type: "text" },
+      { key: "delivery", label: "Delivery", type: "text" },
+      { key: "outcome", label: "Outcome", type: "enum", enum_values: options("queued", "sent", "failed") },
+    ],
+  };
+  const conversation = (channel: unknown, over: object = {}) => ({
+    messages: { entity_id: "${entity:chat_message}", via: "chat" }, order: "seq",
+    author: { field: "author", speakers: { customer: "user", bot: "assistant", staff: "assistant", note: "exclude" } },
+    body: "body", status: { field: "status", draft: "draft" }, key: "key", channel, ...over,
+  });
+  const channel = {
+    connections: "${param:chat}", authors: { customer: "customer", agent: "bot", person: "staff" }, sent: "sent",
+    fill: { channel: "channel", customer: "customer", continues: "previous", delivery: "delivery" },
+  };
+  const built = (conv: unknown, thread: object = {}, more: object[] = []) => () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
+    fs.cpSync(configDir, dir, { recursive: true });
+    const manifest = path.join(dir, "package-manifest.json");
+    const source = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    source.parameters.push(
+      { key: "chat", type: "connection_ref", required: true, label: "Chat", category: "messaging" },
+      ...more,
+      { key: "inbox", type: "connection_ref", required: true, label: "Inbox", category: "email" },
+      { key: "any_account", type: "connection_ref", required: true, label: "Any" },
+    );
+    fs.writeFileSync(manifest, JSON.stringify(source));
+    fs.writeFileSync(path.join(dir, "entities", "chat.json"), JSON.stringify({ ...chat, conversation: conv, ...thread }));
+    fs.writeFileSync(path.join(dir, "entities", "chat_message.json"), JSON.stringify({ ...chatMessage, conversation: null }));
+    return buildPackage({ configDir: dir, sections: empty });
+  };
+
+  it("carries the channel with its parameter, one connection or a set, as a sentinel and raises the month", () => {
+    const files = built(conversation(channel))();
+    expect(JSON.parse(files["objects/entity/chat.json"]!).conversation.channel).toEqual({ ...channel, connections: "@param:chat" });
+    const set = { key: "channels", type: "connection_ref", required: true, label: "Channels", category: "messaging", multiple: true };
+    expect(JSON.parse(built(conversation({ ...channel, connections: "${param:channels}" }), {}, [set])()["objects/entity/chat.json"]!)
+      .conversation.channel.connections).toBe("@param:channels");
+    expect(CONVERSATION_CHANNEL_PLATFORM).toBe("2028.02");
+    expect(JSON.parse(files["manifest.json"]!).minPlatformVersion).toBe(CONVERSATION_CHANNEL_PLATFORM);
+    expect(JSON.parse(built(conversation(undefined, { order: "posted_at" }))()["manifest.json"]!).minPlatformVersion).not.toBe(CONVERSATION_CHANNEL_PLATFORM);
+  });
+
+  it("refuses what AgentFlow's verification and install refuse of a channel", () => {
+    const at_ = (pointer: string) => `entities/chat.json#/conversation${pointer}`;
+    const invalid = "(entity.conversation_channel_invalid)";
+    const rows: [string, unknown, object, string][] = [
+      ["an email parameter", { ...channel, connections: "${param:inbox}" }, {}, `${at_("/channel/connections")}: inbox is an email connection, which a conversation's channel cannot be written from (messaging)`],
+      ["a parameter with no category", { ...channel, connections: "${param:any_account}" }, {}, `${at_("/channel/connections")}: any_account declares no category, and a conversation's channel binds only messaging connections: give it category messaging`],
+      ["a parameter that is no connection", { ...channel, connections: "${param:support_group_id}" }, {}, `${at_("/channel/connections")}: support_group_id is not a connection_ref parameter of the package ${invalid}`],
+      ["a list of connections", { ...channel, connections: ["${param:chat}"] }, {}, at_("/channel/connections")],
+      ["an unknown member", { ...channel, colour: "red" }, {}, `${at_("/channel/colour")}: a member the builder has no rule for`],
+      ["no person option", { ...channel, authors: { customer: "customer", agent: "bot" } }, {}, `${at_("/channel/authors/person")}: authors.person is an option of the author field ${invalid}`],
+      ["an author option the field lacks", { ...channel, authors: { ...channel.authors, system: "robot" } }, {}, `${at_("/channel/authors/system")}: robot is not an option of author ${invalid}`],
+      ["a customer spoken as the assistant", { ...channel, authors: { ...channel.authors, customer: "bot" } }, {}, `${at_("/channel/authors/customer")}: the customer option bot must be spoken as user in author.speakers ${invalid}`],
+      ["the draft option as sent", { ...channel, sent: "draft" }, {}, `${at_("/channel/sent")}: draft must be an option of status other than the draft option ${invalid}`],
+      ["a thread fill the entity lacks", { ...channel, fill: { customer_name: "name" } }, {}, `${at_("/channel/fill/customer_name")}: name is not a field of chat: fill.customer_name names a field the thread entity declares ${invalid}`],
+      ["a thread fill of the wrong type", { ...channel, fill: { channel: "count" } }, {}, `${at_("/channel/fill/channel")}: count must be a text field ${invalid}`],
+      ["continues to another entity", { ...channel, fill: { continues: "title" } }, {}, `${at_("/channel/fill/continues")}: title must be a reference to chat itself ${invalid}`],
+      ["delivery on a role's field", { ...channel, fill: { delivery: "body" } }, {}, `${at_("/channel/fill/delivery")}: body already plays a role; delivery needs a field of its own ${invalid}`],
+      ["delivery missing a state", { ...channel, fill: { delivery: "outcome" } }, {}, `${at_("/channel/fill/delivery")}: outcome must be a text field, or an enum field offering queued, sent, delivered, read, failed, interrupted ${invalid}`],
+      ["an order by date-time", channel, { order: "posted_at" }, `${at_("/order")}: posted_at is a datetime field, and a conversation bound to a channel orders by a plain number field the platform fills from the channel thread's own sequence ${invalid}`],
+    ];
+    for (const [name, value, over, refusal] of rows) expect(built(conversation(value, over)), name).toThrow(refusal);
+    expect(built(conversation(channel), { requires_unit_classification: true }), "unit classification")
+      .toThrow(`${at_("/channel")}: chat requires unit classification, and the platform has no unit to file a customer's message in ${invalid}`);
   });
 });
 

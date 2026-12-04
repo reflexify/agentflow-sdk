@@ -92,11 +92,13 @@ export function dashboardSource(draft: Draft, key: string): Json {
 export function documentTemplateSource(draft: Draft, key: string, entities: readonly string[]): Json {
   const where = objectPath(`document_template:${key}`);
   const body = draft.take(`document_template:${key}`);
-  only(body, ["name", "description", "schema_json", "sensitive_field_paths", "template"], where);
+  only(body, ["name", "description", "schema_json", "sensitive_field_paths", "template", "customizable"], where);
   const source: Json = { key, name: body.name };
   if ("description" in body) source.description = body.description;
   source.schema_json = unsentinel(body.schema_json, where, "/schema_json", { "x-entity": entityPicker(entities) });
   if ("sensitive_field_paths" in body) source.sensitive_field_paths = body.sensitive_field_paths;
   if ("template" in body) source.template = unsentinel(body.template, where, "/template");
+  // The builder writes layout for a template that names no level, so one the draft leaves at AgentFlow's all is named.
+  source.customizable = body.customizable ?? "all";
   return source;
 }

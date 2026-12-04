@@ -74,6 +74,7 @@ const USES = {
   message_step: { place: "a Message step", verb: "send through", categories: ["messaging"], set: true },
   trigger: { place: "a connected_app trigger", verb: "listen through", categories: ["crm", "email", "erp", "messaging"], set: true },
   source: { place: "a source", verb: "read through", categories: ["crm", "erp"] },
+  conversation_channel: { place: "a conversation's channel", verb: "be written from", categories: ["messaging"], set: true },
 } as const;
 
 // A parameter whose declared category cannot serve the place it is bound is refused; one that declares none is
@@ -93,6 +94,9 @@ export function checkConnectionUse(connections: Connections, use: keyof typeof U
     }
     if (use === "message_step") {
       refuse(where, pointer, `${key} declares no category, and ${place} sends only through a messaging connection: give it category messaging`);
+    }
+    if (use === "conversation_channel") {
+      refuse(where, pointer, `${key} declares no category, and ${place} binds only messaging connections: give it category messaging`);
     }
     return;
   }

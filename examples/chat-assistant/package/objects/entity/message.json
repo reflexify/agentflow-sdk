@@ -1,0 +1,27 @@
+{
+  "name": "Message",
+  "description": "One message of a conversation: the customer's, an answer, or a person's reply.",
+  "icon": "phone",
+  "accent": "indigo",
+  "access": "restricted",
+  "fields": [
+    "@obj:entity_field:message/conversation",
+    "@obj:entity_field:message/order",
+    "@obj:entity_field:message/author",
+    "@obj:entity_field:message/body",
+    "@obj:entity_field:message/files",
+    "@obj:entity_field:message/status",
+    "@obj:entity_field:message/key",
+    "@obj:entity_field:message/delivery"
+  ],
+  "natural_key": [
+    {
+      "id": "key",
+      "name": "Message key",
+      "fields": [
+        "key"
+      ]
+    }
+  ],
+  "display_field": "body"
+}

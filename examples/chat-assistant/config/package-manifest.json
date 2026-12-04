@@ -1,0 +1,43 @@
+{
+  "configVersion": 1,
+  "formatVersion": 1,
+  "id": "acme/chat-assistant",
+  "version": "0.1.0",
+  "name": "Chat assistant",
+  "summary": "Answer each customer who writes on a messaging channel, with the whole conversation in view, and keep every message as a record.",
+  "publisher": { "name": "Acme", "contact": "apps@acme.example", "support": "https://acme.example/support" },
+  "license": "Proprietary",
+  "dataHandling": {
+    "purpose": "Answering customers who write on the organization's messaging channels, and keeping the conversations",
+    "storage": "In the organization's AgentFlow",
+    "retention": "As long as the organization keeps its conversations",
+    "privacy": "https://acme.example/privacy",
+    "recipients": ["The model provider the organization chooses for the assistant"]
+  },
+  "changelog": "First release: the Conversation and Message entities, bound to the chosen messaging connections, and the Answer workflow, which answers each conversation as its messages arrive.",
+  "contentLocale": "en",
+  "minPlatformVersion": "2028.02",
+  "requires": {
+    "platformCapabilities": [],
+    "entities": [],
+    "permissions": [
+      { "group": "@param:app_users", "permissions": ["entity.read", "entity.list"] }
+    ]
+  },
+  "parameters": [
+    { "key": "app_users", "type": "group_ref", "required": true, "label": "Conversation readers",
+      "help": "Everyone who reads the conversations, and the automation principal: the Answer workflow reads a conversation through this group's grant. Give its members a role with entity.read and entity.list: a role does not come from a group." },
+    { "key": "automation_principal_id", "type": "service_principal_ref", "required": true, "label": "Automation principal",
+      "help": "The service principal the Answer workflow runs as. Add it to the Conversation readers group, and issue it no credential: it never signs in." },
+    { "key": "channels", "type": "connection_ref", "category": "messaging", "multiple": true, "required": true, "label": "Channels",
+      "help": "The messaging connections customers write on: website chat, SMS or a webhook relay. Every message on them is kept as a record of a conversation, and answered." },
+    { "key": "assistant_model", "type": "text", "required": true, "label": "Assistant model",
+      "help": "The model that answers, as provider/model." }
+  ],
+  "audience": "@param:app_users",
+  "egress": [
+    { "connection": "${param:channels}", "purpose": "Sending each answer on the channel the customer wrote on" }
+  ],
+  "ceiling": { "narrow": {} },
+  "tests": []
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Conversations",
+  "type": "grid",
+  "columns": [
+    "customer",
+    "customer_name",
+    "channel"
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

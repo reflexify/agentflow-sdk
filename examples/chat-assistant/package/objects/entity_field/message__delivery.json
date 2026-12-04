@@ -1,0 +1,32 @@
+{
+  "label": "Delivery",
+  "type": "enum",
+  "enum_values": [
+    {
+      "value": "queued",
+      "label": "Queued"
+    },
+    {
+      "value": "sent",
+      "label": "Sent"
+    },
+    {
+      "value": "delivered",
+      "label": "Delivered"
+    },
+    {
+      "value": "read",
+      "label": "Read"
+    },
+    {
+      "value": "failed",
+      "label": "Failed",
+      "color": "rose"
+    },
+    {
+      "value": "interrupted",
+      "label": "Interrupted",
+      "color": "amber"
+    }
+  ]
+}

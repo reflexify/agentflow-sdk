@@ -1,0 +1,5 @@
+{
+  "label": "Continues",
+  "type": "reference",
+  "target_entity_id": "@obj:entity:conversation"
+}

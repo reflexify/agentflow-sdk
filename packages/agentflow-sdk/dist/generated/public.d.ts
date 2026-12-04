@@ -260,6 +260,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/app-installations/{installation_id}/conversation/writes/{write_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a given-up write into one of an installed app's conversations again,
+         *     as its `conversation:` attention entry lists it. When it lands, the run its
+         *     received message's start skipped starts after all; on a grouped trigger the
+         *     message goes back on its lane's queue.
+         */
+        post: operations["retry_app_installation_conversation_write"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/app-installations/{installation_id}/objects": {
         parameters: {
             query?: never;
@@ -611,6 +633,29 @@ export interface paths {
         get: operations["get_entity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/entities/{entity_id}/conversation/writes/{write_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a given-up write into an entity's conversation again: for a
+         *     conversation an organization binds to a channel itself, whose problems its
+         *     conversation read lists. When it lands, the run its received message's
+         *     start skipped starts after all; on a grouped trigger the message goes back
+         *     on its lane's queue.
+         */
+        post: operations["retry_entity_conversation_write"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1805,7 +1850,7 @@ export interface paths {
         put?: never;
         /**
          * Deliver a message to a sandbox's `loopback` connection, as a mail provider
-         *     would: it is recorded as an `email.received` event and settles and starts
+         *     would: it is recorded as a `message.received` event and settles and starts
          *     workflows as received mail does. The caller is the parent organization's
          *     key that made the sandbox. A message marked `Auto-Submitted` is not
          *     recorded, as a provider's would not be.
@@ -2952,7 +2997,8 @@ export interface components {
             /**
              * @description The entry's key: a setup item's id (`parameter:acme/desk/reviewers`), a
              *     workflow's `ceiling:<package>/<workflow>`, a source's
-             *     `source:<package>/<entity>`, or a step problem's
+             *     `source:<package>/<entity>`, a conversation's
+             *     `conversation:<package>/<entity>`, or a step problem's
              *     `step_problem:<package>/<code>`.
              */
             item: string;
@@ -2987,6 +3033,12 @@ export interface components {
             tasks: string[];
             /** @description Every value the item broke with, in the order first seen. */
             values: unknown[];
+            /**
+             * @description A `conversation:` entry only: the writes into the entity's conversation
+             *     that were given up, each retried through its `write_id`, and the
+             *     messages its runs read without, which are only acknowledged.
+             */
+            writes?: components["schemas"]["AppAttentionWriteDto"][];
         };
         AppAttentionParkedDto: {
             /** @description The failure code the record last had. */
@@ -3005,6 +3057,36 @@ export interface components {
             detail: components["schemas"]["FailureDetail"];
             /** Format: uuid */
             run: string;
+        };
+        /** @description A write into a conversation that left the normal path. */
+        AppAttentionWriteDto: {
+            /** Format: date-time */
+            at: string | null;
+            /** Format: uuid */
+            channel_thread_id: string;
+            /** @description `in` for a received message, `out` for a reply or an interrupted answer. */
+            direction: string;
+            /**
+             * Format: int64
+             * @description A received message's inbound ordinal on its thread.
+             */
+            ordinal?: number | null;
+            /**
+             * @description `given_up`, which a retry queues again, or `released`, a message the
+             *     runs read without, which is only acknowledged. A newer AgentFlow may
+             *     name another.
+             */
+            state: string;
+            /**
+             * Format: uuid
+             * @description The thread entity whose conversation it writes.
+             */
+            thread_entity_id: string;
+            /**
+             * Format: uuid
+             * @description The write, as its retry names it.
+             */
+            write_id: string;
         };
         /** @description What a person changes of a deployment's answers while reviewing it. */
         AppDeploymentAnswers: {
@@ -4048,6 +4130,7 @@ export interface components {
          */
         ChartType: "bar" | "column" | "line" | "pie" | "donut";
         ChatThread: {
+            closed_reason: null | components["schemas"]["ThreadClosedReason"];
             /**
              * @description The address the visitor typed into the chat, as they typed it, or null
              *     when they gave none. Nobody checked that it is theirs: an address a
@@ -6565,7 +6648,7 @@ export interface components {
              */
             event_id?: string | null;
             reason?: null | components["schemas"]["InjectDiscardReason"];
-            /** @description Whether the message was recorded as an `email.received` event. */
+            /** @description Whether the message was recorded as a `message.received` event. */
             recorded: boolean;
         };
         InjectedMessage: {
@@ -8326,6 +8409,14 @@ export interface components {
              * @description Of those, the runs put back to work.
              */
             ticked: number;
+        };
+        /** @description A conversation write queued again. */
+        RetriedConversationWrite: {
+            /**
+             * Format: uuid
+             * @description The `conversation.write` job that writes it.
+             */
+            job_id: string;
         };
         /** @description What a retry did. */
         RetryInstanceResponse: {
@@ -11767,6 +11858,63 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    retry_app_installation_conversation_write: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Installation id */
+                installation_id: string;
+                /** @description The write, as the attention entry's `writes` names it */
+                write_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The write is queued again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetriedConversationWrite"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description The caller is not a person (`USER_IDENTITY_REQUIRED`), lacks `integration.admin` (`FORBIDDEN`), or came through an installed app (`APP_CEILING_DENIED`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No packaged installation with that id in the organization (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No live link of the app's conversations holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); or the write is not given up (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     list_app_installation_objects: {
         parameters: {
             query?: never;
@@ -12789,6 +12937,63 @@ export interface operations {
             };
             /** @description No such entity, or not visible to the caller */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retry_entity_conversation_write: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The thread entity's id */
+                entity_id: string;
+                /** @description The write, as the conversation's `problems` names it */
+                write_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The write is queued again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetriedConversationWrite"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description The caller is not a person (`USER_IDENTITY_REQUIRED`), lacks entity design (`FORBIDDEN`), holds no grant to design this restricted entity (`ENTITY_ACCESS_DENIED`), or came through an installed app (`APP_CEILING_DENIED`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such entity, or not visible to the caller (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No live link of the entity's conversation holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); the write is not given up, or an installed app binds the conversation, whose writes its installation's route retries (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

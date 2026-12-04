@@ -1,0 +1,7 @@
+{
+  "label": "Conversation",
+  "type": "reference",
+  "target_entity_id": "@obj:entity:conversation",
+  "inverse_key": "messages",
+  "inverse_label": "Messages"
+}

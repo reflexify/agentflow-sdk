@@ -13,6 +13,42 @@ and what to write instead.
   Cause: a reference inside a longer string. References are whole strings.
   Instead: read the parameter into a variable (`readParameters("company_name")`) and use
   `{{ vars.company_name }}` in the template (`workflows.md`).
+- **A template prints `{'a': 1}`, `True` or `None` where JSON was wanted, or a JSON body no longer parses.**
+  Cause: templates print values the way Jinja2 does. A map or list prints in Python's form (`{'total': 3}`,
+  `['a', 'b']`), a boolean as `True` or `False`, and a null value as `None`; a missing one prints nothing. Text
+  and numbers print as written.
+  Instead: write `{{ value|tojson }}` wherever the reader wants JSON, such as a prompt that shows a record or an
+  object inside a JSON body. A template that is only one `{{ … }}` and fills a typed slot is evaluated, not printed,
+  so it keeps its type without `tojson`.
+- **A null value shows up as `None`: an email header `In-Reply-To: None`, a message saying `None`, a task titled
+  `None`, a file named `None`.**
+  Cause: a template prints a null value as `None`, so a member that treats blank as "not given" gets the text
+  `None` instead. That reaches an Email step's `headers` (sent as `None`), its `replyTo` (the step fails with
+  `EMAIL_REPLY_TO_INVALID`) and a recipient it sends to; a Message step's `text` (sent to the customer), its
+  `channelThread` (the step fails instead of going on to `to`), its `to` (a new thread for
+  `None`) and its `authorDisplay`; a Human or Signature step's `taskName` and `taskDescription` (shown instead of the
+  step's name); and a file name template. A value missing altogether still prints nothing.
+  Instead: write `{{ x or '' }}` for text that may be null, or `{{ '' if x is none else x }}` where `0` or `false`
+  must still print. `|default('')` does not replace a null; `|default('', true)` does, along with every other
+  empty value.
+- **A step fails with a division by zero.**
+  Cause: `/`, `//` and `%` fail on a zero divisor, as in Python.
+  Instead: guard it, `{{ total / count if count else 0 }}`.
+- **A step fails because its template ran out of fuel (`OutOfFuel`).**
+  Cause: one render may do a bounded amount of work, and what it writes counts against it: about 5 MB of
+  `|tojson` output or a printed list or map. An Agent or Image step whose prompt runs past it, or fails to render
+  for any other reason, fails before the model is called (`AGENT_PREPROCESS_FAILED`, or `IMAGE_GENERATION_FAILED` for
+  an Image step).
+  Instead: send less. Pick the fields a reader needs (`|map(attribute='name')`), cut a long list (`[:200]`), or hand
+  a large set to a Code step or a file.
+- **Publish refuses `label` as an unknown filter.**
+  Cause: `| label` (a choice field's display text) works only as the first filter of a whole `{{ … }}` token, which
+  AgentFlow rewrites before rendering: `{{ x | label }}`, `{{- x | label | upper -}}`. Inside `{% if %}` or within a
+  larger expression it is not rewritten.
+  Instead: print it in its own token, or compare the stored value (`{% if x == 'open' %}`).
+- **`{{ 2.5|round }}` gives `2.0`.**
+  Cause: the `round` filter rounds half to even, as Python does.
+  Instead: write `|round(method='ceil')` or `|round(method='floor')` to round one way.
 - **`entity key my-case holds a hyphen`.**
   Cause: only a skill name may hold `-`.
   Instead: use `_` in every other key.
@@ -411,6 +447,31 @@ and what to write instead.
   checks and writes the person's own input. A trigger on that record, running as the service principal, reads
   the rest, calls the model and writes the reply; it narrows what it reads to what every participant may read
   (filter in a Code step), and checks that the record is still the one it answered, so a stale reply is dropped.
+- **A customer who writes twice quickly gets two answers, or none to the second message.**
+  Cause: the `message.received` trigger of a workflow that replies on the trigger's thread is not grouped, so two
+  runs answer at once, each without the other's message; `lint` warns `message_trigger_not_grouped`. On a
+  conversation bound to a channel a grouped trigger may group only by the thread (`group_not_by_thread`).
+  Instead: group by `{ kind: "template", template: "{{ event.properties.channel_thread_id }}" }`. A message that
+  arrives while a run answers then waits, and on a bound conversation its start is skipped as `already_answered`
+  when that run's agent read it (`workflows.md`, "A conversation bound to a channel").
+- **An Agent step on a bound conversation fails `AGENT_CONVERSATION_EMPTY` before calling the model.**
+  Cause: the conversation the step read ends on a reply, which happens when a person's reply lands between the
+  run's start and the Agent step's read, as a start skips only when every message was already answered.
+  Instead: give the step a prompt, which it then answers, or let a person take over before the Agent step: a
+  Decision on a field of `subject.record` that ends the run when a person is handling the conversation.
+- **An all-or-nothing workflow that sends on a bound conversation holds up every message of it.**
+  Cause: such a run takes the conversation's thread before its first step and keeps it until it commits, so the
+  customer's next message waits to be written, and its start with it.
+  Instead: keep the pass to the claim and the Message step, and do the slow work (an Agent step, a lookup) in a
+  workflow that is not all-or-nothing. Send files from that one too: a reply on a conversation or a channel thread
+  takes no `attachments` in an all-or-nothing workflow (`message.attachments_in_atomic`), though a draft's own files
+  are sent.
+- **A record of the conversation cannot be edited: `CONVERSATION_FIELD_PLATFORM_OWNED`.**
+  Cause: a record keyed `in:` or `out:` on a conversation bound to a channel is the platform's; its role fields and
+  `fill` fields, and the thread record's `fill` fields, refuse any other writer, a person's edit and an Entity
+  Record step included.
+  Instead: keep what the app adds in fields of its own (a tag, a triage note) or in records of its own; to send a
+  reworded reply, write a draft and send it with `draft` (`workflows.md`).
 
 ## Dashboards and the launcher
 

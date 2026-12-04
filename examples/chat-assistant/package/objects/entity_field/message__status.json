@@ -1,0 +1,14 @@
+{
+  "label": "Status",
+  "type": "enum",
+  "enum_values": [
+    {
+      "value": "draft",
+      "label": "Draft"
+    },
+    {
+      "value": "sent",
+      "label": "Sent"
+    }
+  ]
+}

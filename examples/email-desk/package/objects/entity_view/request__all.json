@@ -1,0 +1,13 @@
+{
+  "name": "Requests",
+  "type": "grid",
+  "columns": [
+    "subject",
+    "customer",
+    "latest"
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

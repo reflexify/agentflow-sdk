@@ -8,6 +8,7 @@ import { openDefect } from "./notifications.js";
 import { RUN_OUTCOME, runOutcomeWatch } from "./run-outcome.js";
 
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
+export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
 
 export interface WorkflowSource {
   key: string;
@@ -943,60 +944,161 @@ export type MessageAttachment = { nodeId: string; documentId: string; format?: "
 export interface MessageOptions {
   connection: string;
   channelThread?: string;
+  conversation?: string;
+  draft?: string;
+  answers?: string;
   to?: string;
   text?: string;
   attachments?: MessageAttachment[];
   typing?: boolean;
   author?: MessageAuthor;
   authorDisplay?: string;
+  cc?: string;
+  subject?: string;
+  replyTo?: string;
+  channel?: MessageChannel;
 }
 
-// Who a chat connection's log says wrote the message. Other connections read neither author nor authorDisplay.
+// The first platform month whose builds record email as message.* on the email channel and send a Message step on
+// an email connection with its cc, subject, replyTo and channel. An older build records email as email.*, so a
+// message.* trigger on an email connection never starts there, and it drops the four members.
+export const EMAIL_CHANNEL_PLATFORM = "2028.02";
+
+// The channels a Message step's `channel` may name: every channel of the message contract but chat, which a message to
+// `to` never opens.
+export type MessageChannel = "email" | "sms" | "whatsapp" | "slack" | "teams" | "voice" | "webhook";
+const MESSAGE_CHANNELS: readonly MessageChannel[] = ["email", "sms", "whatsapp", "slack", "teams", "voice", "webhook"];
+
+const literalTemplate = (value: string): boolean => !value.includes("{{") && !value.includes("{%");
+
+// Whether a Reply-To written out is one mailbox, as AgentFlow's Email step and Message step read it: an address, or a
+// display name and an address in angle brackets, whose local part has no stray dot and whose domain has a dot and is
+// not an address literal. A list, or anything outside the brackets that could be a second address, is not.
+export function isOneMailbox(value: string): boolean {
+  const typed = value.trim();
+  const open = typed.lastIndexOf("<");
+  const bracketed = typed.endsWith(">") && open >= 0;
+  const address = bracketed ? typed.slice(open + 1, -1) : typed;
+  const display = bracketed ? typed.slice(0, open).replace(/"(?:[^"\\]|\\.)*"/g, "") : "";
+  if (/[<>@,;]/.test(display)) return false;
+  const parts = address.split("@");
+  if (parts.length !== 2 || /\s/.test(address)) return false;
+  const [local, domain] = parts as [string, string];
+  if (local === "" || local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  return domain.includes(".") && !domain.startsWith("[") && !domain.startsWith(".") && !domain.endsWith(".") && !domain.includes("..");
+}
+
+// Who a chat connection's log says wrote the message. On email `author` sets Auto-Submitted (auto-replied for agent,
+// auto-generated for system, none for person); other connections read neither author nor authorDisplay.
 export type MessageAuthor = "agent" | "person" | "system";
 const MESSAGE_AUTHORS: readonly MessageAuthor[] = ["agent", "person", "system"];
 
 const written = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
 
 // One message on the messaging connection the `connection_ref` parameter `connection` names (category messaging): a
-// reply on `channelThread`, such as "{{ trigger.channel_thread_id }}", or, with no thread yet, a message to `to` (an
-// address, an E.164 number or a handle, as a template). `text` is a template; a message carries text, attachments or
-// both, or with `typing: true` neither, which only shows the customer that a reply is being written.
+// reply on `channelThread`, such as "{{ trigger.channel_thread_id }}", a reply on the channel thread of a conversation
+// record bound to a channel, `conversation`, such as "{{ subject.record_id }}", which the platform also writes into
+// that conversation, or, with no thread yet, a message to `to` (an address, an E.164 number or a handle, as a
+// template). `text` is a template; a message carries text, attachments or both, or with `typing: true` neither, which
+// only shows the customer that a reply is being written. `draft` names a draft reply of `conversation` that the send
+// turns into the reply, its body the text unless `text` says otherwise. `answers` names the Agent step whose answer
+// the reply sends, when `text` reaches the step through another step.
 export function message(id: string, name: string, options: MessageOptions, settings?: Record<string, unknown>) {
   const where = `message step ${id}`;
   const base = "/parameters";
-  checkOptions(where, base, options, ["connection", "channelThread", "to", "text", "attachments", "typing", "author", "authorDisplay"], [
-    ["thread", renamedThread("thread", "channelThread")],
-    ["provider", "a package names the connection with connection: \"<connection_ref parameter>\"; the installer writes its provider and account"],
-    wireName("externalAccountId", "connection"),
-  ]);
-  const { connection, channelThread, to, text, attachments, typing, author, authorDisplay } = options;
+  checkOptions(
+    where,
+    base,
+    options,
+    [
+      "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "attachments", "typing", "author", "authorDisplay", "cc",
+      "subject", "replyTo", "channel",
+    ],
+    [
+      ["thread", renamedThread("thread", "channelThread")],
+      ["provider", "a package names the connection with connection: \"<connection_ref parameter>\"; the installer writes its provider and account"],
+      wireName("externalAccountId", "connection"),
+    ],
+  );
+  const { connection, channelThread, conversation, draft, answers, to, text, attachments, typing, author, authorDisplay, cc, subject, replyTo, channel } = options;
   if (typeof connection !== "string" || connection === "" || connection.includes("{")) {
     refuse(where, at(base, "connection"), `connection is the key of a connection_ref parameter of category messaging, such as "chat", not ${shown(connection)}`);
   }
-  for (const [member, value] of [["channelThread", channelThread], ["to", to], ["text", text], ["authorDisplay", authorDisplay]] as const) {
+  const templates = [
+    ["channelThread", channelThread], ["conversation", conversation], ["draft", draft], ["to", to], ["text", text], ["authorDisplay", authorDisplay],
+    ["cc", cc], ["subject", subject], ["replyTo", replyTo],
+  ] as const;
+  for (const [member, value] of templates) {
     if (value !== undefined && typeof value !== "string") refuse(where, at(base, member), `${member} is a template string, not ${shown(value)}`);
   }
-  if (!written(channelThread) && !written(to)) {
-    refuse(where, at(base, "channelThread"), "a Message step replies on a channel thread, such as channelThread: \"{{ trigger.channel_thread_id }}\", or sends to someone with to");
+  const places = (["channelThread", "conversation", "to"] as const).filter((member) => written(options[member]));
+  if (places.length === 0) {
+    refuse(
+      where,
+      at(base, "channelThread"),
+      "a Message step replies on a channel thread, such as channelThread: \"{{ trigger.channel_thread_id }}\", on a conversation bound to a channel, such as conversation: \"{{ subject.record_id }}\", or sends to someone with to",
+    );
+  }
+  if (places.length > 1) {
+    refuse(where, at(base, places[1]!), `${places[0]} and ${places[1]} both say where the message goes, which AgentFlow refuses (message.recipient_ambiguous): keep one of channelThread, conversation and to`);
+  }
+  if (written(draft) && !written(conversation)) {
+    refuse(where, at(base, "draft"), "draft is a draft reply of the conversation the step replies on, which AgentFlow refuses without one (message.draft_without_conversation): set conversation, such as \"{{ subject.record_id }}\"");
+  }
+  if (answers !== undefined && (typeof answers !== "string" || !/^[^\s{}]+$/.test(answers))) {
+    refuse(where, at(base, "answers"), `answers is the id of the Agent step whose answer the reply sends, such as "answer", not ${shown(answers)}`);
   }
   if (attachments !== undefined && !Array.isArray(attachments)) refuse(where, at(base, "attachments"), `attachments is a list, not ${shown(attachments)}`);
   if (typing !== undefined && typeof typing !== "boolean") refuse(where, at(base, "typing"), `typing is true or false, not ${shown(typing)}`);
-  if (!written(text) && !attachments?.length && !typing) {
+  if (!written(text) && !attachments?.length && !typing && !written(draft)) {
     refuse(where, at(base, "text"), "a Message step sends text, an attachment or both, or with typing: true only shows that a reply is being written");
   }
   if (author !== undefined && !MESSAGE_AUTHORS.includes(author)) {
     refuse(where, at(base, "author"), `author is "agent", "person" or "system", not ${shown(author)}`);
   }
+  if (channel !== undefined && (typeof channel !== "string" || (channel.trim() !== "" && !MESSAGE_CHANNELS.includes(channel.trim() as MessageChannel)))) {
+    refuse(where, at(base, "channel"), `channel is the channel a message to \`to\` opens, one of ${MESSAGE_CHANNELS.join(", ")}, which AgentFlow refuses otherwise (message.params_invalid), not ${shown(channel)}`);
+  }
+  const emailTo = typeof to === "string" && literalTemplate(to) && to.includes("@") && (channel === undefined || channel.trim() === "" || channel.trim() === "email");
+  if (emailTo && !isOneMailbox(to)) {
+    refuse(
+      where,
+      at(base, "to"),
+      `${shown(to)} reads as an email address and is not one mailbox, which AgentFlow refuses (message.to_invalid): write one address, ` +
+        `such as "ada@example.com" or "Ada <ada@example.com>", or, for a handle, name the step's channel, such as teams or slack`,
+    );
+  }
+  if (typeof replyTo === "string" && replyTo.trim() !== "" && literalTemplate(replyTo) && !isOneMailbox(replyTo)) {
+    refuse(where, at(base, "replyTo"), `replyTo is one email address, such as "support+{{ subject.record_id }}@acme.example", which AgentFlow refuses otherwise (message.reply_to_invalid), not ${shown(replyTo)}`);
+  }
   return node(id, name, "message", {
     connection: `\${param:${connection}}`,
     ...(channelThread === undefined ? {} : { channelThread }),
+    ...(conversation === undefined ? {} : { conversation }),
+    ...(draft === undefined ? {} : { draft }),
+    ...(answers === undefined ? {} : { answers }),
     ...(to === undefined ? {} : { to }),
     text: text ?? "",
     ...(attachments?.length ? { attachments } : {}),
     ...(typing ? { typing } : {}),
     ...(author === undefined ? {} : { author }),
     ...(authorDisplay === undefined ? {} : { authorDisplay }),
+    ...(cc === undefined ? {} : { cc }),
+    ...(subject === undefined ? {} : { subject }),
+    ...(replyTo === undefined ? {} : { replyTo }),
+    ...(channel === undefined ? {} : { channel }),
   }, settings);
+}
+
+// Whether any step, at any loop depth, is a Message step that names cc, subject, replyTo or channel, which a build
+// before EMAIL_CHANNEL_PLATFORM drops.
+export function holdsEmailMessageMembers(graph: unknown): boolean {
+  let found = false;
+  eachNode(graph, (node) => {
+    const p = node.parameters;
+    if (node.node_type === "message" && isObject(p) && ["cc", "subject", "replyTo", "channel"].some((member) => p[member] != null)) found = true;
+  }, "");
+  return found;
 }
 
 // Whether any step, at any loop depth, is a Message step.
@@ -1004,6 +1106,20 @@ export function holdsMessage(graph: unknown): boolean {
   let found = false;
   eachNode(graph, (node) => {
     if (node.node_type === "message") found = true;
+  }, "");
+  return found;
+}
+
+// Whether any step, at any loop depth, is a Message step that names a conversation, a draft or the Agent step it
+// answers, or an Agent step that reads the conversation through the trigger's channel thread: a build before
+// CONVERSATION_CHANNEL_PLATFORM drops each.
+export function holdsConversationReply(graph: unknown): boolean {
+  let found = false;
+  eachNode(graph, (node) => {
+    const p = node.parameters;
+    if (!isObject(p)) return;
+    if (node.node_type === "message" && ["conversation", "draft", "answers"].some((member) => p[member] != null)) found = true;
+    if (node.node_type === "agent" && isObject(p.conversation) && p.conversation.channelThread != null) found = true;
   }, "");
   return found;
 }
@@ -1807,10 +1923,15 @@ export function checkGraph(where: string, g: any, inBody = false, outer?: Around
     refuse(rootWhere, `${pointer}/transaction`, `transaction is ${JSON.stringify(g.transaction)}, and AgentFlow takes "atomic" or "per_step": leave it out for a workflow that runs step by step`);
   }
   const upstream = upstreamOf(g);
+  const subjectEntity = !inBody && (g.nodes as any[]).some((n) => n.node_type === "start" && n.parameters?.inputContract?.subject?.kind === "entity");
   for (const [i, n] of (g.nodes as any[]).entries()) {
     const mine = new Set((out.get(n.id) ?? []).map((e) => e.id));
     if (g.transaction === "atomic" && Object.hasOwn(ATOMIC_REFUSED, n.node_type)) {
       refuse(rootWhere, `${pointer}/nodes/${i}/node_type`, `${n.id} (${n.node_type}) can't run in an all-or-nothing workflow: ${ATOMIC_REFUSED[n.node_type]}`);
+    }
+    if (n.node_type === "message" && isObject(n.parameters)) checkMessageReply(rootWhere, `${pointer}/nodes/${i}/parameters`, n, g, g.transaction === "atomic");
+    if (n.node_type === "agent" && isObject(n.parameters?.conversation)) {
+      checkAgentConversation(rootWhere, `${pointer}/nodes/${i}/parameters/conversation`, n, inBody, subjectEntity);
     }
     if (n.node_type === "end") {
       if (mine.size) throw new Error(`${where}: End ${n.id} has outbound edges`);
@@ -1870,6 +1991,57 @@ export function checkGraph(where: string, g: any, inBody = false, outer?: Around
   checkLoops(where, g, ids, out);
   checkRegions(where, g, out);
   checkStepPaths(rootWhere, g, inBody ? outer : undefined, pointer, upstream);
+}
+
+// Whether `template` is exactly `{{ path }}`, as publish compares a Message step's conversation and channel thread.
+const namesOnly = (template: unknown, path: string): boolean =>
+  typeof template === "string" && /^\{\{([\s\S]*)\}\}$/.exec(template)?.[1]?.trim() === path;
+
+// Whether an Agent step's channelThread is the whole template {{ trigger.channel_thread_id }}, its tag trims allowed.
+const isTriggerThread = (template: string): boolean =>
+  /^\{\{-?\s*trigger\.channel_thread_id\s*-?\}\}$/.test(template.trim());
+
+const writtenText = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+
+// A Message step's rules that need the graph around it: the Agent step `answers` names is one of the graph's, and in
+// an all-or-nothing workflow, which takes the reply's thread before its first step, the step names its conversation
+// or channel thread as the run's own and sends no files on one (their copies are stored before the transaction).
+function checkMessageReply(where: string, pointer: string, n: any, g: any, atomic: boolean): void {
+  const p = n.parameters;
+  if (writtenText(p.answers) && !(g.nodes as any[]).some((m) => m.id === p.answers.trim() && m.node_type === "agent")) {
+    refuse(where, at(pointer, "answers"), `${n.id} answers ${String(p.answers)}, which is not an Agent step of this graph, so its reply would record nothing an agent read: name the Agent step whose answer it sends`);
+  }
+  if (!atomic) return;
+  for (const [member, path] of [["conversation", "subject.record_id"], ["channelThread", "trigger.channel_thread_id"]] as const) {
+    if (writtenText(p[member]) && !namesOnly(p[member], path)) {
+      refuse(where, at(pointer, member), `${n.id} is in an all-or-nothing workflow, which takes the reply's thread before its first step, so its ${member} must be "{{ ${path} }}" (message.recipient_not_static)`);
+    }
+  }
+  if (Array.isArray(p.attachments) && p.attachments.length > 0 && (writtenText(p.conversation) || writtenText(p.channelThread))) {
+    refuse(
+      where,
+      at(pointer, "attachments"),
+      `${n.id} sends files on a channel thread in an all-or-nothing workflow, and their copies into the conversation are stored before the run's transaction, so a run that rolls back would leave them behind (message.attachments_in_atomic): ` +
+        "send files from a workflow that is not all-or-nothing; a draft's own files need no copy",
+    );
+  }
+}
+
+// An Agent step's conversation names its thread one way: the thread record (`thread`, such as
+// "{{ subject.record_id }}") or the trigger's channel thread (`channelThread`, exactly
+// "{{ trigger.channel_thread_id }}"), which reads the record that thread is linked to in the conversation of the
+// Start's subject entity, so it needs such a Start and is refused inside a For Each body, whose run has none.
+function checkAgentConversation(where: string, pointer: string, n: any, inBody: boolean, subjectEntity: boolean): void {
+  const c = n.parameters.conversation;
+  const bad = (member: string, why: string): never => refuse(where, at(pointer, member), `${n.id} ${why} (agent.conversation_invalid)`);
+  const record = writtenText(c.thread);
+  const channel = writtenText(c.channelThread);
+  if (record && channel) bad("channelThread", "names its thread record and a channel thread: keep one");
+  if (!record && !channel) bad("thread", "reads a conversation and names no thread: set thread, such as \"{{ subject.record_id }}\"");
+  if (!channel) return;
+  if (!isTriggerThread(c.channelThread)) bad("channelThread", `names its channel thread as ${shown(c.channelThread)}: name it "{{ trigger.channel_thread_id }}"`);
+  if (inBody) bad("channelThread", "names a channel thread inside a For Each body, whose run has no Start whose entity's conversation it is linked in: name the thread record instead");
+  if (!subjectEntity) bad("channelThread", "reads the conversation a channel thread is linked in, and the Start declares no entity whose conversation that is: start({ subject: \"${entity:<conversation entity>}\" })");
 }
 
 // Publish refuses a step id the workflow already uses, in the same graph or in a loop's body at any depth: in one
@@ -2455,6 +2627,16 @@ export function triggerObject(
   const where = `trigger ${name}`;
   onlyMembers(trigger, CONFIG_MEMBERS.trigger!, where, "");
   if (!workflowKeys.has(trigger.workflow)) refuse(where, "/workflow", `${trigger.workflow} is not a workflow of the package`);
+  const event = trigger.config?.object_type;
+  if (typeof event === "string" && event.startsWith("email.")) {
+    const now = event === "email.complained" ? "message.opted_out" : ["email.bounced", "email.failed", "email.suppressed"].includes(event) ? "message.failed" : "message.<type>";
+    refuse(
+      where,
+      "/config/object_type",
+      `${event} is no longer an event: email is recorded as message.*, so this trigger would never start, which AgentFlow's lint refuses (email_event_removed). ` +
+        `Use ${now}: an email event is message.<type> on the email channel; email.complained is message.opted_out, and email.bounced, email.failed and email.suppressed are message.failed`,
+    );
+  }
   if (trigger.kind === RUN_OUTCOME) {
     const { watched, outcomes } = runOutcomeWatch(name, trigger, workflowKeys);
     const config = { workflows: watched.map((key) => `@obj:workflow:${key}`), outcomes };
@@ -2498,6 +2680,27 @@ export function readsChannelThreadId(trigger: TriggerSource): boolean {
     }, "");
   }
   return found;
+}
+
+// Whether a trigger reads email as the message contract records it, which a build before EMAIL_CHANNEL_PLATFORM does
+// not: a message.* event on a connection parameter of category email, message.opted_out on any, or message.failed's
+// permanent read in its filter or input mappings.
+export function readsEmailChannel(trigger: TriggerSource, connections: Connections): boolean {
+  const event = trigger.config?.object_type;
+  if (typeof event !== "string") return false;
+  const parameter = typeof trigger.config.connection === "string" ? /^\$\{param:([^}]+)\}$/.exec(trigger.config.connection)?.[1] : undefined;
+  const onEmail = parameter !== undefined && connections.get(parameter)?.category === "email";
+  const readsPermanent = ["filter", "input_mappings"].some((member) => JSON.stringify(trigger.config[member] ?? null).includes("properties.permanent"));
+  return event === "message.opted_out" || (event.startsWith("message.") && onEmail) || (event === "message.failed" && readsPermanent);
+}
+
+// The first platform month whose builds record message.thread_closed, the event a conversation's close raises. An
+// older build records no such event, so a trigger on it would install there and never fire.
+export const THREAD_CLOSED_PLATFORM = "2028.02";
+
+// Whether a trigger starts on a conversation's close.
+export function triggersOnThreadClosed(trigger: TriggerSource): boolean {
+  return trigger.kind === "connected_app" && trigger.config?.object_type === "message.thread_closed";
 }
 
 // What the install refuses of a schedule trigger: AgentFlow parses a five-field cron (minute hour day month weekday),

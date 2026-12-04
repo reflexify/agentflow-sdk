@@ -1,0 +1,23 @@
+{
+  "label": "From",
+  "type": "enum",
+  "facetable": true,
+  "enum_values": [
+    {
+      "value": "customer",
+      "label": "Customer"
+    },
+    {
+      "value": "assistant",
+      "label": "Assistant"
+    },
+    {
+      "value": "staff",
+      "label": "Staff"
+    },
+    {
+      "value": "system",
+      "label": "System"
+    }
+  ]
+}

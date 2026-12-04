@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildPackage } from "../src/build.js";
 import { actionObject, CONNECTION_SET_PLATFORM, merge, triggerObject } from "../src/index.js";
 import {
-  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, checkGraph, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
-  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
+  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, CONVERSATION_CHANNEL_PLATFORM, checkGraph, EMAIL_CHANNEL_PLATFORM, isOneMailbox, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
+  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
   type CodeOptions, type SigningOptions,
 } from "../src/workflow.js";
 import fs from "node:fs";
@@ -591,7 +591,7 @@ describe("a step's connection is a parameter", () => {
   });
   it("a connected_app trigger names its connection by parameter", () => {
     const t = triggerObject("t", { workflow: "one", kind: "connected_app",
-      config: { connection: "${param:mail}", object_type: "email.received", change_kind: "created" } }, new Set(["one"]));
+      config: { connection: "${param:mail}", object_type: "message.received", change_kind: "created" } }, new Set(["one"]));
     expect((t.config as any).account).toBe("@param:mail");
     expect(t.config).not.toHaveProperty("provider");
   });
@@ -611,16 +611,16 @@ describe("a step's connection is a parameter", () => {
       expect(record("event.title", from), from).toThrow(`trigger t#/config/input_mappings/1/from: ${message}`);
     }
     expect(() => triggerObject("t", { workflow: "one", kind: "connected_app", config: { connection: "${param:mail}",
-      object_type: "email.received", change_kind: "created", input_mappings: [{ from: "properties.subject", to: "subject" }] } }, new Set(["one"])))
+      object_type: "message.received", change_kind: "created", input_mappings: [{ from: "properties.subject", to: "subject" }] } }, new Set(["one"])))
       .not.toThrow();
   });
   it("refuses provider and external_account_id on a connected_app trigger", () => {
     for (const member of ["provider", "external_account_id"]) {
       expect(() => triggerObject("t", { workflow: "one", kind: "connected_app",
-        config: { connection: "${param:mail}", [member]: "x", object_type: "email.received", change_kind: "created" } }, new Set(["one"])))
+        config: { connection: "${param:mail}", [member]: "x", object_type: "message.received", change_kind: "created" } }, new Set(["one"])))
         .toThrow(`trigger t#/config/${member}: a connected_app trigger names its connection with connection: \${param:…}, not ${member}`);
     }
-    expect(() => triggerObject("t", { workflow: "one", kind: "connected_app", config: { object_type: "email.received" } }, new Set(["one"])))
+    expect(() => triggerObject("t", { workflow: "one", kind: "connected_app", config: { object_type: "message.received" } }, new Set(["one"])))
       .toThrow("trigger t#/config: a connected_app trigger names its connection with connection: ${param:…}");
   });
   it("message writes a Message step that sends through a messaging parameter and needs 2027.08", () => {
@@ -814,11 +814,70 @@ describe("a step's connection is a parameter", () => {
     expect(month(triggered({ filter: { "!!": [{ var: "event.properties.channel_thread_id" }] } }))).toBe(CHANNEL_THREAD_PLATFORM);
     expect(month(triggered({ input_mappings: [{ from: "event.properties.continues_channel_thread_id", to: "earlier" }] }))).toBe(CHANNEL_THREAD_PLATFORM);
     expect(month(triggered({ input_mappings: [{ from: "properties.text", to: "text" }] }))).not.toBe(CHANNEL_THREAD_PLATFORM);
-    expect(month(triggered({ input_mappings: [{ from: "properties.channel_thread_id", to: "thread" }] }, "email.received", "inbox"))).not.toBe(CHANNEL_THREAD_PLATFORM);
+    expect(THREAD_CLOSED_PLATFORM).toBe("2028.02");
+    expect(month(triggered({}, "message.thread_closed"))).toBe(THREAD_CLOSED_PLATFORM);
     expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] })).toThrow(
       "trigger inbound#/config/input_mappings/0/from: properties.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write properties.channel_thread_id",
     );
-    expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] }, "email.received", "inbox")).not.toThrow();
+    expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] }, "entity.updated", "inbox")).not.toThrow();
+  });
+  it("refuses an email.* trigger with lint's fix, and raises the month for email read as message.*", () => {
+    const answer = setvar("say", "Say", [["say", lit("hi")]]);
+    const w = workflow(
+      "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", [start(), answer, end("done", "Done")], edges(["e1", "start", "say"], ["e2", "say", "done"])),
+    );
+    const triggered = (objectType: string, connection: string, config: Record<string, unknown> = {}) => () =>
+      buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w }, triggers: { inbound: { workflow: "one", kind: "connected_app",
+        config: { connection: `\${param:${connection}}`, object_type: objectType, change_kind: "created", ...config } } } }], ["one"]) });
+    const month = (build_: () => Record<string, string>) => JSON.parse(build_()["manifest.json"]!).minPlatformVersion;
+    for (const [event, now] of [["email.received", "message.<type>"], ["email.complained", "message.opted_out"], ["email.bounced", "message.failed"]]) {
+      expect(triggered(event!, "inbox"), event).toThrow(
+        `trigger inbound#/config/object_type: ${event} is no longer an event: email is recorded as message.*, so this trigger would never start, which AgentFlow's lint refuses (email_event_removed). Use ${now}:`,
+      );
+    }
+    expect(EMAIL_CHANNEL_PLATFORM).toBe("2028.02");
+    expect(month(triggered("message.received", "inbox"))).toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(triggered("message.opted_out", "chat"))).toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(triggered("message.failed", "chat", { filter: { "==": [{ var: "event.properties.permanent" }, true] } }))).toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(triggered("message.failed", "chat"))).not.toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(triggered("message.received", "chat"))).not.toBe(EMAIL_CHANNEL_PLATFORM);
+  });
+  it("message writes an email's cc, subject, replyTo and channel, raises the month for them, and refuses what publish refuses", () => {
+    const opened = message("hello", "Hello", {
+      connection: "chat", to: "{{ input.email }}", text: "Hi", cc: "{{ input.cc }}", subject: "Your order", replyTo: "Desk <desk+{{ input.order }}@acme.example>", channel: "email",
+    });
+    expect(opened.parameters).toMatchObject({ cc: "{{ input.cc }}", subject: "Your order", replyTo: "Desk <desk+{{ input.order }}@acme.example>", channel: "email" });
+    const month = (step: ReturnType<typeof node>) => JSON.parse(build(step)()["manifest.json"]!).minPlatformVersion;
+    expect(month(opened)).toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(message("hello", "Hello", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", text: "Hi", subject: "" }))).toBe(EMAIL_CHANNEL_PLATFORM);
+    expect(month(message("hello", "Hello", { connection: "chat", to: "{{ input.phone }}", text: "Hi" }))).not.toBe(EMAIL_CHANNEL_PLATFORM);
+
+    const where = "message step reply#/parameters";
+    const send = (extra: Record<string, unknown>) => () => message("reply", "Reply", { connection: "chat", to: "{{ input.to }}", text: "Hi", ...extra });
+    expect(send({ channel: "chat" })).toThrow(`${where}/channel: channel is the channel a message to \`to\` opens, one of email, sms, whatsapp, slack, teams, voice, webhook`);
+    expect(send({ channel: "{{ input.channel }}" })).toThrow(`${where}/channel: `);
+    expect(send({ channel: " sms " })).not.toThrow();
+    expect(send({ replyTo: "desk@acme.example, b@acme.example" })).toThrow(`${where}/replyTo: replyTo is one email address`);
+    expect(send({ replyTo: "{{ vars.reply_to }}" })).not.toThrow();
+    expect(send({ cc: 7 })).toThrow(`${where}/cc: cc is a template string`);
+    const to = (value: string, extra: Record<string, unknown> = {}) => () => message("reply", "Reply", { connection: "chat", to: value, text: "Hi", ...extra });
+    expect(to("a@acme.example, b@acme.example")).toThrow(`${where}/to: "a@acme.example, b@acme.example" reads as an email address and is not one mailbox, which AgentFlow refuses (message.to_invalid)`);
+    expect(to("a@acme.example, b@acme.example", { channel: "email" })).toThrow("message.to_invalid");
+    expect(to("Ada <ada@acme.example>")).not.toThrow();
+    expect(to("@ada.lovelace", { channel: "teams" }), "a handle on another channel is no email").not.toThrow();
+    expect(to("+15550100")).not.toThrow();
+  });
+  it("isOneMailbox reads a Reply-To as AgentFlow's mail crate does", () => {
+    const one = ["billing@acme.test", "  Acme Billing <billing@ACME.Test>  ", "\"Acme, Inc.\" <billing@acme.test>", "Hóa đơn <billing@acme.test>", "desk+42@acme.test"];
+    const not = [
+      ".billing@acme.test", "billing.@acme.test", "billing..team@acme.test", "billing@ acme.test", "Acme <billing@ acme.test>",
+      "\"billing@acme.test\" <billing@ acme.test>", "Evil <x@unverified.test>, Acme <billing@acme.test>", "x@unverified.test, Acme <billing@acme.test>",
+      "x@unverified.test <billing@acme.test>", "Evil <postmaster>, Acme <billing@acme.test>", "a@acme.test, b@acme.test", "billing@acme",
+      "billing@[127.0.0.1]", "billing", "@acme.test", "billing@", "", "   ",
+    ];
+    expect(one.filter((value) => !isOneMailbox(value))).toEqual([]);
+    expect(not.filter((value) => isOneMailbox(value))).toEqual([]);
   });
   it("refuses a Message step bound to a parameter that is not a messaging connection", () => {
     const reply = (connection: string) => message("reply", "Reply", { connection, to: "{{ input.phone }}", text: "Thanks" });
@@ -912,7 +971,6 @@ describe("a step's connection is a parameter", () => {
       ["no alias, stated under the installed key", started(ask({ workflowTools: [{ workflowKey: "${workflow:lookup}" }], toolSettings: { rfx_mini__lookup: { requires: "none" } } })), undefined],
       ["requires none", started(ask({ toolSettings: { order_status: { requires: "none" } } })), undefined],
       ["requires verified_sender", started(ask({ toolSettings: { order_status: { requires: "verified_sender" } } })), undefined],
-      ["an email-triggered workflow", started(ask({}), "email.received"), undefined],
     ];
     for (const [name, build_, expected] of rows) {
       if (expected === undefined) expect(build_, name).not.toThrow();
@@ -1030,7 +1088,7 @@ describe("a step's connection is a parameter", () => {
     const where = "message step reply#/parameters";
     const rows: [string, () => unknown, string][] = [
       ["no thread or recipient", () => message("reply", "Reply", { connection: "chat", text: "Hi" }),
-        `${where}/channelThread: a Message step replies on a channel thread, such as channelThread: "{{ trigger.channel_thread_id }}", or sends to someone with to`],
+        `${where}/channelThread: a Message step replies on a channel thread, such as channelThread: "{{ trigger.channel_thread_id }}", on a conversation bound to a channel, such as conversation: "{{ subject.record_id }}", or sends to someone with to`],
       ["a blank thread", () => message("reply", "Reply", { connection: "chat", channelThread: " ", text: "Hi" }), `${where}/channelThread: `],
       ["a thread that is not a template", () => message("reply", "Reply", { connection: "chat", channelThread: 7, text: "Hi" } as never), `${where}/channelThread: channelThread is a template string`],
       ["nothing to send", () => message("reply", "Reply", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}" }), `${where}/text: `],
@@ -1113,6 +1171,86 @@ describe("a connection set", () => {
       .toThrow(`package-manifest.json#/parameters/${index}/multiple: only a connection_ref parameter holds a set`);
     expect(declared({ key: "more", type: "connection_ref", required: true, label: "More", multiple: false }))
       .toThrow(`package-manifest.json#/parameters/${index}/multiple: write multiple: true, or leave it out`);
+  });
+});
+
+describe("a reply on a conversation bound to a channel", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
+  fs.cpSync(configDir, dir, { recursive: true });
+  const manifest = path.join(dir, "package-manifest.json");
+  const source = JSON.parse(fs.readFileSync(manifest, "utf8"));
+  source.parameters.push({ key: "chat", type: "connection_ref", required: true, label: "Chat", category: "messaging" });
+  fs.writeFileSync(manifest, JSON.stringify(source));
+  const answer = (conversation: Record<string, unknown>) =>
+    node("answer", "Answer", "agent", { systemPrompt: "Answer.", model: "m", conversation });
+  const reply = (options: Partial<Parameters<typeof message>[2]> = {}) =>
+    message("reply", "Reply", { connection: "chat", conversation: "{{ subject.record_id }}", text: "{{ nodes.answer.output.text }}", ...options });
+  // A workflow on a note whose steps run in a line between its Start and its End.
+  const build = (steps: ReturnType<typeof node>[], { subject = "${entity:note}", transaction }: { subject?: string; transaction?: string } = {}) => () => {
+    const ids = ["start", ...steps.map((step) => step.id), "done"];
+    const w = workflow(
+      "one", "Tiny", "A workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Tiny", [start(subject ? { subject } : {}), ...steps, end("done", "Done")],
+        edges(...ids.slice(1).map((to, i): [string, string, string] => [`e${i}`, ids[i]!, to])), transaction),
+    );
+    return buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w } }], ["one"]) });
+  };
+  const month = (files: Record<string, string>) => JSON.parse(files["manifest.json"]!).minPlatformVersion;
+  const at_ = (i: number, pointer: string) => `workflow one#/graph/nodes/${i}/parameters${pointer}`;
+
+  it("message() writes conversation, draft and answers, and refuses what publish refuses of them", () => {
+    expect(reply({ answers: "answer" }).parameters).toEqual({
+      id: "reply", label: "Reply", connection: "${param:chat}", conversation: "{{ subject.record_id }}", answers: "answer",
+      text: "{{ nodes.answer.output.text }}",
+    });
+    expect(message("send", "Send", { connection: "chat", conversation: "{{ subject.record_id }}", draft: "{{ nodes.claim.output.record.id }}" }).parameters)
+      .toMatchObject({ draft: "{{ nodes.claim.output.record.id }}", text: "" });
+    const refused: [string, Parameters<typeof message>[2], string][] = [
+      ["a channel thread and a conversation", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", conversation: "{{ subject.record_id }}", text: "Hi" },
+        "message step m#/parameters/conversation: channelThread and conversation both say where the message goes, which AgentFlow refuses (message.recipient_ambiguous): keep one of channelThread, conversation and to"],
+      ["a conversation and a recipient", { connection: "chat", conversation: "{{ subject.record_id }}", to: "+15550100", text: "Hi" },
+        "message step m#/parameters/to: conversation and to both say"],
+      ["a draft with no conversation", { connection: "chat", channelThread: "{{ trigger.channel_thread_id }}", draft: "{{ vars.d }}" },
+        "message step m#/parameters/draft: draft is a draft reply of the conversation the step replies on, which AgentFlow refuses without one (message.draft_without_conversation)"],
+      ["nobody", { connection: "chat", conversation: " ", text: "Hi" }, "message step m#/parameters/channelThread: a Message step replies on a channel thread"],
+      ["answers as a template", { connection: "chat", conversation: "{{ subject.record_id }}", text: "Hi", answers: "{{ nodes.answer }}" },
+        "message step m#/parameters/answers: answers is the id of the Agent step whose answer the reply sends"],
+    ];
+    for (const [name, options, refusal] of refused) expect(() => message("m", "M", options), name).toThrow(refusal);
+  });
+
+  it("raises the month for a reply on a conversation, a draft, answers and an Agent step's channelThread, at any loop depth", () => {
+    expect(CONVERSATION_CHANNEL_PLATFORM).toBe("2028.02");
+    expect(month(build([answer({ thread: "{{ subject.record_id }}" }), reply()])())).toBe(CONVERSATION_CHANNEL_PLATFORM);
+    expect(month(build([answer({ channelThread: "{{ trigger.channel_thread_id }}" })])())).toBe(CONVERSATION_CHANNEL_PLATFORM);
+    expect(month(build([answer({ thread: "{{ subject.record_id }}" })])())).not.toBe(CONVERSATION_CHANNEL_PLATFORM);
+    const loop = node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel",
+      body: asBody(graph("Body", [start(), answer({ thread: "{{ item.id }}" }), message("tell", "Tell", { connection: "chat", conversation: "{{ item.id }}", text: "Hi" }), end("be", "Done")],
+        edges(["b0", "start", "answer"], ["b1", "answer", "tell"], ["b2", "tell", "be"]))) });
+    expect(month(build([loop])())).toBe(CONVERSATION_CHANNEL_PLATFORM);
+  });
+
+  it("refuses the graph rules publish judges: what answers names, an all-or-nothing reply and an Agent step's thread", () => {
+    const thread = answer({ channelThread: "{{ trigger.channel_thread_id }}", window: 30 });
+    expect(build([thread, reply()])).not.toThrow();
+    const rows: [string, () => unknown, string][] = [
+      ["answers names no Agent step", build([setvar("say", "Say", [["say", lit("hi")]]), reply({ answers: "say", text: "{{ vars.say }}" })]),
+        `${at_(2, "/answers")}: reply answers say, which is not an Agent step of this graph`],
+      ["a conversation an all-or-nothing run cannot take first", build([reply({ conversation: "{{ vars.chat }}", text: "Hi" })], { transaction: "atomic" }),
+        `${at_(1, "/conversation")}: reply is in an all-or-nothing workflow, which takes the reply's thread before its first step, so its conversation must be "{{ subject.record_id }}" (message.recipient_not_static)`],
+      ["files on a conversation in an all-or-nothing run", build([reply({ text: "Hi", attachments: [{ fromExpr: "vars.files" }] })], { transaction: "atomic" }),
+        `${at_(1, "/attachments")}: reply sends files on a channel thread in an all-or-nothing workflow`],
+      ["both forms", build([answer({ thread: "{{ subject.record_id }}", channelThread: "{{ trigger.channel_thread_id }}" })]),
+        `${at_(1, "/conversation/channelThread")}: answer names its thread record and a channel thread: keep one (agent.conversation_invalid)`],
+      ["neither form", build([answer({ window: 10 })]), `${at_(1, "/conversation/thread")}: answer reads a conversation and names no thread`],
+      ["another channel thread", build([answer({ channelThread: "{{ vars.thread }}" })]),
+        `${at_(1, "/conversation/channelThread")}: answer names its channel thread as "{{ vars.thread }}": name it "{{ trigger.channel_thread_id }}"`],
+      ["no subject entity", build([thread], { subject: "" }), `${at_(1, "/conversation/channelThread")}: answer reads the conversation a channel thread is linked in, and the Start declares no entity`],
+    ];
+    for (const [name, run, refusal] of rows) expect(run, name).toThrow(refusal);
+    const inLoop = node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel",
+      body: asBody(graph("Body", [start(), thread, end("be", "Done")], edges(["b0", "start", "answer"], ["b1", "answer", "be"]))) });
+    expect(build([inLoop])).toThrow(`${at_(1, "/body/nodes/1/parameters/conversation/channelThread")}: answer names a channel thread inside a For Each body`);
   });
 });
 

@@ -449,11 +449,14 @@ describe("convertDraft", { timeout: 30_000 }, () => {
     });
     const dir = path.join(scratch(), "app");
     await convertDraft(withTemplate(body), dir);
-    expect(JSON.parse(fs.readFileSync(path.join(dir, "config/document_templates/letter.json"), "utf8"))).toEqual({ key: "letter", ...body });
+    // A draft names no level, which AgentFlow reads as all; the builder would write layout, so all is named.
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "config/document_templates/letter.json"), "utf8"))).toEqual({ key: "letter", ...body, customizable: "all" });
+    linkBuilder(dir);
+    expect(await checkPackage(dir)).toEqual({ stale: [], missing: [], extra: [] });
     const { template: _layout, ...bare } = body;
     const noLayout = path.join(scratch(), "app");
-    await convertDraft(withTemplate(bare), noLayout);
-    expect(JSON.parse(fs.readFileSync(path.join(noLayout, "config/document_templates/letter.json"), "utf8"))).toEqual({ key: "letter", ...bare });
+    await convertDraft(withTemplate({ ...bare, customizable: "none" }), noLayout);
+    expect(JSON.parse(fs.readFileSync(path.join(noLayout, "config/document_templates/letter.json"), "utf8"))).toEqual({ key: "letter", ...bare, customizable: "none" });
     const image = { id: "0190f8f4-0000-7000-8000-000000000002", type: "image", source: { kind: "template_asset", asset_id: blockId } };
     const error = await refusal(convertDraft(withTemplate({ ...body, template: { version: 1, blocks: [image] } }), path.join(scratch(), "app")));
     expect(error.code).toBe("DRAFT_UNSUPPORTED");

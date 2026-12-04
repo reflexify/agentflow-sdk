@@ -136,6 +136,23 @@ cannot move to another team. And a closed team takes no new items:
 On a record that exists, the record page shows a fixed field as not editable, with the rule's message, and a save
 that changes it anyway is refused with the same message.
 
+**A field fixed once it has a value**, when a later writer fills it first (a workflow classifies a record the
+platform or a person created empty): judge the value before the write with `was` in place of `is_update`. `was`
+reads the record as stored before the write, a create as an empty record, so `was … is_not_empty` is false on a create
+and while the field is still empty, and the first fill passes:
+
+```json config
+{ "rules": [
+  { "key": "category_is_fixed", "message": "The category cannot change once it is set", "field": "category",
+    "condition": { "join": "and", "leaves": [
+      { "kind": "write", "write": { "op": "changed", "field": "category" } },
+      { "kind": "write", "write": { "op": "was", "rule": { "field": "category", "op": "is_not_empty" } } } ] } }
+] }
+```
+
+It refuses clearing the value too. A write the platform makes to a conversation's records is never judged, and every
+later write to a record the platform created is an update.
+
 **A field the workflow or the creator default fills**, and no person types (`opened_by`, the person who opened the case),
 is fixed the same way, because nothing else makes a field read-only: a person with `update` can rewrite it, and
 `pitfalls.md` ("A new field is editable by everyone with `update`") lists the peers this also catches. A creator

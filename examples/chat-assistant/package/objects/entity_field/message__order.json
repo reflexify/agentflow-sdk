@@ -1,0 +1,5 @@
+{
+  "label": "Order",
+  "type": "number",
+  "sortable": true
+}

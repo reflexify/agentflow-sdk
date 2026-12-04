@@ -1,0 +1,36 @@
+{
+  "key": "conversation",
+  "name": "Conversation",
+  "description": "One customer's conversation on a messaging channel. AgentFlow creates it with the first message and writes every message and answer into it.",
+  "icon": "inbox",
+  "accent": "sky",
+  "fields": [
+    { "key": "customer_name", "label": "Customer", "type": "text", "searchable": true },
+    { "key": "customer", "label": "Address", "type": "text", "searchable": true },
+    { "key": "channel", "label": "Channel", "type": "text", "facetable": true },
+    { "key": "continues", "label": "Continues", "type": "reference", "target_entity_id": "${entity:conversation}" }
+  ],
+  "natural_key": [],
+  "display_field": "customer",
+  "views": [
+    { "key": "all", "name": "Conversations", "columns": ["customer", "customer_name", "channel"] }
+  ],
+  "access": { "mode": "restricted", "grants": [
+    { "principal": { "kind": "group", "id": "${param:app_users}" }, "design": false,
+      "operations": [ { "operation": "read", "scope": "organization" }, { "operation": "list", "scope": "organization" } ] } ] },
+  "conversation": {
+    "messages": { "entity_id": "${entity:message}", "via": "conversation" },
+    "order": "order",
+    "author": { "field": "author", "speakers": { "customer": "user", "assistant": "assistant", "staff": "assistant", "system": "exclude" } },
+    "body": "body",
+    "attachments": "files",
+    "status": { "field": "status", "draft": "draft" },
+    "key": "key",
+    "channel": {
+      "connections": "${param:channels}",
+      "authors": { "customer": "customer", "agent": "assistant", "person": "staff", "system": "system" },
+      "sent": "sent",
+      "fill": { "channel": "channel", "customer": "customer", "customer_name": "customer_name", "continues": "continues", "delivery": "delivery" }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "key": "request",
+  "name": "Request",
+  "description": "One customer's request to the desk, filed from the email that opened it.",
+  "icon": "inbox",
+  "accent": "sky",
+  "fields": [
+    { "key": "subject", "label": "Subject", "type": "text", "searchable": true },
+    { "key": "customer", "label": "Customer", "type": "text", "required": true, "searchable": true },
+    { "key": "thread", "label": "Channel thread", "type": "text", "required": true, "filterable": true },
+    { "key": "reply_address", "label": "Reply address", "type": "text" },
+    { "key": "latest", "label": "Latest message", "type": "text" }
+  ],
+  "natural_key": [
+    { "id": "by_thread", "name": "Thread and customer", "fields": ["thread", "customer"] },
+    { "id": "by_reply", "name": "Reply address and customer", "fields": ["reply_address", "customer"] }
+  ],
+  "display_field": "subject",
+  "views": [
+    { "key": "all", "name": "Requests", "columns": ["subject", "customer", "latest"] }
+  ],
+  "access": { "mode": "restricted", "grants": [
+    { "principal": { "kind": "group", "id": "${param:support_group_id}" }, "design": false,
+      "operations": [ { "operation": "read", "scope": "organization" }, { "operation": "list", "scope": "organization" },
+                      { "operation": "create", "scope": "organization" }, { "operation": "update", "scope": "organization" } ] } ] }
+}

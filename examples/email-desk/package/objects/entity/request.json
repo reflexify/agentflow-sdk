@@ -1,0 +1,33 @@
+{
+  "name": "Request",
+  "description": "One customer's request to the desk, filed from the email that opened it.",
+  "icon": "inbox",
+  "accent": "sky",
+  "access": "restricted",
+  "fields": [
+    "@obj:entity_field:request/subject",
+    "@obj:entity_field:request/customer",
+    "@obj:entity_field:request/thread",
+    "@obj:entity_field:request/reply_address",
+    "@obj:entity_field:request/latest"
+  ],
+  "natural_key": [
+    {
+      "id": "by_thread",
+      "name": "Thread and customer",
+      "fields": [
+        "thread",
+        "customer"
+      ]
+    },
+    {
+      "id": "by_reply",
+      "name": "Reply address and customer",
+      "fields": [
+        "reply_address",
+        "customer"
+      ]
+    }
+  ],
+  "display_field": "subject"
+}

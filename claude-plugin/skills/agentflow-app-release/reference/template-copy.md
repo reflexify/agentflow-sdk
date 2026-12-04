@@ -67,6 +67,12 @@ Hono's Node server and `tsx`, and its scripts (`setup-keys`, `check-setup`, `dev
 
 Then `pnpm install`, `pnpm build`, `pnpm test`.
 
+A script of your own (an ops task run from a terminal) still goes in `scripts/` without the site. With `tsx` gone,
+write it as `.mjs`, or keep `tsx` as a dev dependency and run it with `tsx scripts/<name>.ts`; plain `node` runs a
+`.ts` file only from Node 22.18, above the template's `engines` floor. For a `.ts` script keep `scripts` in
+`tsconfig.node.json`'s `include` (`init --no-site` leaves it out; add it back) so the typecheck covers it. A project
+made with `--no-ui --no-site` has no TypeScript setup, so add `typescript` and a tsconfig first.
+
 ## A project that keeps its module: make the case desk's screens yours
 
 `init` without `--no-ui` leaves the case desk's module in `src/module/`, with its tests. Once the entity and the workflow

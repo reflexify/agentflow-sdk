@@ -2,6 +2,7 @@ import { type ObjectEntry } from "./core.js";
 import { type Grant } from "./entity.js";
 import { type Connections, type EntitySource } from "./invariants.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
+export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
 export interface WorkflowSource {
     key: string;
     name: string;
@@ -476,13 +477,23 @@ export type MessageAttachment = {
 export interface MessageOptions {
     connection: string;
     channelThread?: string;
+    conversation?: string;
+    draft?: string;
+    answers?: string;
     to?: string;
     text?: string;
     attachments?: MessageAttachment[];
     typing?: boolean;
     author?: MessageAuthor;
     authorDisplay?: string;
+    cc?: string;
+    subject?: string;
+    replyTo?: string;
+    channel?: MessageChannel;
 }
+export declare const EMAIL_CHANNEL_PLATFORM = "2028.02";
+export type MessageChannel = "email" | "sms" | "whatsapp" | "slack" | "teams" | "voice" | "webhook";
+export declare function isOneMailbox(value: string): boolean;
 export type MessageAuthor = "agent" | "person" | "system";
 export declare function message(id: string, name: string, options: MessageOptions, settings?: Record<string, unknown>): {
     id: string;
@@ -491,7 +502,9 @@ export declare function message(id: string, name: string, options: MessageOption
     parameters: Record<string, any>;
     settings: Record<string, unknown>;
 };
+export declare function holdsEmailMessageMembers(graph: unknown): boolean;
 export declare function holdsMessage(graph: unknown): boolean;
+export declare function holdsConversationReply(graph: unknown): boolean;
 export declare const CHANNEL_THREAD_PLATFORM = "2028.02";
 export declare function holdsChannelThreadNames(workflow: WorkflowSource): boolean;
 export declare const TOOL_SETTINGS_PLATFORM = "2027.08";
@@ -549,5 +562,8 @@ export declare function workflowObject(w: WorkflowSource, configDir: string, exp
 export declare function startGrants(w: WorkflowSource): Grant[];
 export declare function triggerObject(name: string, trigger: TriggerSource, workflowKeys: ReadonlySet<string>, connections?: Connections): Record<string, unknown>;
 export declare function readsChannelThreadId(trigger: TriggerSource): boolean;
+export declare function readsEmailChannel(trigger: TriggerSource, connections: Connections): boolean;
+export declare const THREAD_CLOSED_PLATFORM = "2028.02";
+export declare function triggersOnThreadClosed(trigger: TriggerSource): boolean;
 export declare function actionObject(name: string, entry: ActionSource, workflowKeys: ReadonlySet<string>, entities: readonly string[]): ObjectEntry;
 //# sourceMappingURL=workflow.d.ts.map

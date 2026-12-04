@@ -306,8 +306,12 @@ function checkConnections(connections) {
             return problem(`connections[${i}].secret_env`, `a ${kind} connection takes no secret`);
         }
         const channel = text(connection.channel);
-        if (present(connection.serves) && channel === undefined) {
-            return problem(`connections[${i}].serves`, "only a loopback connection with a channel takes serves");
+        if (present(connection.serves)) {
+            if (kind !== "loopback")
+                return problem(`connections[${i}].serves`, "only a loopback connection takes serves");
+            const served = servesProblem(`connections[${i}].serves`, strings(connection.serves));
+            if (served)
+                return served;
         }
         if (channel !== undefined) {
             if (kind !== "loopback")

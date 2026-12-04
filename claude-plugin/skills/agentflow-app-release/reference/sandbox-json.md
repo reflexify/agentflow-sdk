@@ -53,7 +53,7 @@ Only `people` is required. Any other member left out is empty.
 - **Keys and handles.** A `handle`, and a `key` of a group, unit, principal or connection, match `[a-z][a-z0-9_]{0,31}` and are unique within their list. A list holds at most 100 entries, and a `name` is 1 to 120 characters.
 - **`roles`** on a person or principal names a built-in role (`admin`, `designer`, `viewer`) or a role this file declares. A declared role may hold any permission AgentFlow has except `sandbox.create`, `deployment.admin` and `retention.delete`; the refusal names the role. `sandbox check` does not know AgentFlow's permission names, so a misspelt one passes it and is refused only when the sandbox is made (``roles[0].permissions: `entity.raed` is not a permission``). A declared role may not reuse a built-in role's name.
   - **A person holds only the roles listed.** With no `roles` they hold none, not even `viewer`. So give each person a role that holds what the manifest's `requires.permissions` asks of their group, or they cannot do the app's work: `requires.permissions` is only a check, and nothing grants it for you. Anna in the example holds the `Support` role the file declares, with the three permissions an app that reads, lists and writes records asks for (`entity.read`, `entity.list`, `entity.write`; add `entity.delete` for an app whose people delete records). A role is not a grant on an entity: the app's own grants still decide which records a person reaches.
-  - **The built-in roles.** `admin` holds every permission AgentFlow has except four that are opt-in only, `dashboard.manage.any`, `entity.records.restore`, `instance.read.any` and `sandbox.create`, and three a sandbox withholds, `deployment.admin`, `retention.delete` and `app_catalog.publish`. It does hold `integration.admin`, which installs and arms the app. Without `deployment.admin` nobody in a sandbox can manage its users, groups, units, roles, keys, models, MCP servers or settings, even signed in as the owner, so declare everything the app needs in this file. `designer` holds `agent.design`, `entity.delete`, `entity.design`, `entity.list`, `entity.read`, `entity.write`, `form.design`, `workflow.design`, `workflow.publish` and `workflow.simulate`. `viewer` holds no permission at all. Every other permission name, with what it allows, is in the guide's Roles & permissions page, `<AGENTFLOW_URL>/guides/en/bat-dau/vai-tro-quyen` (Vietnamese: `<AGENTFLOW_URL>/guides/bat-dau/vai-tro-quyen`).
+  - **The built-in roles.** `admin` holds every permission AgentFlow has except four that are opt-in only, `dashboard.manage.any`, `entity.records.restore`, `instance.read.any` and `sandbox.create`, and three a sandbox withholds, `deployment.admin`, `retention.delete` and `app_catalog.publish`. It does hold `integration.admin`, which installs and arms the app. Without `deployment.admin` nobody in a sandbox can manage its users, groups, units, roles, keys, models, MCP servers or settings, even signed in as the owner, so declare everything the app needs in this file. `designer` holds `agent.design`, `document_template.design`, `entity.delete`, `entity.design`, `entity.list`, `entity.read`, `entity.write`, `form.design`, `workflow.design`, `workflow.publish` and `workflow.simulate`. `viewer` holds no permission at all. Every other permission name, with what it allows, is in the guide's Roles & permissions page, `<AGENTFLOW_URL>/guides/en/bat-dau/vai-tro-quyen` (Vietnamese: `<AGENTFLOW_URL>/guides/bat-dau/vai-tro-quyen`).
 - **`owner`** is the handle of a person who holds the built-in `admin` role (default `admin`). The owner approves the install, so it runs as a person and what the app is granted stays within what that person may grant.
 - **`units`** are a tree: `parent` names an earlier unit. `unit` on a person places them there.
 - **`principals`** are automation accounts for `service_principal_ref` parameters and run-as accounts, and the callers of an app that serves agents. `credential: true` gives one an `afk_` key: AgentFlow answers it once when it makes the sandbox, and the CLI writes it to `credentials.<key>` in `.agentflow/sandbox.json` (`sandbox-testing.md`, "Calling as a service principal"). It carries the principal's roles and groups, never `deployment.admin`, and ends with the sandbox. `unit` places the principal in a declared unit, as `unit` places a person: a group's record scope reaches a service through its groups and its unit placements, so give it the unit a scope over a unit field needs. `{ "key": "chatbot", "name": "Chatbot", "groups": ["services"], "credential": true }` declares one. `owner_eligible` is on by default in a sandbox, because a run-as account that writes records must be able to own them. Give a principal the roles its steps need (`entity.read`, `entity.list`, `entity.write`).
@@ -92,8 +92,8 @@ Each kind takes only its own `settings` members, and another kind's is refused b
 ``connections[0].settings.origins: `origins` belongs to a chat connection``.
 
 **`loopback`** sends nothing out of AgentFlow, and needs no account and no secret. Every message an Email step sends
-through it is accepted at once and kept inside AgentFlow, and `email.sent` fires for it as for a Resend send, carrying
-the Message-ID AgentFlow set (`message_id_source: "ours"`), so a test can follow a sent message without a Resend
+through it is accepted at once and kept inside AgentFlow, and `message.sent` fires for it as for a Resend send, carrying
+the Message-ID AgentFlow set (`channel_data.message_id_source: "ours"`), so a test can follow a sent message without a Resend
 account and without mailing anyone. Its one sending domain is the domain of `settings.from`: a step's own `from` must
 be on it.
 
@@ -133,15 +133,21 @@ the provider a trigger on it names and every event's `provider` reads.
   address it is about, so this list picks the connection a thread moves to when its own is replaced. An entry is
   trimmed, and lowercased only when it holds an `@`, so an email address matches in any case while a number or handle
   must match exactly as it arrives. `sandbox check` refuses, as AgentFlow does and naming the first bad entry only:
-  `serves` on any connection without a `channel` (`connections[0].serves: only a loopback connection with a channel
-  takes serves`), and at the entry's index (`connections[0].serves[1]: …`) an entry blank after trimming (`an address
+  `serves` on any connection that is not a `loopback` (`connections[0].serves: only a loopback connection takes
+  serves`), and at the entry's index (`connections[0].serves[1]: …`) an entry blank after trimming (`an address
   may not be empty`), one over 256 characters (`an address is at most 256 characters`), a `*` anywhere but the `*@` of
   a domain pattern (`a * is allowed only in a domain pattern, written *@domain`), a pattern whose domain has no dot or
   holds an `@` (`a domain pattern needs a domain with a dot, such as *@example.com`), a repeat once normalized (`this
   address repeats an earlier entry`) and a 51st entry (`connections[0].serves[50]: a connection serves at most 50
-  addresses`). A webhook connection takes the same list on the Integrations page.
-- `@connection:sms` answers a `messaging` `connection_ref`. `sandbox check` refuses a `messaging` parameter answered
-  with an email or ERP connection, and an `email` one answered with a loopback that has a channel.
+  addresses`). A webhook connection takes the same list on the Integrations page. An email `loopback` (no `channel`)
+  takes `serves` too, its own mailboxes (`"serves": ["desk@example.com"]`), which an email thread follows by, as a
+  Resend connection's `serves` set through the API. With `serves`, an email's receiving address (`to`) is an address
+  it covers, or the one address it serves, and is confirmed (`channel_data.to_confirmed`); a reply on its thread goes
+  out From that address when it is on the domain of `settings.from`, which the loopback sends for. Without it, any address on the domain of `settings.from` counts as received.
+- `@connection:sms` answers a `messaging` `connection_ref`. So does an email connection (`@connection:mail`, a
+  `loopback` without a channel or a `resend` one), as setup takes it: email is a channel of the message contract, and
+  an email app's Message step names a `messaging` parameter. `sandbox check` refuses a `messaging` parameter answered
+  with an ERP connection, and an `email` one answered with a loopback that has a channel or a chat connection.
 - A `connection_ref` with `"multiple": true` takes a list, `"channels": ["@connection:sms", "@connection:site_chat"]`,
   each answered as one connection is and each once. `sandbox check` refuses a single `@connection:<key>` for it
   (``install.parameters.channels: `@connection:sms` is one connection, but channels holds a set (multiple): write a
