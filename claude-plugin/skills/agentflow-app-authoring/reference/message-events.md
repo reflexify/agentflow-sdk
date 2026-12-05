@@ -166,7 +166,7 @@ The recipient asked not to be contacted on this channel again, as an email's spa
 
 Conversation closed
 
-A conversation thread closed. `reason` is `idle` (no message from the customer for the deployment's idle horizon, 30 days by default), `expired` (a website chat 24 hours after its last message) or `closed_by_visitor` (the visitor ended the chat). `closed_at` is when it closed, which can be a few minutes before the event is recorded. A thread that never received a message, or whose connection was removed, records none. The event is not ordered against the others: when the customer writes again, the new thread's `message.received`, whose `continues_channel_thread_id` names this thread, can arrive first. Compare `closed_at` with the newest message's `sent_at` before acting on a close, so a stale one does not end a conversation that has resumed.
+A conversation thread closed. `reason` is `idle` (no message from the customer for the deployment's idle horizon, 30 days by default), `expired` (a website chat 24 hours after its last message, or 7 days after it opened) or `closed_by_visitor` (the visitor ended the chat). `closed_at` is when it closed, which can be a few minutes before the event is recorded. A thread that never received a message, or whose connection was removed, records none. The event is not ordered against the others: when the customer writes again, the new thread's `message.received`, whose `continues_channel_thread_id` names this thread, can arrive first. Compare `closed_at` with the newest message's `sent_at` before acting on a close, so a stale one does not end a conversation that has resumed.
 
 | field | type | sensitive by default | empty when |
 |---|---|---|---|

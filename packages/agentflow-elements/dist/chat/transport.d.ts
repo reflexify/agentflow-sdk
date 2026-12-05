@@ -20,6 +20,8 @@ export interface ChatConfig {
         greetings: Partial<Record<ChatLanguage, string>>;
     };
     verify_methods: string[];
+    /** Absent from an older API, which never holds a first message. */
+    verify_before_first_message?: boolean;
 }
 export interface OpenedSession {
     token: string;
@@ -33,6 +35,8 @@ export declare class ChatRefusal extends Error {
     get unavailable(): boolean;
 }
 export type VerifyMethod = 'email_code' | 'agentflow';
+/** The methods the window can draw a form for; `site` is the site's own. */
+export declare const drawableMethods: (methods: readonly string[]) => VerifyMethod[];
 export type ReplyEvent = {
     kind: 'started' | 'activity';
     stream_id: string;
@@ -76,12 +80,13 @@ export declare function logoUrl(value: string | null | undefined, configUrl: str
 export declare function apiOrigin(attribute: string | null, scriptOrigin: string | null, pageOrigin: string): string;
 export declare function chatApi(origin: string, publicKey: string, fetchImpl: typeof fetch, options?: ChatApiOptions): {
     config: (failed?: () => void, attempts?: number) => Promise<ChatConfig>;
-    openSession: (identityToken?: string) => Promise<OpenedSession>;
-    post: (token: string, text: string, clientMessageId: string) => Promise<{
+    openSession: (identityToken?: string, signal?: AbortSignal) => Promise<OpenedSession>;
+    post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) => Promise<{
         position: number;
     }>;
     history: (token: string, after: number) => Promise<LoggedMessage[]>;
     close: (token: string) => Promise<void>;
+    identify: (token: string, identityToken: string, signal?: AbortSignal) => Promise<void>;
     giveEmail: (token: string, email: string) => Promise<void>;
     sendCode: (token: string, email: string) => Promise<unknown>;
     confirmCode: (token: string, code: string, language: ChatLanguage) => Promise<void>;

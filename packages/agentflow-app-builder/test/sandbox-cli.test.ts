@@ -709,6 +709,9 @@ describe("sandbox message-in and message-out on a chat connection", () => {
     if (req.method === "POST" && req.path === `${base}/messages`) {
       if (token === ENDED) return { status: 409, problem: { type: "MESSAGE_THREAD_CLOSED", detail: "this chat has ended; start a new chat to keep writing" } };
       if (JSON.parse(req.body.toString()).text === "refused") return { status: 422, problem: { type: "VALIDATION_ERROR", detail: "no" } };
+      if (JSON.parse(req.body.toString()).text === "unverified") {
+        return { status: 409, problem: { type: "CHAT_VERIFICATION_REQUIRED", detail: "confirm who you are before sending a message" } };
+      }
       return { status: 200, json: { position: 7 } };
     }
     if (req.method === "GET" && req.path.startsWith(`${base}/messages?`)) {
@@ -810,6 +813,17 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       sent: [
         { method: "POST", path: `${base}/sessions`, body: {} },
         { method: "POST", path: `${base}/messages`, token: OPENED, body: posted("refused") },
+      ],
+      after: { default: opened() },
+    },
+    {
+      name: "a chat that takes nothing before verification says to pass --verified-email",
+      args: ["message-in", "--connection", "site_chat", "--text", "unverified"],
+      code: 1,
+      stderr: "site_chat takes no message until the visitor is verified: pass --verified-email <address> to sign the visitor in as the site would",
+      sent: [
+        { method: "POST", path: `${base}/sessions`, body: {} },
+        { method: "POST", path: `${base}/messages`, token: OPENED, body: posted("unverified") },
       ],
       after: { default: opened() },
     },

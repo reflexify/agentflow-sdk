@@ -24,6 +24,8 @@ export interface ChatConfig {
     greetings: Partial<Record<ChatLanguage, string>>;
   };
   verify_methods: string[];
+  /** Absent from an older API, which never holds a first message. */
+  verify_before_first_message?: boolean;
 }
 
 export interface OpenedSession {
@@ -50,6 +52,9 @@ export class ChatRefusal extends Error {
 export type VerifyMethod = 'email_code' | 'agentflow';
 
 const VERIFY_METHODS: readonly string[] = ['email_code', 'agentflow'] satisfies VerifyMethod[];
+
+/** The methods the window can draw a form for; `site` is the site's own. */
+export const drawableMethods = (methods: readonly string[]): VerifyMethod[] => methods.filter((m): m is VerifyMethod => VERIFY_METHODS.includes(m));
 
 export type ReplyEvent =
   | { kind: 'started' | 'activity'; stream_id: string; segment: number; label: string | null }
@@ -153,18 +158,20 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
 
-  async function call<T>(method: string, path: string, token?: string, body?: unknown, language?: ChatLanguage): Promise<T> {
+  async function call<T>(method: string, path: string, token?: string, body?: unknown, language?: ChatLanguage, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {};
     if (token) headers.authorization = `Bearer ${token}`;
     if (language) headers['accept-language'] = language;
     if (body !== undefined) headers['content-type'] = 'application/json';
     for (let attempt = 0; ; attempt++) {
-      const response = await fetchImpl(`${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const response = await fetchImpl(`${root}/${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
       if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
       const refusal = await refusalOf(response);
       const wait = refusal.retryAfterMs;
       if (response.status !== 429 || attempt >= RETRIES || wait === null || wait > RETRY_WAIT_MAX_MS) throw refusal;
-      await sleep(wait);
+      await sleep(wait, signal);
+      // Cut short while it waits out the 429, the call's answer is that 429.
+      if (signal?.aborted) throw refusal;
     }
   }
 
@@ -175,7 +182,7 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
         const answer = await call<ChatConfig>('GET', 'config');
         const languages = answer.branding.languages.filter((l) => CHAT_LANGUAGES.includes(l));
         const logo_url = logoUrl(answer.branding.logo_url, `${root}/config`);
-        return { ...answer, branding: { ...answer.branding, languages, logo_url } };
+        return { ...answer, verify_before_first_message: answer.verify_before_first_message === true, branding: { ...answer.branding, languages, logo_url } };
       } catch (error) {
         const refusal = error instanceof ChatRefusal ? error : null;
         if ((refusal && refusal.status < 500) || attempt >= attempts) throw error;
@@ -236,7 +243,7 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
         }
         case 'verify.requested': {
           const { methods } = JSON.parse(frame.data) as { methods: string[] };
-          on.verify(methods.filter((m): m is VerifyMethod => VERIFY_METHODS.includes(m)));
+          on.verify(drawableMethods(methods));
           return;
         }
         case 'closed': {
@@ -298,11 +305,14 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
 
   return {
     config,
-    openSession: (identityToken?: string) => call<OpenedSession>('POST', 'sessions', undefined, identityToken ? { identity_token: identityToken } : {}),
-    post: (token: string, text: string, clientMessageId: string) =>
-      call<{ position: number }>('POST', 'messages', token, { text, client_message_id: clientMessageId }),
+    openSession: (identityToken?: string, signal?: AbortSignal) =>
+      call<OpenedSession>('POST', 'sessions', undefined, identityToken ? { identity_token: identityToken } : {}, undefined, signal),
+    post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) =>
+      call<{ position: number }>('POST', 'messages', token, { text, client_message_id: clientMessageId }, undefined, signal),
     history,
     close: (token: string) => call<void>('DELETE', 'session', token),
+    identify: (token: string, identityToken: string, signal?: AbortSignal) =>
+      call<void>('POST', 'session/identity', token, { identity_token: identityToken }, undefined, signal),
     giveEmail: (token: string, email: string) => call<void>('POST', 'session/email', token, { email }),
     sendCode: (token: string, email: string) => call<unknown>('POST', 'session/verify/email', token, { email }),
     confirmCode: (token: string, code: string, language: ChatLanguage) => call<void>('POST', 'session/verify/email/confirm', token, { code }, language),

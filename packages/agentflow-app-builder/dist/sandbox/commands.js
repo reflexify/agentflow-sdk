@@ -461,6 +461,9 @@ function identityToken(secret, email, now) {
     const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}`;
     return `${signed}.${createHmac("sha256", secret).update(signed).digest("base64url")}`;
 }
+const verificationRequired = (key, chat) => chat.identity_secret === undefined
+    ? `${key} takes no message until the visitor is verified, and it does not offer site verification, so --verified-email cannot sign one in: add "site" to its settings.verify_methods in sandbox.json and make the sandbox again`
+    : `${key} takes no message until the visitor is verified: pass --verified-email <address> to sign the visitor in as the site would`;
 const chatEnded = (error) => error instanceof Refusal &&
     ((error.status === 401 && error.code === "CHAT_SESSION_INVALID") || (error.status === 409 && error.code === "MESSAGE_THREAD_CLOSED"));
 async function chatMessageIn(values, io, recorded, key, chat) {
@@ -501,7 +504,12 @@ async function chatMessageIn(values, io, recorded, key, chat) {
     };
     const clientMessageId = randomUUID();
     const post = async (as) => {
-        const { body } = await as.postJson(chatPath(chat, "messages"), { text, client_message_id: clientMessageId });
+        const { body } = await as.postJson(chatPath(chat, "messages"), { text, client_message_id: clientMessageId }).catch((error) => {
+            if (error instanceof Refusal && error.status === 409 && error.code === "CHAT_VERIFICATION_REQUIRED") {
+                throw new Refusal(error.code, verificationRequired(key, chat), error.status);
+            }
+            throw error;
+        });
         if (typeof body.position !== "number")
             throw parent.unexpected("a chat message without position");
         return body.position;

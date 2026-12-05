@@ -252,6 +252,13 @@ Every member of `settings` is optional, and `settings` may be left out:
 - **`auto_typing`**: show that a reply is being written, for 20 s, as soon as the visitor's message is stored. An
   admin turns the same setting on for a production connection in AgentFlow; the authoring skill's `steps.md` (the
   `message` row) compares it with a Message step's `typing`.
+- **`verify_before_first_message`**: accept nothing a visitor writes until they have confirmed who they are with one of
+  `verify_methods`, so every `message.received` carries `from.verified` and a workflow needs no step of its own to ask.
+  The chat window holds the visitor's message, asks them to confirm, and sends it once they have. Refused with no
+  `verify_methods`. With `site` alone only visitors the website signed in can chat. In a test, `message-in` must then
+  pass `--verified-email`, which needs `site` among `verify_methods`; without it the message is refused
+  `CHAT_VERIFICATION_REQUIRED`, and the CLI says which of the two to fix. An AgentFlow that predates the setting refuses
+  it as an unknown field. An admin turns the same setting on or off for a production connection in AgentFlow.
 
 It takes no secret: ``connections[0].secret_env: a chat connection takes no secret``. Its public key, its origins and,
 with `site`, its identity secret are in the create answer's `chat.<key>` and in `.agentflow/sandbox.json`; the secret

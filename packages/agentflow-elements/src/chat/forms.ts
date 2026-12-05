@@ -11,13 +11,18 @@ export interface SheetActions {
   verified(): void;
   emailGiven(): void;
   hidden(): void;
+  /** The verify form went away, by Not now, a refusal, a confirm or another form taking its place. */
+  closed(): void;
 }
+
+/** Why the window asks: a tool the app refused (`asked`), or messages it holds until the visitor confirms (`send`). */
+export type VerifyReason = 'asked' | 'send';
 
 type SignIn = { kind: 'idle' } | { kind: 'started'; url: string; blocked: boolean };
 
 type Sheet =
   | { kind: 'hidden' }
-  | { kind: 'verify'; methods: VerifyMethod[]; sentTo: string | null; signIn: SignIn }
+  | { kind: 'verify'; methods: VerifyMethod[]; reason: VerifyReason; sentTo: string | null; signIn: SignIn }
   | { kind: 'email' };
 
 const SIGN_IN_WINDOW = 'popup,width=480,height=640';
@@ -95,25 +100,38 @@ export class ChatSheet {
     this.#later.addEventListener('click', () => this.hide());
   }
 
-  askVerify(methods: VerifyMethod[]): void {
-    if (this.#state.kind === 'verify') this.#state = { ...this.#state, methods };
-    else this.#state = { kind: 'verify', methods, sentTo: null, signIn: { kind: 'idle' } };
+  get verifying(): boolean {
+    return this.#state.kind === 'verify';
+  }
+
+  /** Whether the form asks the visitor to confirm so that held messages can go, rather than because a tool asked. */
+  get toSend(): boolean {
+    return this.#state.kind === 'verify' && this.#state.reason === 'send';
+  }
+
+  askVerify(methods: VerifyMethod[], reason: VerifyReason = 'asked'): void {
+    if (this.#state.kind === 'verify') this.#state = { ...this.#state, methods, reason };
+    else this.#state = { kind: 'verify', methods, reason, sentTo: null, signIn: { kind: 'idle' } };
     this.paint();
   }
 
   askEmail(): void {
+    const closing = this.verifying;
     this.#state = { kind: 'email' };
     this.#error = null;
     this.paint();
     this.#address.input.focus();
+    if (closing) this.#actions.closed();
   }
 
   hide(): void {
     const focused = this.node.contains((this.node.getRootNode() as ShadowRoot | Document).activeElement);
+    const closing = this.verifying;
     this.#state = { kind: 'hidden' };
     this.#error = null;
     this.paint();
     if (focused) this.#actions.hidden();
+    if (closing) this.#actions.closed();
   }
 
   /** The next visitor on a shared device never sees this one's address. */
@@ -143,7 +161,7 @@ export class ChatSheet {
     this.node.toggleAttribute('aria-busy', this.#busy);
 
     setText(this.#title, t('verifyTitle'));
-    setText(this.#intro, t('verifyIntro'));
+    setText(this.#intro, t(verify?.reason === 'send' ? 'verifyToSend' : 'verifyIntro'));
     setText(this.#address.label, t('emailLabel'));
     setText(this.#addressSubmit, t(state.kind === 'email' ? 'emailSave' : 'sendCode'));
     setText(this.#addressCancel, t('cancel'));

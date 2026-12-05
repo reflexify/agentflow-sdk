@@ -127,11 +127,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--afc-accent);
   color: var(--afc-on-accent);
 }
-[part='message'][data-state='failed'] { outline: 1px solid var(--afc-danger); outline-offset: 1px; }
+[part='message'][data-state='failed'], [part='message'][data-state='refused'] { outline: 1px solid var(--afc-danger); outline-offset: 1px; }
 [part='author'] { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--afc-muted); }
 [part='text'] { margin: 0; }
 [part='status'] { display: block; margin-top: 2px; font-size: 12px; opacity: 0.85; text-align: end; }
-[part='retry'] {
+[part='retry'], [part='confirm-send'] {
   display: block;
   margin: 4px 0 0 auto;
   padding: 0;

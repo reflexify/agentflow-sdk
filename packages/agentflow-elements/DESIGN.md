@@ -9,13 +9,14 @@ are what a review checks. Each element's properties, events and parts are in the
 ## 0. Before you start
 
 **A module is an ES module whose named export `mount(root, host)` renders into `root` and returns the function that
-unmounts it.** `root` is inside a shadow root (`root.getRootNode()`), and `host` is an `AppHost` of contract version 6
+unmounts it.** `root` is inside a shadow root (`root.getRootNode()`), and `host` is an `AppHost` of contract version 7
 (`APP_CONTRACT_VERSION` in `@reflexify/agentflow-sdk`). AgentFlow gives every module that host, whichever `ui.contract`
 the package declares. `host.assistant` is present only when the person has the assistant, so call it as
 `host.assistant?.setContext(…)` (a list of items, and `host.assistant?.open?.(…)` where the host has `open`), and
-`host.signing` is absent unless AgentFlow offers it, so call it as `host.signing?.sign(…)`. Declaring `ui.contract: 3`
-or `4` is what makes an AgentFlow that predates that contract refuse the package, and a module that calls neither
-`host.signing` nor the assistant's list and `open` can declare 2. Only plain data and functions cross between the
+`host.signing` is absent unless AgentFlow offers it, so call it as `host.signing?.sign(…)`. Declare the lowest
+`ui.contract` that has everything the module calls: 2 for `host.assistant`, 3 for `host.signing`, 4 for the assistant's
+item list and `open`, 5 for `host.tasks`, 6 for `host.files`, 7 for `host.realtime.followRun`. That is what makes an
+AgentFlow that predates the contract refuse the package; a module that calls none of them declares 1. Only plain data and functions cross between the
 two, so the module bundles its own framework.
 
 **The same module runs in two hosts.** AgentFlow, at `/apps/<key>`, imports the package's `ui/index.js`; the app's own

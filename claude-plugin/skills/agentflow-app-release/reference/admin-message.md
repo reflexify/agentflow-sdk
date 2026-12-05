@@ -22,6 +22,10 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    - <automation group label>: only the service principal. If the setup page says the group has no active members, add one
      dedicated account that never signs in, and no one else.
    - <two group parameters that carry grants on the same entity> must be different groups (people may be in both).
+   - <If a parameter takes a website chat:> The chat connection for <parameter label>: Allowed websites <the site's
+     origins>; How visitors prove who they are: <Signed in on your website / A code by email / AgentFlow sign-in>;
+     <and Verify visitors before their first message turned on>. Please send <the web
+     developer> its public key and, when it offers website sign-in, its identity secret, which AgentFlow shows once.
    - Names: the app creates the workflows <workflow names> and the agents <agent names>. An organization holds one
      workflow and one agent per name, whatever the case and even archived ones. If one of those names is taken, the
      setup page lists "APP_STEP_FAILED ... DUPLICATE" and cannot be approved: rename the old one if it is live; if it is archived, tell me and I will rename mine.

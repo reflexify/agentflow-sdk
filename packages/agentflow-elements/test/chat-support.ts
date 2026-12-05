@@ -13,6 +13,7 @@ export interface ChatCall {
   path: string;
   headers: Headers;
   body: unknown;
+  signal?: AbortSignal;
 }
 
 export interface FakeStream {
@@ -22,7 +23,7 @@ export interface FakeStream {
   end(): void;
 }
 
-type Route = (call: ChatCall) => Response | Promise<Response> | undefined;
+export type Route = (call: ChatCall) => Response | Promise<Response> | undefined;
 
 const encoder = new TextEncoder();
 
@@ -50,10 +51,20 @@ export function fakeChat(override: Route = () => undefined) {
       path: url.pathname.replace(`/api/v1/chat/${PUBLIC_KEY}/`, '') + url.search,
       headers: new Headers(init.headers),
       body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+      signal: init.signal ?? undefined,
     };
     calls.push(call);
-    const overridden = override(call);
-    if (overridden) return overridden;
+    // As fetch does, an abort rejects with the signal's reason a request not yet answered.
+    const { signal } = call;
+    if (signal?.aborted) throw signal.reason;
+    const answered = Promise.resolve(override(call) ?? route(call));
+    if (!signal) return answered;
+    return new Promise<Response>((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      answered.then(resolve, reject);
+    });
+  };
+  const route = (call: ChatCall): Response => {
     switch (`${call.method} ${call.path.split('?')[0]}`) {
       case 'GET config':
         return answer(200, CHAT_CONFIG);
@@ -62,6 +73,8 @@ export function fakeChat(override: Route = () => undefined) {
         return answer(201, { token: `afv_${sessions}`, expires_at: '2026-11-23T00:00:00Z' });
       case 'POST messages':
         return answer(200, { position: ++position });
+      case 'DELETE session':
+        return new Response(null, { status: 204 });
       case 'GET stream': {
         let controller!: ReadableStreamDefaultController<Uint8Array>;
         const stream: FakeStream = {

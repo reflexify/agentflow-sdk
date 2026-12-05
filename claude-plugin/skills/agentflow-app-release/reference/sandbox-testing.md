@@ -531,8 +531,14 @@ uses.
   `email` both the address, so the run's `workflow.sender.verified` is `{"method": "site", "email": "bob@example.com",
   …}`. It is sent when the thread opens, or on the next message of a thread that has none. It needs `site` in the
   chat's `verify_methods`, and a thread verified as one address refuses another (`CHAT_IDENTITY_ALREADY_SET`), so use a
-  new thread key for a second visitor.
-- **Refused on chat**, before anything is sent: `--from` (a visitor has no sender address), `--file` (a chat carries
+  new thread key for a second visitor. On a chat connection with `verify_before_first_message` (`sandbox-json.md`),
+  a message without `--verified-email` on a thread that has no identity is refused `409 CHAT_VERIFICATION_REQUIRED`
+  and nothing is stored or started; the CLI exits with `CHAT_VERIFICATION_REQUIRED` and `<key> takes no message until
+  the visitor is verified: pass --verified-email <address> to sign the visitor in as the site would`, or, when the
+  chat does not offer `site`, says to add `site` to its `settings.verify_methods` in `sandbox.json` and make the
+  sandbox again. `message-in` verifies a visitor only as the site would: it cannot ask for or enter an emailed code,
+  so a chat's `email_code` path is not testable with it.
+- **Refused on chat**, before anything is sent: `--from` (a visitor has no sender address), `--to` (the site has no business address), `--file` (a chat carries
   text only) and `--verified-phone` (a visitor proves an email, not a phone).
 - **`agentflow-app sandbox message-out --connection <key> [--thread-key <key>]`** prints each thread's log as the
   visitor reads it, one line per row: the time, `thread <key>`, the author (`visitor`, `agent`, `person` or `system`)

@@ -1,6 +1,10 @@
 import type { LoggedMessage, ReplyEvent } from './transport.js';
 
-export type PendingState = 'sending' | 'sent' | 'failed';
+/**
+ * `held`: written while the chat must be verified first, and posted only once it is. `refused`: refused for what it
+ * is, so sending it again could only be refused again.
+ */
+export type PendingState = 'sending' | 'sent' | 'failed' | 'held' | 'refused';
 
 export interface Pending {
   clientId: string;
@@ -29,17 +33,20 @@ export interface Conversation {
 }
 
 export type ConversationAction =
-  | { type: 'write'; clientId: string; text: string }
-  | { type: 'posted' | 'failed' | 'retry'; clientId: string }
+  | { type: 'write'; clientId: string; text: string; held?: boolean }
+  | { type: 'posted' | 'failed' | 'refused' | 'retry' | 'hold'; clientId: string }
+  | { type: 'release' }
   | { type: 'logged'; row: LoggedMessage }
   | { type: 'reply'; event: ReplyEvent }
   | { type: 'typing'; until: number | null }
   | { type: 'reconnected' }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'clear'; keep?: readonly string[] }
+  | { type: 'drop'; clientIds: readonly string[] };
 
 export const EMPTY_CONVERSATION: Conversation = { rows: [], pending: [], typingUntil: null, replies: [] };
 
-const PENDING_STATE = { posted: 'sent', failed: 'failed', retry: 'sending' } as const;
+const PENDING_STATE = { posted: 'sent', failed: 'failed', refused: 'refused', retry: 'sending', hold: 'held' } as const;
 
 export function storedRow(rows: readonly LoggedMessage[], streamId: string, segment: number): LoggedMessage | undefined {
   return rows.find((r) => r.stream_id === streamId && r.stream_segment === segment);
@@ -104,14 +111,18 @@ function onStoredRow(c: Conversation, row: LoggedMessage): Conversation {
 export function reduce(c: Conversation, action: ConversationAction): Conversation {
   switch (action.type) {
     case 'write':
-      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: 'sending' }] };
+      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: action.held ? 'held' : 'sending' }] };
     case 'posted':
     case 'failed':
-    case 'retry': {
+    case 'refused':
+    case 'retry':
+    case 'hold': {
       const state = PENDING_STATE[action.type];
       if (!c.pending.some((p) => p.clientId === action.clientId && p.state !== state)) return c;
       return { ...c, pending: c.pending.map((p) => (p.clientId === action.clientId ? { ...p, state } : p)) };
     }
+    case 'release':
+      return c.pending.some((p) => p.state === 'held') ? { ...c, pending: c.pending.map((p) => (p.state === 'held' ? { ...p, state: 'sending' } : p)) } : c;
     case 'logged': {
       const { row } = action;
       if (c.rows.some((r) => r.position === row.position)) return c;
@@ -132,6 +143,10 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
       return { ...c, replies: c.replies.filter((r) => r.shown !== 'live' || r.done || r.parked) };
     case 'reset':
       return { rows: [], pending: c.pending.filter((p) => p.state !== 'sent'), typingUntil: null, replies: [] };
+    case 'clear':
+      return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => action.keep?.includes(p.clientId)) };
+    case 'drop':
+      return { ...c, pending: c.pending.filter((p) => !action.clientIds.includes(p.clientId)) };
   }
 }
 

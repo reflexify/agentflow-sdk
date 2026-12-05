@@ -1,5 +1,9 @@
 import type { LoggedMessage, ReplyEvent } from './transport.js';
-export type PendingState = 'sending' | 'sent' | 'failed';
+/**
+ * `held`: written while the chat must be verified first, and posted only once it is. `refused`: refused for what it
+ * is, so sending it again could only be refused again.
+ */
+export type PendingState = 'sending' | 'sent' | 'failed' | 'held' | 'refused';
 export interface Pending {
     clientId: string;
     text: string;
@@ -27,9 +31,12 @@ export type ConversationAction = {
     type: 'write';
     clientId: string;
     text: string;
+    held?: boolean;
 } | {
-    type: 'posted' | 'failed' | 'retry';
+    type: 'posted' | 'failed' | 'refused' | 'retry' | 'hold';
     clientId: string;
+} | {
+    type: 'release';
 } | {
     type: 'logged';
     row: LoggedMessage;
@@ -43,6 +50,12 @@ export type ConversationAction = {
     type: 'reconnected';
 } | {
     type: 'reset';
+} | {
+    type: 'clear';
+    keep?: readonly string[];
+} | {
+    type: 'drop';
+    clientIds: readonly string[];
 };
 export declare const EMPTY_CONVERSATION: Conversation;
 export declare function storedRow(rows: readonly LoggedMessage[], streamId: string, segment: number): LoggedMessage | undefined;

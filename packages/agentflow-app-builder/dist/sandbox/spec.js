@@ -23,6 +23,7 @@ const SETTINGS = [
     ["greeting", "chat", "optstring"],
     ["verify_methods", "chat", "optstrings"],
     ["auto_typing", "chat", "optbool"],
+    ["verify_before_first_message", "chat", "optbool"],
     ["email_connection", "chat", "optstring"],
 ];
 const CONNECTION_SETTINGS = { fields: Object.fromEntries(SETTINGS.map(([member, , field]) => [member, field])), required: [] };
@@ -450,6 +451,9 @@ function checkChatSettings(i, connections) {
     const n = methods.findIndex((method) => !VERIFY_METHODS.includes(method));
     if (n !== -1) {
         return problem(`${at}.verify_methods[${n}]`, `\`${methods[n]}\` is not a way to verify a visitor: write site, email_code or agentflow`);
+    }
+    if (settings.verify_before_first_message === true && methods.length === 0) {
+        return problem(`${at}.verify_before_first_message`, "`verify_before_first_message` needs a way to verify a visitor: offer at least one in `verify_methods`");
     }
     const email = text(settings.email_connection);
     if (!methods.includes("email_code")) {

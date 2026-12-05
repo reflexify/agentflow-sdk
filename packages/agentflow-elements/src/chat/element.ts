@@ -12,24 +12,37 @@ import {
   type Reply,
 } from './conversation.js';
 import { ChatSheet } from './forms.js';
-import { sessionStore, type SessionMarks, type SessionStore } from './session-store.js';
+import { NO_MARKS, sessionStore, type SessionMarks, type SessionStore } from './session-store.js';
 import { CHAT_LANGUAGES, CHAT_STRINGS, chatLocale, type ChatKey, type ChatLanguage } from './strings.js';
 import { CHAT_CSS } from './styles.js';
-import { ChatRefusal, apiOrigin, chatApi, type Author, type ChatApi, type ChatConfig, type Follow, type LoggedMessage, type ReplyEvent } from './transport.js';
+import {
+  ChatRefusal,
+  apiOrigin,
+  chatApi,
+  drawableMethods,
+  type Author,
+  type ChatApi,
+  type ChatConfig,
+  type Follow,
+  type LoggedMessage,
+  type ReplyEvent,
+  type VerifyMethod,
+} from './transport.js';
 
 type Session =
   | { kind: 'none' }
-  | { kind: 'opening'; token: Promise<string> }
+  | { kind: 'opening'; token: Promise<string>; sub: string | null }
   | { kind: 'open'; token: string; follow: Follow | null }
   | { kind: 'ended' };
 
 /** Why the window is unavailable: a `403` or `404` it could read is final, anything else may be an outage. */
 type Down = 'refused' | 'unreachable';
-type Notice = 'unavailable' | 'ended' | 'reconnecting' | 'rateLimited' | 'sessionLimited' | 'tooLong';
+type Notice = 'unavailable' | 'membersOnly' | 'ended' | 'reconnecting' | 'rateLimited' | 'sessionLimited' | 'tooLong';
 type Flash = 'rateLimited' | 'sessionLimited' | 'tooLong';
 
 const NOTICE_TEXT: Record<Notice, ChatKey> = {
   unavailable: 'noticeUnavailable',
+  membersOnly: 'noticeMembersOnly',
   ended: 'noticeEnded',
   reconnecting: 'noticeReconnecting',
   rateLimited: 'noticeRateLimited',
@@ -37,21 +50,41 @@ const NOTICE_TEXT: Record<Notice, ChatKey> = {
   tooLong: 'noticeTooLong',
 };
 const AUTHOR_TEXT: Record<Exclude<Author, 'visitor'>, ChatKey> = { agent: 'authorAgent', person: 'authorPerson', system: 'authorSystem' };
-const STATUS_TEXT: Record<PendingState, ChatKey> = { sending: 'sending', sent: 'sent', failed: 'failed' };
+const STATUS_TEXT: Record<PendingState, ChatKey> = { sending: 'sending', sent: 'sent', failed: 'failed', held: 'waitingConfirm', refused: 'failed' };
 const RESTART_ON = new Set(['MESSAGE_THREAD_CLOSED', 'CHAT_SESSION_INVALID']);
+/**
+ * How long the queue waits for a chat to open, for the page's identity to be taken, or for a post's answer. An open
+ * that runs out leaves the message Not sent; an identity is then taken as lost; a post is Not sent, and Try again sends
+ * it with the same id. Longer than the longest 429 the transport waits out, plus the request after it.
+ */
+const ANSWER_DEADLINE_MS = 45_000;
+/** Ends the queue's wait on a request: a leave, or the message's own row logged meanwhile. */
+const GONE = Symbol('gone');
 const TEXT_MAX_BYTES = 4096;
 const NEUTRAL_ACCENT = '#374151';
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const NEAR_BLACK_LUMINANCE = 0.0056;
-const NO_MARKS: SessionMarks = { resentIds: [], hasEmail: false, verified: false };
 // After the tries give up on an API that does not answer: one more try every 2.5 to 5 minutes while the page is
 // visible, and one when the page wakes but not within 30 s of the last, since every visitor on the site does the same.
 const RECHECK_MS = 5 * 60_000;
 const RECHECK_GAP_MS = 30_000;
 
-type Confirming = { after: number; taken: 'pending' | 'yes' | 'maybe' };
+/** `toSend`: confirmed through the form drawn for held messages, rather than one a tool asked for. */
+type Confirming = { after: number; taken: 'pending' | 'yes' | 'maybe'; toSend: boolean };
+/** What a message may go through once only: a new chat after its thread closed, a hold to confirm, a leave that kept it. */
+type Detour = 'restarted' | 'unverified' | 'carried';
+type Note = { at: number; by: string | null; been: Set<Detour> };
+/** An identity answer lost on a chat this window cannot vouch for, and why. */
+type Unconfirmed = { error: unknown };
 
-const identityAlreadySet = (error: unknown) => error instanceof ChatRefusal && error.code === 'CHAT_IDENTITY_ALREADY_SET';
+const refusedAs = (error: unknown, code: string) => error instanceof ChatRefusal && error.code === code;
+const identityAlreadySet = (error: unknown) => refusedAs(error, 'CHAT_IDENTITY_ALREADY_SET');
+/** A post refused for its body (unreadable, too large, or a text the server does not take), which sending again cannot change. */
+const refusedForGood = (error: unknown) => error instanceof ChatRefusal && [400, 413, 422].includes(error.status);
+/** A lone UTF-16 surrogate, which JSON cannot carry as text, in place of a pair; the pair matches first. */
+const SURROGATE = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
+/** Blank as the server judges a text: only Unicode White_Space, which `trim()` does not match exactly. */
+const BLANK = /^\p{White_Space}*$/u;
 
 type Item =
   | { kind: 'row'; key: string; anchor: number; row: LoggedMessage }
@@ -107,6 +140,18 @@ function uuidV4(): string {
 /** The id with its version digit set to 8, RFC 9562's custom layout, which no id the element makes (version 4) carries. */
 const resendId = (clientId: string) => `${clientId.slice(0, 14)}8${clientId.slice(15)}`;
 
+/** The `sub` of a site's identity token, read without checking its signature: it only decides to end the visitor's own chat. */
+function tokenSubject(jwt: string): string | null {
+  try {
+    const part = jwt.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
+    const { sub } = JSON.parse(new TextDecoder().decode(bytes)) as { sub?: unknown };
+    return typeof sub === 'string' ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
 function readableTextOn(hex: string): string {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -130,7 +175,7 @@ function setAttr(node: Element, name: string, value: string | null): void {
   else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
 
-const SLOT_ORDER = ['author', 'text', 'label', 'line', 'email-offer', 'status', 'retry', 'resent'];
+const SLOT_ORDER = ['author', 'text', 'label', 'line', 'email-offer', 'status', 'retry', 'confirm-send', 'resent'];
 
 function slot(node: HTMLElement, part: string, tag: string, text: string | null): void {
   const children = Array.from(node.children);
@@ -167,6 +212,7 @@ interface Ui {
 export class AgentFlowChat extends HTMLElement {
   static elementsVersion = VERSION;
   static scriptOrigin: string | null = null;
+  static observedAttributes = ['identity-token'];
 
   fetchImpl: typeof fetch | undefined;
 
@@ -190,12 +236,56 @@ export class AgentFlowChat extends HTMLElement {
   #confirming: Confirming | null = null;
   #answer: { sent: number; words: boolean } | null = null;
   #announcing = false;
+  /**
+   * The chat whose server refused a post as needing verification, which holds later ones in that chat whatever the
+   * config says or whether it can be read. A chat opened since goes by the config again.
+   */
+  #serverHolds: string | null = null;
+  #pumping = false;
+  #pumpAgain = false;
+  /** The drain opens a chat or gives it the page's identity for held messages, so they read as waiting. */
+  #preparing = false;
+  /** The visitor asked to confirm and send what waits, so the drain may open a chat for held messages and show the form. */
+  #askWanted = false;
+  /** For each message in the queue: when it was written or tried again, the page's user then, and what it went through. */
+  #notes = new Map<string, Note>();
+  /** The request the queue is waiting on, and the message it posts, if any. */
+  #waiting: { stop: AbortController; clientId: string | null } | null = null;
+  #identifying: { token: string; identity: string; done: Promise<Unconfirmed | undefined> } | null = null;
+  /** Whether the connection offers `site`, as its config last said, so a config that cannot be read changes nothing. */
+  #siteOffered = false;
+  #refusedIdentity: string | null = null;
+  #warned = false;
   #storageChanged = (event: StorageEvent) => {
-    if (!this.#store || event.key !== this.#store.marksKey || event.newValue === null) return;
-    this.#marks = this.#store.marks();
-    if (this.#marks.verified) this.#ui!.sheet.hide();
-    this.#render();
+    if (!this.#store || event.key !== this.#store.marksKey || event.newValue === null || !this.#store.uses(event.storageArea)) return;
+    this.#marksChanged();
   };
+  /** A page shown again from the back/forward cache heard no `storage` event while it was away. */
+  #pageShown = (event: PageTransitionEvent) => {
+    if (event.persisted && this.#store) this.#marksChanged();
+  };
+
+  #marksChanged(): void {
+    this.#readMarks();
+    if (this.#marks.verified) {
+      this.#ui!.sheet.hide();
+      const session = this.#session;
+      if (session.kind === 'open' && this.#store!.load() === session.token) this.#pump();
+    }
+    this.#render();
+  }
+
+  /** Whether the stored marks are this window's: storage holds no other chat's token than the one open here. */
+  get #marksStored(): boolean {
+    const session = this.#session;
+    return session.kind !== 'open' || this.#store!.storedToken() === session.token;
+  }
+
+  /** The stored marks, which another page or tab may have written since, unless storage now holds another chat's token. */
+  #readMarks(): void {
+    if (this.#marksStored) this.#marks = this.#store!.marks();
+  }
+
   #wake = () => {
     const due = this.#config === 'unreachable' && this.isConnected && document.visibilityState === 'visible';
     if (due && Date.now() - this.#checkedAt >= RECHECK_GAP_MS) void this.#check(1);
@@ -206,13 +296,14 @@ export class AgentFlowChat extends HTMLElement {
     if (!key) return;
     this.#ui ??= this.#build();
     window.addEventListener('storage', this.#storageChanged);
+    window.addEventListener('pageshow', this.#pageShown);
     window.addEventListener('online', this.#wake);
     window.addEventListener('focus', this.#wake);
     document.addEventListener('visibilitychange', this.#wake);
     if (!this.#api) {
       const origin = apiOrigin(this.getAttribute('api-base'), AgentFlowChat.scriptOrigin, location.origin);
       this.#api = chatApi(origin, key, this.fetchImpl ?? ((input, init) => fetch(input, init)));
-      this.#store = sessionStore(key);
+      this.#store = sessionStore(key, this.getAttribute('storage') === 'session' ? 'session' : 'local');
       this.#marks = this.#store.marks();
       void this.#check();
     } else if (this.#session.kind === 'open' && this.#opened) {
@@ -223,6 +314,7 @@ export class AgentFlowChat extends HTMLElement {
 
   disconnectedCallback(): void {
     window.removeEventListener('storage', this.#storageChanged);
+    window.removeEventListener('pageshow', this.#pageShown);
     window.removeEventListener('online', this.#wake);
     window.removeEventListener('focus', this.#wake);
     document.removeEventListener('visibilitychange', this.#wake);
@@ -232,6 +324,25 @@ export class AgentFlowChat extends HTMLElement {
     }
     clearTimeout(this.#typingTimer);
     clearTimeout(this.#recheck);
+  }
+
+  attributeChangedCallback(_name: string, before: string | null, after: string | null): void {
+    if (before === after || !this.#api) return;
+    // Another user on the page, or none: what the one before wrote and no chat has yet goes nowhere, the draft too.
+    const [was, now] = [before, after].map((identity) => (identity?.trim() && this.#takesIdentity ? tokenSubject(identity.trim()) : null));
+    if (was && was !== now) {
+      const others = this.#queue().filter((p) => now === null || this.#notes.get(p.clientId)?.by !== now);
+      this.#dispatch({ type: 'drop', clientIds: others.map((p) => p.clientId) });
+      this.#ui!.input.value = '';
+    }
+    this.#leaveIfSiteUserChanged();
+    this.#pump();
+    this.#render();
+  }
+
+  /** Ends the visitor's chat and clears the window, for a site whose user signs out; unlike End chat, nothing stays on screen. */
+  endChat(): void {
+    if (this.#api) this.#leave();
   }
 
   #build(): Ui {
@@ -256,6 +367,7 @@ export class AgentFlowChat extends HTMLElement {
         verified: () => this.#mark(() => ({ hasEmail: true })),
         emailGiven: () => this.#mark(() => ({ hasEmail: true })),
         hidden: () => this.#ui!.input.focus(),
+        closed: () => this.#render(),
       }),
       composer: h('form', { part: 'composer', novalidate: '' }),
       label: h('label', { class: 'label', for: 'input' }),
@@ -283,6 +395,7 @@ export class AgentFlowChat extends HTMLElement {
     ui.log.addEventListener('click', (event) => {
       const target = event.target as Element;
       if (target.closest("[part='email-offer']")) return ui.sheet.askEmail();
+      if (target.closest("[part='confirm-send']")) return this.#pump(true);
       const clientId = target.closest("[part='retry']")?.parentElement?.getAttribute('data-client-id');
       if (clientId) this.#retry(clientId);
     });
@@ -331,6 +444,7 @@ export class AgentFlowChat extends HTMLElement {
     const ui = this.#ui!;
     this.#config = answer;
     const config = typeof answer === 'object' ? answer : null;
+    if (config) this.#siteOffered = config.verify_methods.includes('site');
     this.#locale = chatLocale(this.getAttribute('lang'), navigator.languages, config ? config.branding.languages : CHAT_LANGUAGES);
     const color = config?.branding.color;
     const accent = color && HEX_COLOR.test(color) ? color : NEUTRAL_ACCENT;
@@ -358,6 +472,7 @@ export class AgentFlowChat extends HTMLElement {
     ui.send.setAttribute('aria-label', this.#t('send'));
     ui.sheet.paint();
     this.#render();
+    this.#pump();
     if (config && this.#opened && this.#session.kind === 'open' && !this.#session.follow) this.#follow(this.#session.token);
     if (!ui.panel.hidden) this.#start();
     if (!ui.launcher.hidden) return;
@@ -368,6 +483,7 @@ export class AgentFlowChat extends HTMLElement {
   #open(): void {
     const ui = this.#ui!;
     this.#wake();
+    this.#leaveIfSiteUserChanged();
     ui.panel.hidden = false;
     ui.launcher.setAttribute('aria-expanded', 'true');
     (ui.input.disabled ? ui.close : ui.input).focus();
@@ -416,6 +532,7 @@ export class AgentFlowChat extends HTMLElement {
 
   async #restore(token: string): Promise<void> {
     this.#session = { kind: 'open', token, follow: null };
+    this.#readMarks();
     this.#render();
     let rows: LoggedMessage[] = [];
     try {
@@ -441,7 +558,7 @@ export class AgentFlowChat extends HTMLElement {
       reply: (event) => this.#reply(event),
       verify: (methods) => {
         if (methods.length === 0) return;
-        this.#ui!.sheet.askVerify(methods);
+        this.#ui!.sheet.askVerify(methods, this.#held().length > 0 ? 'send' : 'asked');
         this.#announce(this.#t('verifyTitle'));
       },
       closed: () => this.#ended(token),
@@ -464,6 +581,8 @@ export class AgentFlowChat extends HTMLElement {
     // Before the row is drawn, so a park's line drawn with it is heard after its words.
     if (fresh && row.author !== 'visitor') this.#announce(`${this.#authorName(row.author, row.author_display)}: ${row.text}`);
     this.#dispatch({ type: 'logged', row });
+    // A logged message leaves the queue, which may let the ones behind it go.
+    if (row.client_message_id) this.#pump();
     if (!fresh || row.author === 'visitor') return;
     if (row.author === 'system' && this.#confirming && row.position > this.#confirming.after) {
       if (this.#confirming.taken !== 'pending') this.#settle();
@@ -482,9 +601,11 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   #mark(change: (marks: SessionMarks) => Partial<SessionMarks>): void {
-    const marks = this.#store!.marks();
+    // Once storage holds another chat, this one's marks change here alone, so they cannot overwrite that chat's.
+    const stored = this.#marksStored;
+    const marks = stored ? this.#store!.marks() : this.#marks;
     this.#marks = { ...marks, ...change(marks) };
-    this.#store!.mark(this.#marks);
+    if (stored) this.#store!.mark(this.#marks);
     this.#render();
   }
 
@@ -496,7 +617,7 @@ export class AgentFlowChat extends HTMLElement {
 
   async #confirm(call: (token: string) => Promise<void>): Promise<void> {
     const earlier = this.#confirming;
-    const confirming: Confirming = { after: earlier?.after ?? lastPosition(this.#conversation), taken: 'pending' };
+    const confirming: Confirming = { after: earlier?.after ?? lastPosition(this.#conversation), taken: 'pending', toSend: this.#ui!.sheet.toSend };
     this.#confirming = confirming;
     let refusal: unknown = null;
     try {
@@ -511,12 +632,13 @@ export class AgentFlowChat extends HTMLElement {
     // A confirm whose answer was lost may have taken the code, so a later refusal of the same code proves nothing.
     if (refusal === null || identityAlreadySet(refusal)) this.#confirming = { ...confirming, taken: 'yes' };
     else if (!(refusal instanceof ChatRefusal) || earlier?.taken === 'maybe') this.#confirming = { ...confirming, taken: 'maybe' };
-    else {
-      this.#confirming = null;
-      throw refusal;
-    }
+    else this.#confirming = null;
+    // Held messages read as waiting only while the confirm may still settle, which the form, closed or open, does not draw.
+    this.#render();
+    if (this.#confirming === null) throw refusal;
     if (refusal === null) {
-      if (this.#identityRow()) this.#settle();
+      // The row commits with the identity, so the log holds it already if the stream is slow to bring it.
+      void this.#settleByLog();
       return;
     }
     await this.#settleByLog();
@@ -524,15 +646,47 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   async #unlessVerified<T>(call: (token: string) => Promise<T>): Promise<T> {
+    const session = this.#session;
     try {
       return await this.#withToken(call);
     } catch (error) {
-      if (identityAlreadySet(error) && this.#confirming?.taken === 'maybe') {
+      // A confirm or an identity this window is giving the chat may be what the server has, so its answer decides.
+      const judged = session.kind === 'open' && this.#isCurrent(session.token) && this.#identifying?.token !== session.token && this.#confirming === null;
+      if (identityAlreadySet(error) && this.#confirming !== null && this.#confirming.taken !== 'pending') {
         this.#confirming = { ...this.#confirming, taken: 'yes' };
         await this.#settleByLog();
+      } else if (identityAlreadySet(error) && judged && this.#held().length > 0) {
+        const known = this.#knownIdentity(session.token);
+        if (known) this.#markVerified(known.sub);
+        // Verified, but not through this browser: with a page token it may be another person's chat, so it is not used,
+        // and without one it is used only until the page names a user.
+        else if (this.#usableIdentity() !== null) this.#leave();
+        else this.#markVerified(null, true);
       }
       throw error;
     }
+  }
+
+  /**
+   * The identity the server says the chat already has, as this browser knows it: marked verified by any page or tab
+   * here, with the site user it recorded if any, or given from here with its answer lost.
+   */
+  #knownIdentity(token: string): { sub: string | null } | null {
+    this.#readMarks();
+    if (this.#marks.verified) return { sub: this.#marks.siteSub };
+    const lost = this.#lostIdentityOf(token);
+    return lost === null ? null : { sub: lost };
+  }
+
+  /**
+   * The user an identity call from here (this window, or one before a reload) named on a chat opened here with none,
+   * when that call's answer was lost and the page still names them. On any other chat the identity may have been
+   * someone else's before the call.
+   */
+  #lostIdentityOf(token: string): string | null {
+    const lost = this.#marks.lostSiteSub;
+    const identity = this.#usableIdentity();
+    return this.#isCurrent(token) && this.#marks.openedBlank && identity !== null && tokenSubject(identity) === lost ? lost : null;
   }
 
   #identityRow(): boolean {
@@ -553,10 +707,13 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   #settle(): void {
+    const toSend = this.#confirming?.toSend === true;
     this.#confirming = null;
     this.#ui!.sheet.hide();
     this.#mark(() => ({ hasEmail: true, verified: true }));
-    this.#resend();
+    if (this.#held().length > 0) this.#pump();
+    // Sent again only for a tool that asked after its message was posted; held messages the log took meanwhile went once.
+    else if (!toSend) this.#resend();
   }
 
   #resend(): void {
@@ -568,8 +725,9 @@ export class AgentFlowChat extends HTMLElement {
     const clientId = resendId(visitor[0]!.client_message_id ?? uuidV4());
     if (rows.some((r) => r.client_message_id === clientId)) return;
     this.#mark((marks) => ({ resentIds: [...marks.resentIds, clientId] }));
+    this.#note(clientId, ['restarted']);
     this.#dispatch({ type: 'write', clientId, text: last.text });
-    void this.#deliver(clientId, last.text, performance.now(), false);
+    this.#pump();
   }
 
   #ended(token: string): void {
@@ -618,36 +776,265 @@ export class AgentFlowChat extends HTMLElement {
     if (session.kind !== 'open') return;
     this.#api!.close(session.token).catch(() => undefined);
     this.#ended(session.token);
+    // What waits is held, so it goes into a new chat only once the visitor sends again, and the queue stops waiting on
+    // the ended chat, so it can go at once; a post that was on its way may have been stored there too.
+    this.#dispatch(...this.#queue().flatMap(({ clientId, state }): ConversationAction[] => (state === 'sending' ? [{ type: 'hold', clientId }] : [])));
+    this.#waiting?.stop.abort(GONE);
   }
 
-  #token(): Promise<string> {
+  /** A chat a site's signed-in user opened or was given ends when the page's user is no longer that one. */
+  #leaveIfSiteUserChanged(keepDraft = false): void {
     const session = this.#session;
+    // A chat opening with no identity has no user yet; the open checks again when it lands.
+    if (session.kind === 'opening' && session.sub === null) return;
+    // Opening with the page's identity, or given it with its answer lost or still to come, the chat is taken as that user's.
+    const asked = this.#identifying;
+    const recorded =
+      session.kind === 'opening'
+        ? session.sub
+        : (this.#marks.siteSub ?? this.#marks.lostSiteSub ?? (asked && this.#isCurrent(asked.token) ? tokenSubject(asked.identity) : null));
+    const identity = this.#identityToken();
+    // An identity the chat had and the window could not name decides nothing once the chat has ended, so what End chat
+    // kept goes on into the next one; a named user's change still clears an ended chat's log.
+    const unnamed = this.#marks.unknownIdentity && session.kind !== 'ended';
+    const same = recorded === null ? !unnamed || this.#pageUser() === null : identity !== null && tokenSubject(identity) === recorded;
+    if (!same) this.#leave({ keepOwn: true, keepDraft });
+  }
+
+  /**
+   * Ends the chat and clears the window as for the next person on the device: the log, the draft and every message
+   * not yet logged go. With `keepOwn`, the messages the page's present user wrote and none has posted stay for a new
+   * chat to take; one already carried that way once is Not sent instead, so a chat that keeps ending cannot loop.
+   */
+  #leave({ keepOwn = false, keepDraft = false }: { keepOwn?: boolean; keepDraft?: boolean } = {}): void {
+    const user = this.#pageUser();
+    const own = keepOwn && user !== null ? this.#queue().filter((p) => p.state !== 'failed' && this.#notes.get(p.clientId)?.by === user) : [];
+    this.#waiting?.stop.abort(GONE);
+    const session = this.#session;
+    const token = session.kind === 'open' ? session.token : session.kind === 'none' ? this.#store!.load() : null;
+    if (token) this.#api!.close(token).catch(() => undefined);
+    if (session.kind === 'open') session.follow?.stop();
+    this.#forget();
+    this.#session = { kind: 'none' };
+    this.#reconnecting = false;
+    this.#flash = null;
+    this.#answer = null;
+    this.#marks = NO_MARKS;
+    if (!keepDraft) this.#ui!.input.value = '';
+    this.#dispatch({ type: 'clear', keep: own.map((p) => p.clientId) });
+    const carried = own.filter((p) => !this.#first(p.clientId, 'carried'));
+    this.#dispatch(...carried.map(({ clientId }): ConversationAction => ({ type: 'failed', clientId })));
+  }
+
+  /** The user the page's identity token names, when the connection takes one. */
+  #pageUser(): string | null {
+    const identity = this.#identityToken();
+    return identity !== null && this.#takesIdentity ? tokenSubject(identity) : null;
+  }
+
+  get #takesIdentity(): boolean {
+    return this.#siteOffered;
+  }
+
+  /** Whether the message goes through this for the first time; a second time it fails rather than repeats. */
+  #first(clientId: string, detour: Detour): boolean {
+    const been = this.#notes.get(clientId)?.been;
+    if (!been || been.has(detour)) return false;
+    been.add(detour);
+    return true;
+  }
+
+  #note(clientId: string, been: Detour[] = [], by = this.#pageUser()): void {
+    this.#notes.set(clientId, { at: performance.now(), by, been: new Set(been) });
+  }
+
+  get #settings(): ChatConfig | null {
+    return typeof this.#config === 'object' ? this.#config : null;
+  }
+
+  get #drawable(): VerifyMethod[] {
+    return drawableMethods(this.#settings?.verify_methods ?? []);
+  }
+
+  get #knownVerified(): boolean {
+    return this.#session.kind !== 'ended' && this.#marks.verified;
+  }
+
+  get #mustHold(): boolean {
+    const serverHolds = this.#serverHolds !== null && this.#isCurrent(this.#serverHolds);
+    return (this.#settings?.verify_before_first_message === true || serverHolds) && !this.#knownVerified;
+  }
+
+  get #membersOnly(): boolean {
+    return this.#mustHold && this.#drawable.length === 0 && this.#usableIdentity() === null;
+  }
+
+  #identityToken(): string | null {
+    return this.getAttribute('identity-token')?.trim() || null;
+  }
+
+  /** The page's identity token, unless the server already refused that very token or the connection does not offer `site`. */
+  #usableIdentity(): string | null {
+    const identity = this.#identityToken();
+    if (identity === null || identity === this.#refusedIdentity || !this.#takesIdentity) return null;
+    return identity;
+  }
+
+  #identityRefused(identity: string): void {
+    this.#refusedIdentity = identity;
+    if (this.#warned) return;
+    this.#warned = true;
+    console.warn('agentflow-chat: the identity-token the site set was refused (expired or invalid), so the chat goes on unverified.');
+  }
+
+  #held(): Pending[] {
+    return this.#conversation.pending.filter((p) => p.state === 'held');
+  }
+
+  #token(signal?: AbortSignal): Promise<string> {
+    const session = this.#session;
+    // A wait that runs out gives the open up, so the next try opens another chat; this one, if it lands later, is closed.
+    const waited = (opening: Promise<string>) => {
+      signal?.addEventListener(
+        'abort',
+        () => {
+          const now = this.#session;
+          if (signal.reason !== GONE && now.kind === 'opening' && now.token === opening) this.#session = { kind: 'none' };
+        },
+        { once: true },
+      );
+      return opening;
+    };
     if (session.kind === 'open') return Promise.resolve(session.token);
-    if (session.kind === 'opening') return session.token;
+    if (session.kind === 'opening') return waited(session.token);
     if (session.kind === 'ended') {
       this.#session = { kind: 'none' };
       this.#reset();
     }
-    const opening = this.#api!.openSession(this.getAttribute('identity-token') ?? undefined).then(
-      ({ token }) => {
+    const adopted = () => this.#session.kind === 'opening' && this.#session.token === opening;
+    const given = this.#usableIdentity();
+    const opening: Promise<string> = this.#openSession(given, signal).then(
+      ({ token, identity }) => {
+        // A leave while it opened abandoned it, and cleared every message that waited on it.
+        if (!adopted()) {
+          this.#api!.close(token).catch(() => undefined);
+          return token;
+        }
         this.#store!.save(token);
+        this.#marks = { ...NO_MARKS, verified: identity !== null, siteSub: identity === null ? null : tokenSubject(identity), openedBlank: identity === null };
+        this.#store!.mark(this.#marks);
         this.#session = { kind: 'open', token, follow: null };
+        this.#leaveIfSiteUserChanged();
         this.#follow(token);
         return token;
       },
       (error: unknown) => {
-        this.#session = { kind: 'none' };
+        if (adopted()) this.#session = { kind: 'none' };
         throw error;
       },
     );
-    this.#session = { kind: 'opening', token: opening };
-    return opening;
+    this.#session = { kind: 'opening', token: opening, sub: given === null ? null : tokenSubject(given) };
+    return waited(opening);
+  }
+
+  async #openSession(identity: string | null, signal?: AbortSignal): Promise<{ token: string; identity: string | null }> {
+    if (identity !== null) {
+      try {
+        return { token: (await this.#api!.openSession(identity, signal)).token, identity };
+      } catch (error) {
+        if (!refusedAs(error, 'CHAT_IDENTITY_INVALID')) throw error;
+        this.#identityRefused(identity);
+      }
+    }
+    return { token: (await this.#api!.openSession(undefined, signal)).token, identity: null };
+  }
+
+  /** The page's identity given to the chat when due, waiting at most the deadline; an answer that does not come in time is lost. */
+  async #identified(token: string): Promise<Unconfirmed | undefined | typeof GONE> {
+    try {
+      return await this.#within((signal) => this.#identifyIfDue(token, signal), null, ANSWER_DEADLINE_MS);
+    } catch (error) {
+      // A request deaf to the abort is let go, so the next try asks again rather than waiting on it.
+      const asked = this.#identifying;
+      if (asked?.token !== token) return undefined;
+      this.#identifying = null;
+      return this.#identityAnswerLost(token, tokenSubject(asked.identity), error);
+    }
+  }
+
+  /** Gives an open chat the page's identity token once, before a post, when the chat is not known to have one. */
+  #identifyIfDue(token: string, signal?: AbortSignal): Promise<Unconfirmed | undefined> {
+    const identity = this.#usableIdentity();
+    if (identity === null || this.#marks.verified || this.#marks.siteSub !== null || !this.#isCurrent(token)) return Promise.resolve(undefined);
+    const busy = this.#identifying;
+    if (busy && busy.token === token && busy.identity === identity) return busy.done;
+    const sub = tokenSubject(identity);
+    const done: Promise<Unconfirmed | undefined> = this.#api!.identify(token, identity, signal)
+      .then(
+        () => {
+          if (this.#isCurrent(token)) this.#markVerified(sub);
+          return undefined;
+        },
+        (error: unknown) => {
+          if (!this.#isCurrent(token)) return undefined;
+          const known = identityAlreadySet(error) ? this.#knownIdentity(token) : null;
+          if (known) this.#markVerified(known.sub);
+          // Neither recorded here nor given from here with its answer lost, the chat's identity may be anyone's.
+          else if (identityAlreadySet(error)) this.#leave({ keepOwn: true, keepDraft: true });
+          else if (refusedAs(error, 'CHAT_IDENTITY_INVALID')) this.#identityRefused(identity);
+          else if (!(error instanceof ChatRefusal) || error.status >= 500) return this.#identityAnswerLost(token, sub, error);
+          // Past the waits the transport takes, a limit stops the head as a post's would.
+          else if (error.status === 429) return { error };
+          // Closed or unknown, the chat is left for a new one, which takes the identity as it opens, so what was held for
+          // it goes too, and this cannot repeat.
+          else if (RESTART_ON.has(error.code)) {
+            this.#discard(token);
+            this.#dispatch({ type: 'release' });
+          }
+          return undefined;
+        },
+      )
+      .finally(() => {
+        if (this.#identifying?.done === done) this.#identifying = null;
+      });
+    this.#identifying = { token, identity, done };
+    return done;
+  }
+
+  /**
+   * The chat may have taken the identity whose answer was lost, so it is taken as that user's. A chat this window opened
+   * with none goes on; any other may be someone else's, so the queue stops at its head until Try again asks again.
+   */
+  #identityAnswerLost(token: string, sub: string | null, error: unknown): Unconfirmed | undefined {
+    if (sub === null || !this.#isCurrent(token)) return undefined;
+    this.#mark(() => ({ lostSiteSub: sub }));
+    return this.#marks.openedBlank || !this.#isCurrent(token) ? undefined : { error };
+  }
+
+  /** Verified with no `system` row for this window to wait on (the site's identity, or the server's word), so the held messages go at once. */
+  #markVerified(sub: string | null, unknown = false): void {
+    this.#confirming = null;
+    this.#mark(() => (sub !== null ? { verified: true, siteSub: sub } : unknown ? { verified: true, unknownIdentity: true } : { verified: true }));
+    if (this.#ui!.sheet.verifying) this.#ui!.sheet.hide();
+    // The page may name another user, or none, by the time the answer lands.
+    this.#leaveIfSiteUserChanged();
+    this.#pump();
+  }
+
+  #unverified(token: string): void {
+    this.#serverHolds = token;
+    this.#mark(() => ({ verified: false, siteSub: null }));
+    // A config read before the setting turned on may offer no way to confirm.
+    void this.#check();
   }
 
   #submit(): void {
     const ui = this.#ui!;
-    const text = ui.input.value.replace(/\0/g, '');
-    if (!text.trim() || this.#down) return;
+    const text = ui.input.value.replace(/\0/g, '').replace(SURROGATE, (pair) => (pair.length === 2 ? pair : '\uFFFD'));
+    if (BLANK.test(text) || this.#down) return;
+    // The text being sent stays in the box if it cannot go yet.
+    this.#leaveIfSiteUserChanged(true);
+    if (this.#membersOnly) return;
     if (new TextEncoder().encode(text).length > TEXT_MAX_BYTES) {
       this.#flash = 'tooLong';
       this.#render();
@@ -659,40 +1046,185 @@ export class AgentFlowChat extends HTMLElement {
     ui.input.focus();
     this.#flash = null;
     this.#answer = { sent: clicked, words: false };
-    this.#dispatch({ type: 'write', clientId, text });
-    void this.#deliver(clientId, text, clicked, true);
+    const held = this.#mustHold && this.#usableIdentity() === null;
+    this.#note(clientId);
+    this.#dispatch({ type: 'write', clientId, text, held });
+    this.#pump(held);
   }
 
   #retry(clientId: string): void {
     const pending = this.#conversation.pending.find((p) => p.clientId === clientId);
-    if (!pending || pending.state !== 'failed') return;
+    if (pending?.state === 'held') return this.#pump(true);
+    if (pending?.state !== 'failed') return;
     this.#flash = null;
+    // Still its writer's: a leave carries it only for them, so one possibly stored in the chat left is not sent into another.
+    this.#note(clientId, [], this.#notes.get(clientId)?.by);
     this.#dispatch({ type: 'retry', clientId });
-    void this.#deliver(clientId, pending.text, performance.now(), true);
+    this.#pump();
   }
 
-  async #deliver(clientId: string, text: string, clicked: number, mayRestart: boolean): Promise<void> {
-    let token: string | null = null;
-    try {
-      token = await this.#token();
-      await this.#api!.post(token, text, clientId);
-    } catch (error) {
-      if (mayRestart && token !== null && error instanceof ChatRefusal && RESTART_ON.has(error.code)) {
-        this.#discard(token);
-        return this.#deliver(clientId, text, clicked, false);
-      }
-      if (error instanceof ChatRefusal && error.status === 429) this.#flash = token === null ? 'sessionLimited' : 'rateLimited';
-      if (error instanceof ChatRefusal && error.unavailable) this.#unavailable('refused');
-      else if (!(error instanceof ChatRefusal)) void this.#check();
-      this.#dispatch({ type: 'failed', clientId });
+  #askToConfirm(): void {
+    const methods = this.#drawable;
+    const sheet = this.#ui!.sheet;
+    // The form acts on the open chat; a chat that ended meanwhile leaves the held messages Not sent until one opens.
+    if (methods.length > 0 && this.#session.kind === 'open') {
+      const fresh = !sheet.verifying;
+      sheet.askVerify(methods, 'send');
+      if (fresh) this.#announce(this.#t('verifyTitle'));
+    }
+    this.#render();
+  }
+
+  /** The messages written and not yet posted, in the order written: held, being sent, or Not sent until Try again. */
+  #queue(): Pending[] {
+    return this.#conversation.pending.filter((p) => p.state !== 'sent' && p.state !== 'refused');
+  }
+
+  /** Drains the queue, one drain at a time: a call while one runs has it look again before it stops. */
+  #pump(ask = false): void {
+    if (ask) this.#askWanted = true;
+    if (this.#pumping) {
+      this.#pumpAgain = true;
       return;
     }
-    this.#dispatch({ type: 'posted', clientId });
-    performanceMeasure('agentflow-chat:sent', clicked);
+    if (this.#queue().length === 0) {
+      this.#askWanted = false;
+      this.#notes.clear();
+      return;
+    }
+    this.#pumping = true;
+    void this.#drain().finally(() => {
+      this.#pumping = false;
+      this.#preparing = false;
+      if (!this.#pumpAgain) return this.#render();
+      this.#pumpAgain = false;
+      this.#pump();
+    });
+  }
+
+  /**
+   * Posts the queue from its head, one message at a time, each with the id it was written with, and stops at a message
+   * that cannot go yet: one Not sent, which waits for Try again, or held ones waiting for the visitor to confirm. No
+   * message is posted while one written before it is not.
+   */
+  async #drain(): Promise<void> {
+    for (;;) {
+      this.#pumpAgain = false;
+      const queue = this.#queue();
+      const head = queue[0];
+      const sending = queue.some((p) => p.state === 'sending');
+      // Held messages alone go through the open chat, once it is verified or a page token may verify it, or when the visitor asks.
+      const open = this.#session.kind === 'open' && (!this.#mustHold || this.#usableIdentity() !== null);
+      if (!head || head.state === 'failed' || (!sending && !this.#askWanted && !open)) {
+        this.#askWanted = false;
+        return;
+      }
+      if (!this.#preparing && head.state === 'held') {
+        this.#preparing = true;
+        this.#render();
+      }
+      let token: string | typeof GONE;
+      try {
+        // A leave while the chat opens ends the wait, so its fate is no message's.
+        token = await this.#within((signal) => this.#token(signal), null, ANSWER_DEADLINE_MS);
+      } catch (error) {
+        return this.#failHead(error, true);
+      }
+      const identified = token === GONE ? GONE : await this.#identified(token);
+      if (token === GONE || identified === GONE || !this.#isCurrent(token)) {
+        // Left or ended meanwhile: messages still being sent go on to a new chat, and held ones wait to be asked for.
+        this.#askWanted = false;
+        continue;
+      }
+      if (identified) return this.#failHead(identified.error, false);
+      if (this.#mustHold) {
+        const fresh = this.#queue().filter((p) => p.state === 'sending');
+        const ask = this.#askWanted || fresh.length > 0;
+        this.#askWanted = false;
+        this.#dispatch(...fresh.map(({ clientId }): ConversationAction => ({ type: 'hold', clientId })));
+        if (ask) this.#askToConfirm();
+        return;
+      }
+      this.#askWanted = false;
+      this.#dispatch({ type: 'release' });
+      const next = this.#queue()[0];
+      if (next?.state !== 'sending' || !(await this.#post(token, next))) return;
+    }
+  }
+
+  /** Leaves the queue's head Not sent, which Try again sends. */
+  #failHead(error: unknown, opening: boolean): void {
+    this.#askWanted = false;
+    const first = this.#queue()[0];
+    if (!first || first.state === 'failed') return;
+    this.#refused(error, opening);
+    this.#dispatch({ type: 'failed', clientId: first.clientId });
+  }
+
+  /**
+   * The request's answer, or `GONE` once a leave, or the message it posts leaving the queue, ends the wait for it. After
+   * `deadline` the request is aborted and taken as an answer lost on the way, unless it answers the abort with what it
+   * had, such as a 429 it was waiting out.
+   */
+  async #within<T>(request: (signal: AbortSignal) => Promise<T>, clientId: string | null = null, deadline?: number): Promise<T | typeof GONE> {
+    const stop = new AbortController();
+    const waiting = { stop, clientId };
+    this.#waiting = waiting;
+    const timer = deadline === undefined ? undefined : setTimeout(() => stop.abort(new DOMException('The request got no answer in time.', 'TimeoutError')), deadline);
+    const ended = new Promise<typeof GONE>((resolve, reject) =>
+      stop.signal.addEventListener('abort', () => (stop.signal.reason === GONE ? resolve(GONE) : setTimeout(() => reject(stop.signal.reason))), { once: true }),
+    );
+    try {
+      return await Promise.race([request(stop.signal), ended]);
+    } finally {
+      clearTimeout(timer);
+      if (this.#waiting === waiting) this.#waiting = null;
+    }
+  }
+
+  /** Whether the queue may go on: the message was posted, refused for good, or is no longer this window's to send. */
+  async #post(token: string, { clientId, text }: Pending): Promise<boolean> {
+    let refusal: unknown = null;
+    try {
+      // Logged by the stream or cleared by a leave before its answer: the window has no bubble left to mark.
+      if ((await this.#within((signal) => this.#api!.post(token, text, clientId, signal), clientId, ANSWER_DEADLINE_MS)) === GONE) return true;
+    } catch (error) {
+      refusal = error;
+    }
+    const pending = this.#conversation.pending.some((p) => p.clientId === clientId);
+    if (refusal === null) {
+      if (pending) this.#dispatch({ type: 'posted', clientId });
+      const written = this.#notes.get(clientId)?.at;
+      if (written !== undefined) performanceMeasure('agentflow-chat:sent', written);
+      return true;
+    }
+    if (!pending) return true;
+    // Held to be confirmed once; refused again once confirmed, it is Not sent, so a server that keeps asking cannot loop.
+    if (refusedAs(refusal, 'CHAT_VERIFICATION_REQUIRED') && this.#first(clientId, 'unverified')) {
+      this.#unverified(token);
+      return true;
+    }
+    if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && this.#first(clientId, 'restarted')) {
+      this.#discard(token);
+      return true;
+    }
+    this.#refused(refusal, false);
+    // Refused for its body, it reads Not sent with nothing to try, and holds up none written after it.
+    const forGood = refusedForGood(refusal);
+    this.#dispatch({ type: forGood ? 'refused' : 'failed', clientId });
+    return forGood;
+  }
+
+  #refused(error: unknown, opening: boolean): void {
+    if (error instanceof ChatRefusal && error.status === 429) this.#flash = opening ? 'sessionLimited' : 'rateLimited';
+    if (error instanceof ChatRefusal && error.unavailable) this.#unavailable('refused');
+    else if (!(error instanceof ChatRefusal)) void this.#check();
   }
 
   #dispatch(...actions: ConversationAction[]): void {
     this.#conversation = actions.reduce(reduce, this.#conversation);
+    const waiting = this.#waiting;
+    if (waiting?.clientId && !this.#conversation.pending.some((p) => p.clientId === waiting.clientId)) waiting.stop.abort(GONE);
     this.#render();
   }
 
@@ -759,15 +1291,18 @@ export class AgentFlowChat extends HTMLElement {
     if (until !== null && until > now) this.#typingTimer = setTimeout(() => this.#render(), Math.min(until - now, 2 ** 31 - 1));
 
     const unavailable = this.#down;
+    const membersOnly = !unavailable && this.#membersOnly;
     const notice: Notice | null = unavailable
       ? 'unavailable'
-      : this.#session.kind === 'ended'
-        ? 'ended'
-        : (this.#flash ?? (this.#reconnecting ? 'reconnecting' : null));
+      : membersOnly
+        ? 'membersOnly'
+        : this.#session.kind === 'ended'
+          ? 'ended'
+          : (this.#flash ?? (this.#reconnecting ? 'reconnecting' : null));
     ui.notice.hidden = notice === null;
     setText(ui.notice, notice === null ? '' : this.#t(NOTICE_TEXT[notice]));
     ui.end.hidden = unavailable || this.#session.kind !== 'open';
-    ui.input.disabled = ui.send.disabled = unavailable;
+    ui.input.disabled = ui.send.disabled = unavailable || membersOnly;
   }
 
   #paint(node: HTMLElement, item: Item): void {
@@ -790,8 +1325,18 @@ export class AgentFlowChat extends HTMLElement {
     const text = row?.text ?? pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text);
     slot(node, 'text', 'p', text === '' ? null : text);
     slot(node, 'label', 'span', reply?.shown === 'live' && !reply.done ? (reply.label ?? this.#t('working')) : null);
-    slot(node, 'status', 'span', pending ? this.#t(STATUS_TEXT[pending.state]) : null);
-    slot(node, 'retry', 'button', pending?.state === 'failed' && !this.#down ? this.#t('retry') : null);
+    const queue = this.#queue();
+    // Behind a message Not sent, a message waits for that one to go, and has no button of its own.
+    const at = pending ? queue.indexOf(pending) : -1;
+    const blocked = at > 0 && queue.slice(0, at).some((p) => p.state === 'failed');
+    // A confirm whose answer was lost waits only while its form is open.
+    const waiting = this.#preparing || this.#ui!.sheet.verifying || (this.#confirming !== null && this.#confirming.taken !== 'maybe');
+    const declined = pending?.state === 'held' && !blocked && !waiting;
+    slot(node, 'status', 'span', pending ? this.#t(blocked || declined ? 'failed' : STATUS_TEXT[pending.state]) : null);
+    const retry = (pending?.state === 'failed' && !blocked) || (declined && !this.#mustHold);
+    slot(node, 'retry', 'button', retry && !this.#down ? this.#t('retry') : null);
+    const canConfirm = this.#drawable.length > 0 || this.#usableIdentity() !== null;
+    slot(node, 'confirm-send', 'button', declined && this.#mustHold && !this.#down && canConfirm ? this.#t('confirmToSend') : null);
     slot(node, 'resent', 'span', resent ? this.#t('resent') : null);
   }
 

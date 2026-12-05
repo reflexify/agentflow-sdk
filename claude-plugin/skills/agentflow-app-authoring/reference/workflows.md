@@ -1254,7 +1254,7 @@ such a tool act on a customer's records.
 **When a conversation ends.** A `connected_app` trigger on `message.thread_closed` starts a run when a channel thread
 closes, to resolve a ticket, stop a clock or send a survey, rather than learning it from a reply that fails
 `MESSAGE_THREAD_CLOSED`. `trigger.reason` says why: `idle` (the customer wrote nothing for the deployment's idle
-horizon, 30 days by default), `expired` (a website chat 24 hours after its last message) or `closed_by_visitor` (the
+horizon, 30 days by default), `expired` (a website chat 24 hours after its last message, or 7 days after it opened) or `closed_by_visitor` (the
 visitor pressed End chat), and `trigger.closed_at` says when. `trigger.channel_thread_id` names the thread, and
 `trigger.from_value` and `trigger.to_value` its customer and business address. The package names platform `2028.02`,
 which the builder raises.
@@ -1289,25 +1289,47 @@ Integrations**, the connection) shows its public key and the snippet the website
 - The website's origin must be one of the connection's `origins` (at least one, at most 20). A page served from
   any other origin is refused (`CHAT_ORIGIN_REFUSED`).
 - To tell AgentFlow who a signed-in visitor is (the `site` method), the website's server signs a token and sets
-  it as `identity-token`: a JWT, HS256, keyed with the connection's identity secret exactly as AgentFlow shows it,
+  it as `identity-token`: a JWT, HS256, keyed with the connection's identity secret
+  as text, exactly as AgentFlow shows it (its UTF-8 bytes; do not decode it),
   with `sub` (required, not blank), `exp` (at most ten minutes ahead) and, optionally, `email` and `name`. `sub`,
   `email` and `name` are each at most 256 bytes, with no character of Unicode's control, format, line-separator or
   paragraph-separator categories, except the zero-width joiner and non-joiner (U+200D, U+200C) and the tag
   characters (U+E0020 to U+E007F) that flag emoji use. The connection's `verify_methods` must list `site`.
   AgentFlow shows the identity secret once: when the connection is made with `site`, or when its secret is rotated
   (a connection made without `site` gets its first secret that way).
-- The element sends the token when the visitor first writes, not when the page loads. AgentFlow refuses a token that
-  does not verify, has expired or breaks a limit (401 `CHAT_IDENTITY_INVALID`) and the message fails. The element
-  reads the attribute each time it opens a session, so a retry sends the token the attribute holds then, a new one
-  set after the refusal included. So the website keeps the attribute fresh: it sets a new token before the old one
-  expires.
+- The element uses the token when the visitor first writes, not when the page loads, and again mid-chat: a chat
+  opened without it is given the token through `POST session/identity` before the visitor's next message (at once
+  if messages are waiting for the visitor to confirm), not as soon as the attribute is set. It reads
+  the attribute each time, so the website keeps it fresh (a new token before the old one expires; about 5 minutes
+  ahead is enough) and sets it before the launcher can be used: opening the panel with no token on the page ends a
+  chat the site verified. A token AgentFlow refuses (it does not verify, has expired or breaks a limit, 401
+  `CHAT_IDENTITY_INVALID`) opens the chat unverified with a `console.warn`, and that token is not sent again. The
+  element sends no token to a connection whose `verify_methods` lacks `site`.
 - The window keeps the visitor's session in the site's `localStorage` (the entries `agentflow-chat:<public key>` and
-  `agentflow-chat:<public key>:marks`), shared by the site's pages on one origin. A session that exists is never
-  sent the token again, and a thread keeps the first identity it was given (a second is refused,
-  `CHAT_IDENTITY_ALREADY_SET`). The element offers the site no way to end the session: the visitor's own End chat
-  does. A site that signs its customer out removes those two entries itself before the next person uses the browser.
-  An element already on the page keeps its session in memory, so that takes effect at the next page load: a
-  single-page site also reloads the page, or removes the element and adds a new one.
+  `agentflow-chat:<public key>:marks`), shared by the site's pages on one origin, or in `sessionStorage` when the
+  element has `storage="session"`, so the window forgets the chat when the tab closes. The element reads the
+  `storage` attribute once, when it is first connected, so write it in the markup (or call
+  `setAttribute('storage', 'session')` before the element is added; there is no `storage` property); changing it later
+  does nothing. Closing a tab sends nothing: the thread stays open in AgentFlow until it expires, and then, if it
+  received a message, `message.thread_closed` comes with reason `expired`. `endChat()` closes it at once, with reason
+  `closed_by_visitor`. A thread keeps the first identity it was given (a
+  second is refused, `CHAT_IDENTITY_ALREADY_SET`, and the element then ends that chat and starts a new one). A chat
+  the site verified ends when the page's token is removed or names another user, so a shared computer does not hand
+  one user's chat to the next. At sign-out the site calls the element's `endChat()`, which ends the chat and clears
+  the window, log and unsent messages included; that also covers a chat the visitor verified by an email code or an
+  AgentFlow sign-in, which a token change does not end.
+- An admin may turn on `verify_before_first_message` on the connection (or `sandbox.json` may, `sandbox-json.md`):
+  AgentFlow then refuses any message from a visitor not yet verified (`409 CHAT_VERIFICATION_REQUIRED`), so every
+  `message.received` on that connection carries `from.verified`, and a workflow needs no step that asks an anonymous
+  visitor to confirm first. The window holds the visitor's message, asks them to confirm, and sends it once they
+  have; with `site` as the only method, a visitor the site has not signed in sees "Sign in on this website to chat."
+  The setting is the connection's, not the package's: nothing in `config/` sets or requires it, and `lint` cannot see
+  it. An app that must never act on an unverified visitor asks for it in the parameter's `help` and the admin message
+  (the release skill's `admin-message.md`), and filters its `message.received` trigger on the sender, which also holds
+  if the connection is changed later: `filter: { "!!": [{ "var": "properties.from.verified" }] }` (`from.verified` is
+  null for a sender nobody proved, `message-events.md`); to admit only visitors the site signed in, test the method:
+  `{ "==": [{ "var": "properties.from.verified.method" }, "site"] }`. A message the filter turns away starts nothing, and nothing
+  starts it again once the visitor confirms.
 - The window's logo, colour and greeting are the connection's, set by an admin on the chat connection's form in
   AgentFlow: a logo is uploaded there (PNG, JPEG, GIF or WebP, at most 256 KiB) or given as an `https` URL. A
   package does not set them.
@@ -1315,8 +1337,10 @@ Integrations**, the connection) shows its public key and the snippet the website
   and in `img-src` the API's origin for an uploaded logo or the logo URL's host. It needs no `style-src` entry: the
   window draws with a constructed stylesheet, and only a browser without them (Safari before 16.4) falls back to
   a `<style>` element, which a `style-src` without `'unsafe-inline'` refuses, so the window draws unstyled there.
-- **No event says a visitor left.** A visitor's End chat closes the thread, and a thread takes no more
-  messages 24 hours after its latest one; neither emits anything. On a chat connection each `message.received` carries
+- **A visitor who goes quiet is not an event.** A visitor's End chat closes the thread, and a thread takes no more
+  messages 24 hours after its latest one or 7 days after it opened; both emit `message.thread_closed` (reason
+  `closed_by_visitor` or `expired`, platform `2028.02`; "When a conversation ends" above), but nothing marks a
+  visitor who stops writing sooner. On a chat connection each `message.received` carries
   `channel_data.given_email` (the address the visitor typed, which nobody checked, or `null`) and `origin`, and
   `from.verified` when a verification proved who they are (`message-events.md`). To follow up with a visitor who
   went quiet, save the time of each message on a record and act from a schedule trigger. The app's own code (a

@@ -4153,7 +4153,8 @@ export interface components {
             last_seen_at: string | null;
             /**
              * @description The visitor can still write: the thread is neither closed nor past its
-             *     expiry, 24 hours after its latest message.
+             *     expiry, 24 hours after its latest message or 7 days after it opened,
+             *     whichever comes first.
              */
             open: boolean;
             /**

@@ -12,7 +12,9 @@ declare const en: {
     sending: string;
     sent: string;
     failed: string;
+    waitingConfirm: string;
     retry: string;
+    confirmToSend: string;
     typing: string;
     authorAgent: string;
     authorPerson: string;
@@ -23,6 +25,7 @@ declare const en: {
     noticeRateLimited: string;
     noticeSessionLimited: string;
     noticeTooLong: string;
+    noticeMembersOnly: string;
     working: string;
     replyUnsent: string;
     replyRestUnsent: string;
@@ -35,6 +38,7 @@ declare const en: {
     emailInvalid: string;
     verifyTitle: string;
     verifyIntro: string;
+    verifyToSend: string;
     verifyLater: string;
     sendCode: string;
     codeSent: string;

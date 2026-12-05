@@ -92,8 +92,9 @@ build around them. In `src/module/`:
   starter's `ScreenHost`").
 - **Replace the tests of the screen**, `test/module/cases-screen.test.tsx` and `test/module/http-cases-api.test.ts`. Keep
   `test/module/styles.test.ts` and `test/module/ui-build.test.ts`, which check the stylesheet and the built module, and
-  `module.html`, `vite.module.config.ts` and `vitest.config.ts` as they are. `module.html`'s `<div id="cases">` is
-  where `src/module/demo.tsx` mounts the demo (`getElementById('cases')`): rename it in both or in neither.
+  `vite.module.config.ts` and `vitest.config.ts` as they are. Keep `module.html`, the page `pnpm demo` serves:
+  `src/module/demo.tsx` mounts the demo on its `<div id="cases">` (`getElementById('cases')`), so rename that id in both
+  files or in neither, and keep its `<script>` pointing at `demo.tsx`.
 - **Rename the launcher entry** `cases` in `config/package-manifest.json` (its `key`, `label` and `module` path:
   `dashboards-and-launcher.md` of the authoring skill).
 

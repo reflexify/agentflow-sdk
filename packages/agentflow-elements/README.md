@@ -58,6 +58,8 @@ Every event is a `CustomEvent` that bubbles and is `composed`, so you can listen
 
 The other elements must sit inside an `<agentflow-provider>`, at any depth, and render nothing until its session is ready. Once the session ends or access is lost, they show nothing again.
 
+Website chat is a separate element, `<agentflow-chat>`, which AgentFlow serves as `/embed/chat.js` and which needs no provider: the authoring skill's `reference/workflows.md` ("Putting the chat on a website") describes it.
+
 ### Provider
 
 - On connect, it creates the API client for `{origin}{base-path}/api`, answers its descendants' context requests and calls `GET /caller`. It reads `base-path`, `fetchImpl` and `client` once, at connect.
