@@ -334,6 +334,22 @@ A list tile that answered also comes back with its first page: `rows`, the first
 
 A tile that cannot be sent throws a `ComputeTilesError` with a `code` (`ENTITY_NOT_FOUND`, `ENTITY_TWICE`, `ENTITY_ID_INVALID`, `MEASURE_UNNAMED` or `PLACEHOLDER_UNRESOLVED`) and the `tile` at fault; the server's 422 comes back as an `AgentFlowError` that names the tile. The operation needs platform `2026.12`. The `agentflow-ui-module` skill's `records-api.md` has the rules (a measure's `key`, a list tile's `view`, the period switch, charts and what each `outcome` means).
 
+## Grouped totals
+
+`totalRecords(client, entity, request)` totals an entity's records by one to three keys in one read (`POST /entities/{entity_id}/records/totals`), as the signed-in person. `entity` is the entity's key, resolved with `getAppObjects`, or its id. `request` is the API's `TotalsRequest`: `group_by` (a date key with a `bucket`), one to eight `measures` each answered under its `key`, and optionally a `filter`, a `scope` (the children of a parent record through an inverse), `having`, a `sort` and a `limit`. It returns a `TotalsResult`: the `groups` in sort order, `more` when `limit` left groups out, and `unavailable` when the filter's words match too many records to total.
+
+```ts
+import { totalRecords } from '@reflexify/agentflow-sdk';
+
+const r = await totalRecords(host.api, 'ticket', {
+  group_by: [{ field: 'status' }],
+  measures: [{ key: 'n', fn: 'count' }],
+});
+for (const g of r.groups) show(g.keys[0]?.value, g.measures.n);
+```
+
+An AgentFlow older than the operation throws `PlatformTooOldError` (an `AgentFlowError` whose `operation` is `total_records`), so a module can fall back. An entity key that names no entity of the app, or one that is off, throws `TotalRecordsError` with `code` `ENTITY_NOT_FOUND` before the totals are requested. Every other refusal is an `AgentFlowError` with the server's code.
+
 ## Directory sources
 
 `directory` lists the organization's people, groups and units for the kit's pickers. Each call returns a `PickerSource`: one function that takes what was typed, the cursor where the last page ended and a `signal`, and answers one page, `{ items, next }`, with `next` the cursor for the page after it, or `null` at the end. Make a source once and keep it for as long as the picker is on screen, as a constant or in `mount`: a picker that is handed a new function starts its list again. The `signal` goes to the request, so a page the picker no longer wants is cancelled.

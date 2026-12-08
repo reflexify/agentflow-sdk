@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_MEMBERS } from "../src/members.js";
 
 const src = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src");
-const holders = ["assets", "assistant", "conversation", "dashboard", "document-template", "entity", "invariants", "launcher", "manifest", "memory", "notifications", "workflow"];
+const holders = ["app-permissions", "assets", "assistant", "conversation", "dashboard", "document-template", "entity", "invariants", "launcher", "manifest", "memory", "notifications", "workflow"];
 const read = (name: string): string => fs.readFileSync(path.join(src, `${name}.ts`), "utf8");
 
 describe("CONFIG_MEMBERS", () => {
@@ -29,7 +29,7 @@ describe("CONFIG_MEMBERS", () => {
     for (const context of [
       "manifest", "entity", "field", "view", "column", "constraints", "rollup", "access", "grant", "operation",
       "create_form", "workflow", "trigger", "action", "agent", "dashboard", "skill_frontmatter", "rules",
-      "stage_model", "work",
+      "stage_model", "work", "app_permission", "suggested_role",
     ]) {
       expect(CONFIG_MEMBERS, context).toHaveProperty(context);
     }

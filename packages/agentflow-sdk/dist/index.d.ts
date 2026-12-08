@@ -1,12 +1,14 @@
 export type { AuthAdapter } from './auth.js';
 export { proxyAdapter, bearerAdapter } from './auth.js';
-export { AgentFlowError, ok } from './errors.js';
+export { AgentFlowError, ok, PlatformTooOldError } from './errors.js';
 export type { AgentFlowClient } from './client.js';
 export { createAgentFlowClient } from './client.js';
 export type { AppObject, AppObjects, AppObjectsBody, AppObjectsOptions } from './app/objects.js';
 export { getAppObjects } from './app/objects.js';
 export type { ComputedTile, ComputeMeasure, ComputeQuery, ComputeTile, ListTileQuery } from './analytics/tiles.js';
 export { computeTiles, ComputeTilesError, LIST_TILE_ROWS, listTileQuery } from './analytics/tiles.js';
+export type { TotalsRequest, TotalsResult } from './analytics/totals.js';
+export { TotalRecordsError, totalRecords } from './analytics/totals.js';
 export * from './figures/index.js';
 export { compareVersions } from './app/version.js';
 export type { GenericLaunchSubject, ResolvedRowLaunch } from './actions.js';

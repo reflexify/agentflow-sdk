@@ -17,7 +17,10 @@ export const REQUIRED_ENTITIES: Record<string, "user" | "group" | "org_unit"> = 
   "ffffffff-0000-0000-0000-000000000003": "org_unit",
 };
 
-const REFERENCE = /^\$\{(entity|workflow|agent|skill|param|dashboard|document_template|memory_type|memory_relationship):([a-z][a-z0-9_-]*)\}$/;
+const REFERENCE = /^\$\{(entity|workflow|agent|skill|param|dashboard|document_template|memory_type|memory_relationship|app_permission):([a-z][a-z0-9_-]*)\}$/;
+// A permission named by its key, which only a visibility rule takes: the installer writes the installed key there,
+// which is what the viewer's permission list carries.
+const PERMISSION_KEY_REFERENCE = /^\$\{app_permission\.key:([a-z][a-z0-9_-]*)\}$/;
 // A package id as the platform reads it: a prefix of 2 to 16 lower-case letters and digits, a slash, and a name of
 // up to 40 lower-case letters, digits and single hyphens that starts with a letter and does not end with a hyphen.
 export const DEP_REFERENCE = /^\$\{dep:([a-z][a-z0-9]{1,15}\/(?=[a-z0-9-]{1,40}#)[a-z][a-z0-9]*(?:-[a-z0-9]+)*)#entity:([a-z][a-z0-9_]*)\}$/;
@@ -69,6 +72,8 @@ export function translate(value: unknown, where: string, pointer: string, specia
   if (typeof value === "string") {
     const reference = REFERENCE.exec(value) ?? SCOPED_REFERENCE.exec(value);
     if (reference) return sentinel(reference[1]!, reference[2]!, where, pointer);
+    const byKey = PERMISSION_KEY_REFERENCE.exec(value);
+    if (byKey) return `@obj.key:${sentinel("app_permission", byKey[1]!, where, pointer).slice("@obj:".length)}`;
     const dependency = DEP_REFERENCE.exec(value);
     if (dependency) return `@dep:${dependency[1]}#entity:${dependency[2]}`;
     if (value.includes("${")) refuse(where, pointer, `an authoring reference the builder does not know: ${clip(value)}`);

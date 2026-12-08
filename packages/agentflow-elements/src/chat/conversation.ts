@@ -94,8 +94,23 @@ function onReply(c: Conversation, event: ReplyEvent): Conversation {
     case 'abandoned':
       if (parked) return put({ ...reply, shown: 'restUnsent', label: null, resumedSegment: null });
       if (!reply || reply.shown !== 'live') return c;
-      return put(reply.done ? { ...reply, shown: 'unsent' } : null);
+      return put(reply.done && !noticeFor(c.rows, reply.afterPosition) ? { ...reply, shown: 'unsent' } : null);
   }
+}
+
+/** The position of the visitor's last message before `position`, 0 with none. */
+function askedBefore(rows: readonly LoggedMessage[], position: number): number {
+  return rows.reduce((top, r) => (r.author === 'visitor' && r.position < position ? Math.max(top, r.position) : top), 0);
+}
+
+/** The notice at `notice` answers for a reply drawn after `afterPosition`: the reply came after the visitor's message the notice is about. */
+function noticeCovers(rows: readonly LoggedMessage[], notice: number, afterPosition: number): boolean {
+  return afterPosition < notice && afterPosition >= askedBefore(rows, notice);
+}
+
+/** The log holds an `unanswered` notice for a reply drawn after `afterPosition`. */
+function noticeFor(rows: readonly LoggedMessage[], afterPosition: number): boolean {
+  return rows.some((r) => r.notice === 'unanswered' && noticeCovers(rows, r.position, afterPosition));
 }
 
 function onStoredRow(c: Conversation, row: LoggedMessage): Conversation {
@@ -133,7 +148,10 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
         rows: [...c.rows.slice(0, at), row, ...c.rows.slice(at)],
         pending: row.client_message_id === null ? c.pending : c.pending.filter((p) => p.clientId !== row.client_message_id),
       };
-      return onStoredRow(next, row);
+      const stored = onStoredRow(next, row);
+      // The notice says it for a reply to the same message that was never stored, which then shows nothing of its own.
+      if (row.notice !== 'unanswered') return stored;
+      return { ...stored, replies: stored.replies.filter((r) => r.shown !== 'unsent' || !noticeCovers(stored.rows, row.position, r.afterPosition)) };
     }
     case 'reply':
       return onReply(c, action.event);

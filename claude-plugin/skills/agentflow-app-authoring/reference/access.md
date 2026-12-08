@@ -227,6 +227,72 @@ fields, then one group grant per role.
    others, and change nothing. For people a `group_ref` parameter names, add `read` to that group's grant. A person a
    `user_ref` parameter names has no grant of their own: put them in a field of the record, or they cannot read it.
 
+## App permissions
+
+An app may declare permissions of its own, verbs of its work such as "approve an invoice", which the organization's
+administrator gives to roles after the install. **Nobody holds one when the app is installed**, and nothing in the
+package gives one to anyone, so design every use of a permission for the day after the install, when nobody holds it.
+A package names only its own permissions, never another package's or a platform role.
+
+Declare each in its own file, `config/app_permissions/<key>.json`:
+
+```json
+{ "key": "invoice_approve",
+  "label": { "en": "Approve invoices", "vi": "Duyệt hóa đơn" },
+  "description": { "en": "Approve or reject an invoice sent for approval." } }
+```
+
+`key` equals the file name: lower-case letters, digits and single `_`, starting with a letter, up to 40 characters.
+`label` (up to 80 characters) and `description` (up to 500) are maps from language tag to text, which the
+administrator reads on the role page. `"deprecated": true` marks one a release no longer uses. It installs as
+`<prefix>_<name>__<key>`.
+
+A permission is used in four places, and nowhere else:
+
+- **Suggested roles.** The manifest's `suggestedRoles` offers the administrator bundles to create as roles, or to add
+  to roles they have: `[{ "key": "approver", "label": { "en": "Invoice approver" }, "permissions":
+  ["${app_permission:invoice_approve}"] }]`. Each has its own key, a label, and one or more of the package's
+  permissions, none twice.
+- **Who may start a workflow.** `restrictedTo({ groups: ["accountants"], permissions: ["invoice_approve"] })` from
+  `@reflexify/agentflow-app-builder/workflow`, in place of `restricted(...)`, lets the permission's holders start it beside the group's members (a
+  start grant keyed `start_<workflow>_p`). Only a start grant names a permission: an entity's grants never do. A
+  workflow people start runs as `initiator`, so each step runs as the holder who started it (lint's
+  `run_as_not_initiator`), and the holder needs the entity's grants for those steps. An entity grant never goes to a
+  permission, so the package covers its holders only with a grant to everyone or by leaving the entity open (lint
+  warns `start_access_not_granted` otherwise), or the organization grants the operations to the holders' groups after the install. For work a holder
+  may not do, the run writes a value whose record trigger starts a workflow that runs as the service principal
+  (`workflows.md`, "Handing work to the service principal: a record, then a trigger").
+- **Who a Human step asks.** `permissionCandidate("invoice_approve", [{ kind: "group", id: "${param:accountants}" }])`
+  is a candidate: everyone whose roles carry the permission may claim the task. While no active person holds it, the
+  task goes to the fallback, so the fallback is required: the helper refuses an empty one, and `build` refuses a
+  permission candidate in a step whose other candidates reach nobody on a fresh install, as AgentFlow's publish
+  does. Only people are asked; a service principal that holds the permission never is. A Signature step's signer is
+  one person and never names a permission.
+- **Which actions show.** `holdsPermission("invoice_approve")` is the rule
+  `{ "in": ["${app_permission.key:invoice_approve}", { "var": "viewer.permissions" }] }`, for a Human step action's
+  `visibleWhen`, an entity action's `visible_when`, and the record page's `visible_when`: a block's, or a
+  `field_visibility` entry's in a `detail` view's `config.layout` (`entities.md`, "Views"). Combine it with other
+  tests through `and` and `or`. On the record page it only hides: the API still returns the field's value to anyone
+  who may read the record, so a value only holders may read needs the organization to secure the field
+  ("Fields only some people may read"). A Human step's action it hides is refused at
+  submit too. A Human step's `endWhen`, or an escalation's `autoAdvance`, may not take an action a permission
+  gates: AgentFlow refuses the workflow at install, since the engine takes those actions with no viewer to hold it.
+
+`${app_permission:<key>}` names a permission by id, which only those first three places take, and
+`${app_permission.key:<key>}` by key, which only a visibility rule takes. A rule reads the viewer's permissions only
+as `holdsPermission` writes it, with the package's own key or a platform permission's slug (`entity.read`)
+as the needle: `some`, `all` or `none` over the list, an indexed read, a needle read from data, a literal holding
+`__` (which could be another app's installed key) and an expression rule (`{ "expr": … }`) that reads `viewer` are
+refused, by `build`, at upload and by `lint` (`app_permission_reference_invalid`, `app_permission_rule_invalid`).
+So is any visibility rule whose read path is worked out only when it runs. A package that declares a permission or
+suggests a role needs platform `2028.02`, which `build` writes into `minPlatformVersion`.
+
+After the install, the administrator gives each permission to roles (Admin -> Roles, a role, "Installed apps'
+permissions"), or creates the suggested roles. Until then nobody starts a workflow through its permission, a permission
+candidate's task goes to its fallback, and an action a permission gates shows to nobody. Say which permissions to give
+to whom in `README.md` and in the message to the admin (the release skill's `admin-message.md`). In a sandbox, a
+role in `sandbox.json` holds them through `app_permissions` (the release skill's `sandbox-json.md`).
+
 ## What a running app answers
 
 When the installed app is tested as several people: a record outside the caller's record scopes answers

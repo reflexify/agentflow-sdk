@@ -91,6 +91,7 @@ export declare class ComputeTilesError extends Error {
     readonly tile: string;
     constructor(code: 'ENTITY_NOT_FOUND' | 'ENTITY_TWICE' | 'ENTITY_ID_INVALID' | 'MEASURE_UNNAMED' | 'PLACEHOLDER_UNRESOLVED', tile: string, message: string);
 }
+export declare const UUID: RegExp;
 /** Compute tiles the module defines, by its own names: the helper fills missing ids, resolves an entity given by key, and returns each result under its tile's name with `measures` keyed by name. */
 export declare function computeTiles<K extends string>(client: AgentFlowClient, tiles: Record<K, ComputeTile>): Promise<Record<K, ComputedTile>>;
 export {};

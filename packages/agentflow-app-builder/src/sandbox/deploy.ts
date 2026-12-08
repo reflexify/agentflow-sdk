@@ -22,9 +22,11 @@ import { readDependencies, type Dependency } from "./dependencies.js";
 import {
   applyFieldSecurity, outcomeLine, planFieldSecurity, requireFieldSecurityFits, type FieldSecurityOutcome, type FieldSecurityPlan,
 } from "./field-security.js";
+import { liveness, madeElsewhere, requireGone, unseen } from "./liveness.js";
 import { requireParametersFit } from "./parameters.js";
 import {
-  fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, serverSpec, specDigest, type FieldSecuritySpec, type SandboxSpec,
+  declaresRoleAppPermissions, fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, serverSpec, specDigest, type FieldSecuritySpec,
+  type SandboxSpec,
 } from "./spec.js";
 import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, updateState, type SandboxState } from "./state.js";
 
@@ -56,47 +58,6 @@ function packageIdOf({ bytes, id }: Sealed): string {
   if (id !== undefined) return id;
   const manifest = readZip(bytes).get("manifest.json");
   return checkPayload(new Map(manifest ? [["manifest.json", manifest]] : [])).id;
-}
-
-const madeElsewhere = (state: SandboxState, root: string, verb: string): CliError =>
-  new CliError(
-    "SANDBOX_ELSEWHERE",
-    `${STATE_FILE} names a sandbox made on ${state.url}, not ${root}: set AGENTFLOW_URL to ${state.url} to ${verb} it; to start over on ${root}, first run sandbox delete with AGENTFLOW_URL=${state.url}`,
-    [STATE_FILE],
-  );
-
-// AgentFlow answers 404 to a key of another organization, or of a sandbox, too, so the sandbox's own deploy key decides
-// whether it is gone, and only its 401 says so: reading a live one as gone would replace the state file that holds its tokens.
-async function requireGone(platform: Platform, state: SandboxState): Promise<void> {
-  try {
-    await platform.as(state.deploy_key, "the sandbox's deploy key").get("/caller");
-  } catch (error) {
-    if (error instanceof Refusal && error.status === 401) return;
-    throw error;
-  }
-  throw new CliError(
-    "SANDBOX_KEY_MISMATCH",
-    `AGENTFLOW_SANDBOX_KEY sees no sandbox ${state.name} (${state.id}), but the sandbox's own deploy key still works, so AGENTFLOW_SANDBOX_KEY is not a key of the organization that made it (it is another organization's, or a sandbox's own): set AGENTFLOW_SANDBOX_KEY to a key of the organization that made the sandbox; ${STATE_FILE} stays, with the sandbox's tokens`,
-    [STATE_FILE],
-  );
-}
-
-// ROUTE_NOT_FOUND is a deployment without sandboxes, not an answer about this one.
-const unseen = (error: unknown): boolean => error instanceof Refusal && error.status === 404 && error.code !== "ROUTE_NOT_FOUND";
-
-type Liveness = { live: true } | { live: false; word: string };
-
-async function liveness(platform: Platform, state: SandboxState): Promise<Liveness> {
-  let word: string;
-  try {
-    const { body } = await platform.get(`/sandboxes/${encodeURIComponent(state.id)}`);
-    word = typeof body.state === "string" ? body.state : "in an unknown state";
-  } catch (error) {
-    if (!unseen(error)) throw error;
-    await requireGone(platform, state);
-    word = "gone";
-  }
-  return word === "live" ? { live: true } : { live: false, word };
 }
 
 async function installedOnServer(platform: Platform, state: SandboxState, packageId: string): Promise<Deployment | undefined> {
@@ -280,7 +241,13 @@ export async function deploySandbox(values: Values, io: Io): Promise<Outcome> {
   }
   const recorded = previous && !replace ? await reusableRecorded(platform, io, previous, spec, sealed, say) : undefined;
   const warnings = await warnAboutSigning(platform, io, sealed.bytes, say);
-  const upload = { bytes: sealed.bytes, fileName: sealed.fileName, dependencies, fieldSecurity: fieldSecurityOf(spec) };
+  const upload = {
+    bytes: sealed.bytes,
+    fileName: sealed.fileName,
+    dependencies,
+    fieldSecurity: fieldSecurityOf(spec),
+    roleAppPermissions: declaresRoleAppPermissions(spec),
+  };
   if (recorded) {
     say(io.stdout, `installing into sandbox ${recorded.name} (${recorded.id})`);
     try {
@@ -328,7 +295,8 @@ async function upgradeSandbox(values: Values, io: Io, say: Say): Promise<Outcome
   }
   const warnings = await warnAboutSigning(platform, io, bytes, say);
   try {
-    return await installInto(platform, io, state, { bytes, fileName, dependencies, fieldSecurity }, values, say, warnings);
+    const roleAppPermissions = spec ? declaresRoleAppPermissions(spec) : false;
+    return await installInto(platform, io, state, { bytes, fileName, dependencies, fieldSecurity, roleAppPermissions }, values, say, warnings);
   } catch (error) {
     if (!(error instanceof CliError && HELD.test(error.code))) throw error;
     throw new CliError(error.code, `${error.message}${RAISE}`, error.files);
@@ -344,13 +312,20 @@ function fieldSecurityToApply(spec: SandboxSpec, values: Values, io: Io, say: Sa
   return fieldSecurityOf(spec);
 }
 
-type Upload = { bytes: Buffer; fileName: string; dependencies: Dependency[]; fieldSecurity?: FieldSecuritySpec };
+type Upload = {
+  bytes: Buffer;
+  fileName: string;
+  dependencies: Dependency[];
+  fieldSecurity?: FieldSecuritySpec;
+  /** A role in sandbox.json names an app permission, which is given once the app is installed. */
+  roleAppPermissions?: boolean;
+};
 
 async function installInto(
   platform: Platform,
   io: Io,
   state: SandboxState,
-  { bytes, fileName, dependencies, fieldSecurity: member }: Upload,
+  { bytes, fileName, dependencies, fieldSecurity: member, roleAppPermissions }: Upload,
   values: Values,
   say: Say,
   signing: string[],
@@ -456,6 +431,8 @@ async function installInto(
   // Before arming, so no run a trigger starts meets the fields unsecured or a holder without its profile.
   if (plan) await recordObjects();
   const fieldSecurity = plan ? await secureFields(owner, installation, plan) : undefined;
+  // Before arming too, so a run a trigger starts finds the roles holding what sandbox.json gives them.
+  const rolesGiven = roleAppPermissions ? await giveRoleAppPermissions(platform, state.id) : undefined;
   const armed = values["no-arm"] ? { armed: [] } : await arm(owner, installationId);
   installation.armed = armed.armed;
   await record();
@@ -473,6 +450,9 @@ async function installInto(
   const text = [
     `${what} in sandbox ${state.name} (${state.id})`,
     ...(fieldSecurity ? [outcomeLine(fieldSecurity)] : []),
+    ...(rolesGiven
+      ? [`gave ${rolesGiven.length} ${rolesGiven.length === 1 ? "role its" : "roles their"} app permissions from sandbox.json`]
+      : []),
     values["no-arm"] ? "not armed (--no-arm)" : armed.refused ? "not armed: AgentFlow refused, as stderr says" : `armed ${armed.armed.length} triggers`,
   ];
   const installedBefore = was !== undefined || made.status === "installed";
@@ -491,6 +471,7 @@ async function installInto(
       deployment: deployment.body,
       installation,
       ...(fieldSecurity ? { field_security: fieldSecurity } : {}),
+      ...(rolesGiven ? { role_app_permissions: rolesGiven } : {}),
       ...(retired ? { retired } : {}),
       plan_warnings: warnings,
       ...carried,
@@ -510,4 +491,25 @@ async function retiredKeysIfListed(owner: Platform, installationId: string, warn
     if (!(error instanceof Refusal && error.code === "ROUTE_NOT_FOUND")) warn(`warning: could not list the objects the package retired: ${error.message}`);
     return undefined;
   }
+}
+
+/** What the route answered for each role sandbox.json gives an app permission. */
+type GivenRole = { name: string; role_id: string; app_permissions: string[]; added: string[] };
+
+// The parent's key gives what the sandbox recorded at create; a repeat changes nothing.
+async function giveRoleAppPermissions(platform: Platform, sandboxId: string): Promise<GivenRole[]> {
+  let body: Record<string, unknown>;
+  try {
+    ({ body } = await platform.postJson(`/sandboxes/${sandboxId}/role-app-permissions`, {}));
+  } catch (error) {
+    if (error instanceof Refusal && error.status === 404 && error.code === "ROUTE_NOT_FOUND") {
+      throw new CliError(
+        "SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED",
+        "this AgentFlow does not give sandbox roles an app's permissions: upgrade it, or drop app_permissions from the roles in sandbox.json",
+      );
+    }
+    throw error;
+  }
+  if (!Array.isArray(body.roles)) throw platform.unexpected("an answer without roles");
+  return body.roles as GivenRole[];
 }

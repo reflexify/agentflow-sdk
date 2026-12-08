@@ -3,6 +3,7 @@ import { type Grant } from "./entity.js";
 import { type Connections, type EntitySource } from "./invariants.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
+export { APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 export interface WorkflowSource {
     key: string;
     name: string;
@@ -38,6 +39,14 @@ export declare const servicePrincipal: (paramKey: string) => {
 export declare const restricted: (...groupParams: string[]) => {
     mode: string;
     group_ids: string[];
+};
+export declare const restrictedTo: ({ groups, permissions }: {
+    groups?: string[];
+    permissions?: string[];
+}) => {
+    mode: string;
+    group_ids: string[];
+    permission_ids?: string[] | undefined;
 };
 export declare const ref: (value: string) => {
     kind: string;
@@ -139,16 +148,20 @@ export type DestinationUnit = {
 export interface DestinationOptions {
     destinationUnit?: DestinationUnit;
 }
-export declare const create: (id: string, name: string, entity: string, body: unknown, options?: DestinationOptions) => {
+export interface RecordWriteOptions extends DestinationOptions {
+    channelThread?: string;
+}
+export declare function create(id: string, name: string, entity: string, body: unknown, options?: RecordWriteOptions): {
     id: string;
     name: string;
     node_type: string;
     parameters: Record<string, any>;
     settings: Record<string, unknown>;
 };
-export declare function update(id: string, name: string, entity: string, idPath: string, body: unknown, { expect, check }?: {
+export declare function update(id: string, name: string, entity: string, idPath: string, body: unknown, { expect, check, channelThread }?: {
     expect?: unknown;
     check?: unknown;
+    channelThread?: string;
 }): {
     id: string;
     name: string;
@@ -492,7 +505,7 @@ export interface MessageOptions {
     channel?: MessageChannel;
 }
 export declare const EMAIL_CHANNEL_PLATFORM = "2028.02";
-export type MessageChannel = "email" | "sms" | "whatsapp" | "slack" | "teams" | "voice" | "webhook";
+export type MessageChannel = "email" | "sms" | "whatsapp" | "messenger" | "slack" | "teams" | "voice" | "webhook";
 export declare function isOneMailbox(value: string): boolean;
 export type MessageAuthor = "agent" | "person" | "system";
 export declare function message(id: string, name: string, options: MessageOptions, settings?: Record<string, unknown>): {
@@ -518,7 +531,7 @@ export declare const edges: (...triples: [string, string, string][]) => {
     from: string;
     to: string;
 }[];
-export declare const upsert: (id: string, name: string, entity: string, matchKey: string, body: unknown, options?: DestinationOptions) => {
+export declare function upsert(id: string, name: string, entity: string, matchKey: string, body: unknown, options?: RecordWriteOptions): {
     id: string;
     name: string;
     node_type: string;
@@ -538,6 +551,7 @@ interface Around {
     loop: string;
 }
 export declare function checkGraph(where: string, g: any, inBody?: boolean, outer?: Around, pointer?: string, rootWhere?: string): void;
+export declare function checkChannelThreadEntities(where: string, nodes: unknown, sources: ReadonlyMap<string, EntitySource>): void;
 export declare function holdsDeclineRoute(nodes: unknown): boolean;
 export declare const TASK_PAGES_PLATFORM = "2027.02";
 export declare const holdsTaskPage: (graph: unknown) => boolean;

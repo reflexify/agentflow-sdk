@@ -3717,6 +3717,11 @@ var $a = class {
 		idempotent: !1
 	},
 	{
+		method: "POST",
+		path: "/entities/{entity_id}/records/totals",
+		idempotent: !1
+	},
+	{
 		method: "GET",
 		path: "/events",
 		idempotent: !1
@@ -3924,6 +3929,16 @@ var $a = class {
 	{
 		method: "GET",
 		path: "/sandboxes/{sandbox_id}/connections/{connection_id}/sent",
+		idempotent: !1
+	},
+	{
+		method: "POST",
+		path: "/sandboxes/{sandbox_id}/extend",
+		idempotent: !1
+	},
+	{
+		method: "POST",
+		path: "/sandboxes/{sandbox_id}/role-app-permissions",
 		idempotent: !1
 	},
 	{
@@ -4434,7 +4449,7 @@ var qo = {
 };
 //#endregion
 //#region src/version.ts
-var Yo = "0.20.0";
+var Yo = "0.21.0";
 function Xo(e, t) {
 	if (typeof e != "string") return !0;
 	let n = e.split(".").map((e) => Number.parseInt(e, 10) || 0), r = t.split(".").map((e) => Number.parseInt(e, 10) || 0);

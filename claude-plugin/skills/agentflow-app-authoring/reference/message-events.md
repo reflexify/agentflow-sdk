@@ -4,7 +4,7 @@
 
 A `connected_app` trigger on a messaging or email connection starts a run on a `message.*` event. Every field sits under `properties` and is addressed as `properties.<name>`. "Sensitive by default" marks personal data or message content: a run reads it in full, as it reads every field, so copy it only where the people who read it may see it. Empty means absent or null.
 
-`channel` is one of `chat`, `sms`, `whatsapp`, `slack`, `teams`, `voice`, `webhook`, `email`.
+`channel` is one of `chat`, `sms`, `whatsapp`, `messenger`, `slack`, `teams`, `voice`, `webhook`, `email`.
 
 ## Identities
 
@@ -134,6 +134,7 @@ Message failed
 | `outbound_id` | text | no | the message was not sent through a connection by this platform |
 | `reason` | text | no | the provider gives no explanation |
 | `permanent` | boolean | no | the provider does not say whether retrying can help |
+| `parts_confirmed` | number | no | the message was not sent in parts |
 | `channel_data` | object | yes | the channel adds nothing |
 
 ## `message.opted_out`
@@ -209,6 +210,7 @@ An email connection records its events with `channel: "email"`. `from` is the se
 |---|---|---|---|---|---|---|---|
 | `webhook` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `loopback_messaging` | ✓ | ✓ |  |  |  |  | ✓ |
+| `messenger` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | `chat` | ✓ | ✓ |  |  |  |  | ✓ |
 | `resend` | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |
 | `loopback` | ✓ | ✓ |  |  |  |  | ✓ |

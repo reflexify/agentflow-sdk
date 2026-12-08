@@ -255,6 +255,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
     readonly path: "/entities/{entity_id}/records/stats";
     readonly idempotent: false;
 }, {
+    readonly method: "POST";
+    readonly path: "/entities/{entity_id}/records/totals";
+    readonly idempotent: false;
+}, {
     readonly method: "GET";
     readonly path: "/events";
     readonly idempotent: false;
@@ -421,6 +425,14 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
 }, {
     readonly method: "GET";
     readonly path: "/sandboxes/{sandbox_id}/connections/{connection_id}/sent";
+    readonly idempotent: false;
+}, {
+    readonly method: "POST";
+    readonly path: "/sandboxes/{sandbox_id}/extend";
+    readonly idempotent: false;
+}, {
+    readonly method: "POST";
+    readonly path: "/sandboxes/{sandbox_id}/role-app-permissions";
     readonly idempotent: false;
 }, {
     readonly method: "POST";

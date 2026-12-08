@@ -95,7 +95,8 @@ nothing. Add `channel` to the declaration:
 - `order` must be a plain `number` field, which the platform fills from the channel thread's own sequence. An
   `auto_number` or a datetime is refused on a bound conversation.
 - Neither entity may require unit classification, and every required field of either has a default, a role or a
-  `fill`, since the platform's insert supplies nothing else. To limit who reads a conversation by unit, give the
+  `fill`, since the platform's insert supplies nothing else. A thread entity whose required fields nothing on the
+  platform can fill takes `thread_record: "app"` instead ("The app creates the thread record", below). To limit who reads a conversation by unit, give the
   thread entity a reference field to Units with a `field` record scope on it, and the messages entity a
   `parent_field` scope through its reference to the thread record (`access.md`, "Record scopes"), both on the
   people's grants; the automation group's grants stay organization-wide, since the platform leaves the field empty
@@ -131,6 +132,176 @@ and record triggers on the messages entity fire on them, at depth 0 for a custom
 - **A message the app writes itself** with no `order` sorts after what had arrived and before the next platform
   message.
 - **What is not written:** messages from before the binding existed.
+
+#### The app creates the thread record: `thread_record: "app"`
+
+By default the platform creates the thread record on a thread's first message, with the `fill` fields alone, so a
+thread entity with a required field nothing fills cannot be bound. Set `"thread_record": "app"` in `channel` and the
+app's own workflow creates the record instead:
+
+```json
+"channel": {
+  "connections": "${param:channels}",
+  "authors": { "customer": "customer", "agent": "assistant", "person": "staff", "system": "system" },
+  "sent": "sent",
+  "fill": { "delivery": "delivery" },
+  "thread_record": "app"
+}
+```
+
+- **The value** is `"platform"` (the default; leave it out) or `"app"`; `build` refuses anything else.
+- **No thread fill.** `fill` names only `delivery`, on the messages entity, which the platform still writes.
+  `channel`, `customer`, `customer_name` and `continues` are refused (`build` at `/conversation/channel/fill/<member>`,
+  AgentFlow with `entity.conversation_channel_invalid`): the app sets its own fields. The platform writes nothing into
+  an app's thread record, so `CONVERSATION_FIELD_PLATFORM_OWNED` never applies to it, and the app may change any of
+  its fields later.
+- **The thread entity's required fields and unit classification are the app's.** Its own step creates and files the
+  record under the ordinary checks, so the thread entity may have required fields with no default and may require
+  unit classification (the step's `destinationUnit`, `steps.md`). The messages entity is judged as before: every
+  required field has a default, a role or `delivery`, and no unit classification.
+- **Until a record is linked, the thread's messages are held.** They are not written anywhere, and a start whose
+  Start takes the thread entity waits for them (`waiting_for_conversation`).
+- **The link is an Entity Record step's `channelThread`** (`workflows.md`, "A conversation whose app creates its
+  thread records"): a `create` (or `update`, `upsert`) of one record of the thread entity with
+  `channelThread: "{{ trigger.channel_thread_id }}"` links the record to the message's thread in the step's own
+  transaction and writes the held messages into it. A package needs one such step, in a workflow a message starts, for
+  each app-mode conversation; without it every message is held and then given up. A run that sends the first message
+  itself links the thread its send went on with `channelThread: "{{ nodes.<id>.output.channel_thread_id }}"` ("A
+  conversation that begins with the app's own message", below), which covers only threads the app's sends went on, so
+  a customer who writes first still needs the opening workflow.
+- **Two workflows.** An opening workflow that `message.received` starts, whose Start takes no entity, creates the
+  record with `channelThread` and answers nothing; the answering workflow, whose Start takes the thread entity, waits
+  for that link and then answers the whole conversation as on any bound conversation. Answering in the opening
+  workflow too sends the first burst two answers (`workflows.md` has both workflows and the pitfalls).
+
+**A business record that outlives one thread, or needs what a first message lacks.** A record holds one thread ever
+(below), so after a thread closes the customer's next message opens a new thread that needs a new record. When the
+business record (a project, a case) must keep every conversation, or has required fields no first message gives,
+do not make it the thread entity: bind the conversation to a small entity of its own (channel, customer, and an
+optional reference to the business record). The opening workflow creates one such record per thread at once; when
+`continues_record_id` names the previous thread's conversation record, it reads that record with a `get` and copies
+its reference to the business record, and otherwise leaves it for a later step or a person to set. A proactive run's
+link step sets it from the record the run works on. To show a business record's conversations on its page, declare
+the reference's `inverse_key` and give the conversation entity a list view: the generated page then has a related
+list, and a `detail` view the package ships places `{ "kind": "related_list", "inverse_key": …, "view_ids": [ … ] }` itself,
+naming the conversation entity's list view.
+
+**The values the platform used to fill.** They stay on the platform's thread, and the trigger carries them, so copy
+what the app wants in the creating step's body, as ordinary values:
+
+| platform fill | what to write in the `create` |
+|---|---|
+| `channel` | `tpl("{{ trigger.channel }}")` |
+| `customer` | on website chat, `tpl("{{ trigger.from.verified.email or trigger.channel_data.given_email }}")` (the visitor's verified email, else the one they gave; `trigger.from_value` there is the visitor's id, not an address); elsewhere `ref("trigger.from_value")`, the sender's address or number |
+| `customer_name` | `ref("trigger.from.display")` |
+| `continues` | not in the `create`: the step's output `continues_record_id` (below), written by an `update` after it |
+
+`continues_record_id` is the live record of the same entity linked to the closed thread this one continues (a
+returning customer, or a conversation reopened after an idle close). Only the run started by the thread's **opening**
+message carries it: a thread does not store what it continues, so a later message's run reads `null` whether its
+step created the record or found it. Read it with a Decision on `nodes.<step>.output.continues_record_id` and set the
+app's own reference with an `update`. It is also `null` when the continued thread has no live record yet, as when that
+thread's own opening run is still queued: nothing fills it in later.
+
+**What a `create` with `channelThread` returns.** The step's output is `{ created, record, continues_record_id }`.
+
+- `created: false`: the thread already has a live record, and the step wrote nothing; `record` is that record, read
+  as a get reads it (cut to the fields the run may read). Every message after the first starts a run whose `create`
+  finds the record this way, and the thread's lock means a burst of messages makes one record, not several. To change
+  the found record, follow with an `update`.
+- **A step retried after its commit also reports `created: false`** and the same record. So a branch on `created`
+  (an assignment, a notification) is skipped on a retry rather than repeated, and may, rarely, not run at all.
+- **Use `create`, not an `upsert` keyed by the customer.** A record belongs to one thread, ever: a thread linked to
+  another live record refuses the `update` or `upsert` with `ENTITY_RECORD_THREAD_HAS_RECORD`, and a record that
+  already holds another thread's messages refuses the link with `CONVERSATION_RECORD_HAS_THREAD`. A returning
+  customer's new thread gets a new record, chained to the old one by `continues_record_id`.
+- **A deleted record counts as none**: the next message is held again, and the next run's `create` makes a new record
+  holding it.
+
+**When nothing links.** A held message whose start reaches its deadline (the deployment's gap wait, 120 s by default),
+or whose thread closes, is given up: the start that takes the thread entity is skipped `conversation_write_failed`, and
+needs attention lists the message as `no_record` (a person's retry is refused: there is nothing to write it into). A
+record linked later still writes it and starts the skipped run again, so a slow opening run loses nothing; one that
+never links leaves `no_record` until the thread's purge. Acknowledging the `conversation:` entry drops a closed
+thread's `no_record` messages for good, even if an opening run still queued would have linked them. At most 200
+messages wait on one thread: past that the oldest is dropped, never written, and its start never runs.
+
+**A conversation that begins with the app's own message.** A proactive text or email starts with a Message step's
+`to`. Link its thread in the same run, in the step right after the send: a `create` (or `update`, `upsert`) with
+`channelThread: "{{ nodes.<id>.output.channel_thread_id }}"`, `<id>` being the Message step (`workflows.md`, "A
+conversation that begins with the app's own message", has the workflow). The record then holds the proactive message
+from the start, and the customer's answers are written into it. Without the link the message waits, held, and so do
+the answers, until the thread closes and all of them are given up as `no_record`.
+
+- **What the step must name.** A Message step of the same graph whose only recipient is `to`: one with no
+  `channelThread` and no `conversation`. Only `channel_thread_id` is read, never its old name `thread_id`, and the
+  step id holds only letters, digits and `_` (minijinja reads a hyphen as a minus sign). The send runs before the link
+  on every path from the Start, and the two sit in the same loop or in none; a send on one arm of a Fork with the link
+  after the Join is refused although both arms run, so put the link on the send's own arm. `build` refuses each
+  other case, as publish does (`workflows.md` lists the codes).
+- **Whoever supplies `to` chooses the thread.** `to` is a template, so a run links whichever thread its send went on,
+  not only one it opened, and the link writes that thread's held messages into the run's record. A workflow that
+  callers start, with `to: "{{ input.phone }}"`, lets the caller choose the customer, and so the conversation whose
+  messages land in the record. Where the caller should not choose the customer, take `to` from a record the workflow
+  reads, such as `"{{ subject.record.phone }}"` on a Start that takes the order, never from its start input. Three
+  things bound it: the run really sent on that thread (AgentFlow proves it against the send's own outbound row), the
+  app owns the conversation's binding, and the messages land only in the app's own records under the run's grants.
+- **Which thread a send goes on.** It depends on the channel:
+  - **email**: every `to` send opens a thread of its own, so two proactive emails to one address make two threads and
+    two records. The customer's answer joins the thread when it names the send's Message-ID in `In-Reply-To`, comes
+    from the address the send went to or one it copied, and is addressed to the From the send went out with or its
+    Reply-To; on Resend that Message-ID is the one AgentFlow reads back after the send, and when the read fails an
+    answer to that first email opens a thread of its own;
+  - **a webhook relay, whatever channel it carries, and a sandbox `loopback` on any channel but `messenger` and
+    `whatsapp`**: a `to` send reuses the connection's open thread with its key, `<kind>:<value>`, or
+    `<channel>:<kind>:<value>` when the step names a `channel`. A thread the customer opened has the key the relay
+    sent (`external_key`), or on a loopback the sender's bare address unless `message-in` names `--thread-key`, so a
+    `to` send joins it only when the two keys are the same. A second proactive message to a number whose
+    conversation is still open goes on the same thread, and its `create` finds the first record with
+    `created: false` (an `update` or `upsert` of another record is refused `ENTITY_RECORD_THREAD_HAS_RECORD`: one
+    record per thread);
+  - **Messenger, and a sandbox `loopback` on `messenger` or `whatsapp`**, channels that never let a business open a
+    conversation: `to` only continues the customer's own open thread, which the customer's own message opened, and
+    with none the Message step fails `MESSAGE_REPLY_WINDOW_CLOSED`, as a reply on a thread whose window has closed
+    does. That thread already holds what the customer wrote
+    earlier, and the link writes those messages into the record the proactive run creates. Nothing sends outside
+    that 24-hour window, so to reach such a customer anyway give the Message step
+    `{ error_handling: { strategy: "continue" } }` (`message`'s fourth argument), test
+    `{ "!!": [{ "var": "nodes.<id>.output.outbound_id" }] }` in a Decision after it, and on the other branch send `to`
+    a phone number or email address the record holds, through another connection parameter (`workflows.md`, "When a
+    step fails: an error strategy"). A test run sends nothing, so its `outbound_id` is null and it takes the other
+    branch. A send the step queued inside the window that has closed by the time it posts
+    fails the send, not the step, so no branch catches it.
+- **A customer who answers before the link.** The answer is held on the thread, and a start whose Start takes the
+  thread entity waits for the link, as for any held message. If the app also has an opening workflow, its run on the
+  answer may link the thread first: the two links meet on the thread's lock, and whichever runs second finds the
+  first one's record, `created: false` on a `create`. So link right after the send, and let the opening workflow
+  expect `created: false` on an answer to a proactive message.
+- **A relay posts the customer's answer under the thread's key.** The outbound envelope a webhook relay receives for
+  a `to` send carries the thread's key as `external_key`. The relay must post the customer's answer with that
+  `external_key`, the newest it sent to that customer, or the answer opens a second thread, which an opening workflow
+  links as a new conversation.
+- **The send's connection must carry the binding.** The thread entity's conversation must be bound in app mode on
+  the connection the send went through: name the same `messaging` parameter in the Message step's `connection` as in
+  `channel.connections`. Otherwise the link fails `ENTITY_RECORD_THREAD_NOT_LINKABLE` when it runs; publish does not
+  check it.
+- **When the record lacks the proactive message.** A binding added between the send and the link starts the record at
+  the thread's latest inbound message, so the proactive message is not in it. A send by `author: "system"` on a
+  conversation whose `authors` name no `system` option writes no message record for it. And a send creates a held
+  link for every app-mode entity its app bound on that connection: each other entity keeps the message held until a
+  link of its own, or until the close gives it up.
+- **`continues_record_id` is always `null`** on such a link: no message event names what the thread continues. The run
+  chose `to` from data it holds, so set the app's own chain field from that data.
+- **A test run links nothing.** Its Message step sends nothing and opens no thread, so the link step links nothing
+  and reports `continues_record_id` `null` with the rest of its test-run output; it does not fail. Test the link in a
+  sandbox (the release skill's `sandbox-testing.md`).
+- **The run's own record, read later.** An Agent step after the link reads the conversation by
+  `thread: "{{ nodes.<link>.output.record.id }}"`, as an opening run does.
+
+A Message step's `draft` on a thread with no record fails `MESSAGE_DRAFT_INVALID`: link the record before drafting.
+
+`thread_record` shares `channel`'s platform `2028.02`; an AgentFlow at that month built before the member refuses the
+package at upload with `PACKAGE_BODY_INVALID`.
 
 The workflows a bound conversation starts, what an Agent step reads from it and where each reply sits are in
 `workflows.md`, "A conversation bound to a channel".
@@ -411,9 +582,25 @@ Each view becomes an `entity_view:<entity>/<key>` object. Members: `key`, `name`
   | `timeline` | `start_field`, `end_field` (both required) | date or datetime fields |
   | `inbox` | `sort_field` (required) | a number, date or datetime field |
   | `gallery` | `cover_field` (required) | a file field |
-  | `detail`, `map` | none; no field can fill a `map` yet | |
+  | `detail` | `layout` (optional) | the record page: `rows` of columns of blocks, and `field_visibility`, a list of `{ "field", "visible_when" }` that hides a field in every `fields` block unless its rule is true; a block has its own `visible_when`. AgentFlow checks the field keys and the rules' paths at install; `build` checks only the rules that read app permissions |
+  | `map` | none; no field can fill a `map` yet | |
 
   AgentFlow refuses a view whose role field has the wrong type when the package is installed, not at `lint`.
+  A `detail` view's `layout` is `rows` of `columns` of `blocks`, each block discriminated by `kind`: `fields` (its
+  `fields` are keys, in order, and `columns` 1 or 2), `related_list` (an `inverse_key` and `view_ids`, one to six
+  list views of the child entity, each `${entity_view:<child>/<key>}`; AgentFlow refuses one with none at install,
+  `ENTITY_LAYOUT_RELATED_VIEW_REQUIRED`), `stats`, `callout`, `workflow_panel`, `workflow_tasks`, `activity`,
+  `comments`, `action_bar`, `mentioned_in` and `memory`, among them. Any block takes a `visible_when`:
+
+  ```json
+  { "key": "page", "name": "Job", "type": "detail", "config": { "layout": {
+      "rows": [{ "columns": [
+        { "blocks": [{ "kind": "fields", "fields": ["number", "site", "status", "price", "cost"] }] },
+        { "blocks": [{ "kind": "related_list", "inverse_key": "visits", "view_ids": ["${entity_view:visit/all}"] }, { "kind": "comments" }] }
+      ] }],
+      "field_visibility": [{ "field": "cost", "visible_when": { "in": ["${app_permission.key:sign_off}", { "var": "viewer.permissions" }] } }]
+  } } }
+  ```
 - `columns`: field keys of the entity, including those its `work` seeds. A key that is not a field is
   refused (`nope is not a field of case`).
 - `filters`: a list of `{ "field", "op", "value" }`, **fixed**: each `value` is a literal and is compared as

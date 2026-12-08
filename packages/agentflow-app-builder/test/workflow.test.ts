@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildPackage } from "../src/build.js";
 import { actionObject, CONNECTION_SET_PLATFORM, merge, triggerObject } from "../src/index.js";
 import {
-  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, CONVERSATION_CHANNEL_PLATFORM, checkGraph, EMAIL_CHANNEL_PLATFORM, isOneMailbox, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
+  autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, CONVERSATION_CHANNEL_PLATFORM, checkGraph, holdsConversationReply, EMAIL_CHANNEL_PLATFORM, isOneMailbox, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
   recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
   type CodeOptions, type SigningOptions,
 } from "../src/workflow.js";
@@ -855,9 +855,10 @@ describe("a step's connection is a parameter", () => {
 
     const where = "message step reply#/parameters";
     const send = (extra: Record<string, unknown>) => () => message("reply", "Reply", { connection: "chat", to: "{{ input.to }}", text: "Hi", ...extra });
-    expect(send({ channel: "chat" })).toThrow(`${where}/channel: channel is the channel a message to \`to\` opens, one of email, sms, whatsapp, slack, teams, voice, webhook`);
+    expect(send({ channel: "chat" })).toThrow(`${where}/channel: channel is the channel a message to \`to\` opens, one of email, sms, whatsapp, messenger, slack, teams, voice, webhook`);
     expect(send({ channel: "{{ input.channel }}" })).toThrow(`${where}/channel: `);
     expect(send({ channel: " sms " })).not.toThrow();
+    expect(send({ channel: "messenger" })).not.toThrow();
     expect(send({ replyTo: "desk@acme.example, b@acme.example" })).toThrow(`${where}/replyTo: replyTo is one email address`);
     expect(send({ replyTo: "{{ vars.reply_to }}" })).not.toThrow();
     expect(send({ cc: 7 })).toThrow(`${where}/cc: cc is a template string`);
@@ -1251,6 +1252,134 @@ describe("a reply on a conversation bound to a channel", () => {
     const inLoop = node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel",
       body: asBody(graph("Body", [start(), thread, end("be", "Done")], edges(["b0", "start", "answer"], ["b1", "answer", "be"]))) });
     expect(build([inLoop])).toThrow(`${at_(1, "/body/nodes/1/parameters/conversation/channelThread")}: answer names a channel thread inside a For Each body`);
+  });
+});
+
+describe("an Entity Record step linked to a channel thread", () => {
+  const THREAD = "{{ trigger.channel_thread_id }}";
+  const SENT = "{{ nodes.reach_out.output.channel_thread_id }}";
+  const body = [bind("customer", ref("trigger.from_value"))];
+  const flow = (step: ReturnType<typeof node>) =>
+    graph("Flow", [start(), step, end("z", "Z")], edges(["e1", "start", step.id], ["e2", step.id, "z"]));
+  const notTrigger = (shownValue: string) =>
+    `t names its channel thread as ${shownValue}: name it "${THREAD}" for the message that started the run, or ` +
+    `"{{ nodes.<id>.output.channel_thread_id }}" for the thread a Message step sent on with to (entity_record.channel_thread_not_trigger)`;
+
+  it("create, update and upsert write channelThread, and refuse what publish refuses of it", () => {
+    expect(create("t", "Ticket", "${entity:ticket}", body, { channelThread: THREAD }).parameters).toEqual({
+      id: "t", label: "Ticket", operation: "create", entityId: "${entity:ticket}", body, channelThread: THREAD,
+    });
+    expect(update("t", "Ticket", "${entity:ticket}", "vars.id", body, { channelThread: "{{- trigger.channel_thread_id -}}" }).parameters.channelThread)
+      .toBe("{{- trigger.channel_thread_id -}}");
+    expect(upsert("t", "Ticket", "${entity:ticket}", "code", body, { channelThread: THREAD, destinationUnit: { from: "trigger" } }).parameters)
+      .toMatchObject({ channelThread: THREAD, destinationUnit: { mode: "inherit_trigger" } });
+    expect(create("t", "Ticket", "${entity:ticket}", body, { channelThread: SENT }).parameters.channelThread).toBe(SENT);
+    expect(upsert("t", "Ticket", "${entity:ticket}", "code", body, { channelThread: " {{- nodes.Step_2.output.channel_thread_id -}} " }).parameters.channelThread)
+      .toBe(" {{- nodes.Step_2.output.channel_thread_id -}} ");
+    expect("channelThread" in create("t", "Ticket", "${entity:ticket}", body).parameters).toBe(false);
+    const refused: [string, () => unknown, string][] = [
+      ["another template", () => create("t", "T", "${entity:ticket}", body, { channelThread: "{{ vars.thread }}" }),
+        `create step t#/parameters/channelThread: ${notTrigger('"{{ vars.thread }}"')}`],
+      ["a template with more around it", () => upsert("t", "T", "${entity:ticket}", "code", body, { channelThread: `thread ${THREAD}` }),
+        "upsert step t#/parameters/channelThread: t names its channel thread as"],
+      ["a send's old output name", () => create("t", "T", "${entity:ticket}", body, { channelThread: "{{ nodes.reach_out.output.thread_id }}" }),
+        `create step t#/parameters/channelThread: ${notTrigger('"{{ nodes.reach_out.output.thread_id }}"')}`],
+      ["a step id minijinja reads as a subtraction", () => create("t", "T", "${entity:ticket}", body, { channelThread: "{{ nodes.reach-out.output.channel_thread_id }}" }),
+        `create step t#/parameters/channelThread: ${notTrigger('"{{ nodes.reach-out.output.channel_thread_id }}"')}`],
+      ["a filter on a send's thread", () => create("t", "T", "${entity:ticket}", body, { channelThread: "{{ nodes.reach_out.output.channel_thread_id | string }}" }),
+        `create step t#/parameters/channelThread: ${notTrigger('"{{ nodes.reach_out.output.channel_thread_id | string }}"')}`],
+      ["a conversation check beside it", () => update("t", "T", "${entity:ticket}", "vars.id", body, { check: { step: "answer" }, channelThread: THREAD }),
+        "update step t#/parameters/channelThread: t names a channel thread and checks a conversation: link the record in one step and check the conversation in a later one (entity_record.channel_thread_with_check)"],
+    ];
+    for (const [name, run, refusal] of refused) expect(run, name).toThrow(refusal);
+  });
+
+  it("refuses it on any other operation and inside a For Each body, and takes a blank one as none", () => {
+    expect(() => checkGraph("flow", flow(create("t", "T", "${entity:ticket}", body, { channelThread: THREAD })))).not.toThrow();
+    expect(() => checkGraph("flow", flow(node("t", "T", "entity_record", { operation: "get", entityId: "${entity:ticket}", channelThread: " " })))).not.toThrow();
+    expect(() => checkGraph("flow", flow(node("t", "T", "entity_record", { operation: "update_many", entityId: "${entity:ticket}", filters: [], body, channelThread: THREAD }))))
+      .toThrow("flow#/graph/nodes/1/parameters/channelThread: t is a update_many and names a channel thread: only a create, update or upsert of one record links its record to the thread (entity_record.channel_thread_operation)");
+    const loop = node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel",
+      body: asBody(flow(update("t", "T", "${entity:ticket}", "item.id", body, { channelThread: THREAD }))) });
+    expect(() => checkGraph("flow", graph("Flow", [start(), loop, end("done", "Done")], edges(["e1", "start", "each"], ["e2", "each", "done"]))))
+      .toThrow(
+        "flow#/graph/nodes/1/parameters/body/nodes/1/parameters/channelThread: t names the channel thread of the message that started the run inside a For Each body, " +
+          "which runs for its item and not for that message: link the record in a step outside the loop, or link the thread a Message step of the body sent on (entity_record.channel_thread_in_loop)",
+      );
+  });
+
+  it("links the thread a Message step sent on with to only where the send runs before it in the same lap", () => {
+    type Step = ReturnType<typeof node>;
+    const send = (extra: Record<string, unknown> = {}) =>
+      node("reach_out", "Reach out", "message", { connection: "${param:sms}", to: "{{ input.phone }}", text: "Hi", ...extra });
+    const opens = () => create("link", "Open", "${entity:ticket}", body, { channelThread: SENT });
+    const updates = () => update("link", "Update", "${entity:ticket}", "vars.case", body, { channelThread: SENT });
+    const again = { "==": [{ var: "vars.again" }, true] };
+    // Start, `steps` one after another, then the End `last`.
+    const chain = (last: string, steps: Step[]) => {
+      const ids = ["start", ...steps.map((s) => s.id), last];
+      return graph("Flow", [start(), ...steps, end(last, "Done")], ids.slice(1).map((to, i) => ({ id: `${last}${i}`, from: ids[i]!, to })));
+    };
+    const line = (...steps: Step[]) => chain("z", steps);
+    const wired = (steps: Step[], ...wires: [string, string, string][]) => graph("Flow", [start(), ...steps, end("z", "Z")], edges(...wires));
+    const each = (...steps: Step[]) =>
+      node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel", body: asBody(chain("be", steps)) });
+    const notSent = (pointer: string) =>
+      `flow#/graph/nodes/${pointer}/parameters/channelThread: link links the thread step reach_out sent on, but reach_out is no Message step of this workflow ` +
+      "that sends to to alone: one that names no channel thread or conversation (entity_record.channel_thread_not_sent)";
+    const notBefore = (pointer: string) =>
+      `flow#/graph/nodes/${pointer}/parameters/channelThread: link links the thread step reach_out sent on, but reach_out does not run before it in the same lap: ` +
+      "some path reaches link without passing reach_out, a Fork's other arm included, or one of the two is in a loop the other is not in. " +
+      "Put the link right after the send, on the same path and in the same loop (entity_record.channel_thread_not_before)";
+    const cases: [string, unknown, string | null][] = [
+      ["after a send to to", line(send(), opens()), null],
+      ["an upsert after a send", line(send(), upsert("link", "Open", "${entity:ticket}", "code", body, { channelThread: SENT })), null],
+      ["a send beside a blank thread", line(send({ channelThread: " " }), opens()), null],
+      ["a reply step", line(send({ to: null, channelThread: THREAD }), opens()), notSent("2")],
+      ["a step replying on a conversation", line(send({ to: null, conversation: "{{ subject.record_id }}" }), opens()), notSent("2")],
+      ["a step naming both to and a thread", line(send({ channelThread: THREAD }), opens()), notSent("2")],
+      ["a step naming both to and a conversation", line(send({ conversation: "{{ subject.record_id }}" }), opens()), notSent("2")],
+      ["a step naming to beside the thread's old name", line(send({ thread: THREAD }), opens()), notSent("2")],
+      ["an Agent step", line(node("reach_out", "Reach out", "agent", {}), opens()), notSent("2")],
+      ["no step", line(opens()), notSent("1")],
+      ["a branch that skips the send",
+        wired([decision("d", "Send?", [when("e2", again), otherwise("e3")]), send(), opens()],
+          ["e1", "start", "d"], ["e2", "d", "reach_out"], ["e3", "d", "link"], ["e4", "reach_out", "link"], ["e5", "link", "z"]),
+        notBefore("3")],
+      ["a send after the step", line(opens(), send()), notBefore("1")],
+      ["a send in a loop the step follows",
+        wired([send(), decision("d", "Again?", [when("e3", again), otherwise("e4")]), opens()],
+          ["e1", "start", "reach_out"], ["e2", "reach_out", "d"], ["e3", "d", "reach_out"], ["e4", "d", "link"], ["e5", "link", "z"]),
+        notBefore("3")],
+      ["a send before a loop holding the update",
+        wired([send(), updates(), decision("d", "Again?", [when("e4", again), otherwise("e5")])],
+          ["e1", "start", "reach_out"], ["e2", "reach_out", "link"], ["e3", "link", "d"], ["e4", "d", "link"], ["e5", "d", "z"]),
+        notBefore("2")],
+      ["a send on one arm of a Fork, the link after its Join",
+        wired([fork("f", "Split", ["e2", "e3"]), send(), setvar("other", "Other", []), join("j", "Meet"), opens()],
+          ["e1", "start", "f"], ["e2", "f", "reach_out"], ["e3", "f", "other"], ["e4", "reach_out", "j"], ["e5", "other", "j"], ["e6", "j", "link"], ["e7", "link", "z"]),
+        notBefore("5")],
+      ["the link on the send's own arm of a Fork",
+        wired([fork("f", "Split", ["e2", "e3"]), send(), opens(), setvar("other", "Other", []), join("j", "Meet")],
+          ["e1", "start", "f"], ["e2", "f", "reach_out"], ["e3", "f", "other"], ["e4", "reach_out", "link"], ["e5", "link", "j"], ["e6", "other", "j"], ["e7", "j", "z"]),
+        null],
+      ["a send and an update in the same loop",
+        wired([send(), updates(), decision("d", "Again?", [when("e4", again), otherwise("e5")])],
+          ["e1", "start", "reach_out"], ["e2", "reach_out", "link"], ["e3", "link", "d"], ["e4", "d", "reach_out"], ["e5", "d", "z"]),
+        null],
+      ["a For Each body sending before its own link", line(each(send(), opens())), null],
+      ["a For Each body naming a send outside it", line(send(), each(opens())), notSent("2/parameters/body/nodes/1")],
+    ];
+    for (const [name, g, refusal] of cases) {
+      if (refusal === null) expect(() => checkGraph("flow", g), name).not.toThrow();
+      else expect(() => checkGraph("flow", g), name).toThrow(refusal);
+    }
+  });
+
+  it("raises the month to the channel conversation's, at any loop depth", () => {
+    expect(holdsConversationReply(flow(create("t", "T", "${entity:ticket}", body, { channelThread: THREAD })))).toBe(true);
+    expect(holdsConversationReply(flow(create("t", "T", "${entity:ticket}", body)))).toBe(false);
+    expect(holdsConversationReply(flow(create("t", "T", "${entity:ticket}", body, { channelThread: " " })))).toBe(false);
   });
 });
 

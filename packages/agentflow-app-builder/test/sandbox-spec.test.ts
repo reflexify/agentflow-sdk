@@ -71,6 +71,7 @@ describe("checkSpec", () => {
     ["a key used twice", (s: any) => { s.units[1].key = "hq"; }, "units[1].key", "`hq` is used twice"],
     ["a parent declared later", (s: any) => { s.units.reverse(); }, "units[0].parent", "`hq` is not an earlier unit"],
     ["a role holding sandbox.create", (s: any) => { s.roles[0].permissions.push("sandbox.create"); }, "roles[0].permissions", "role `Support` may not hold `sandbox.create` in a sandbox"],
+    ["an app permission that names no package", (s: any) => { s.roles[0].app_permissions = ["case_approve"]; }, "roles[0].app_permissions", "`case_approve` must be {package}:{permission key}, as acme/case-desk:case_approve"],
     ["a role named like a built-in", (s: any) => { s.roles[0].name = " Admin "; }, "roles[0].name", "` Admin ` is already a role"],
     ["an undeclared group on a person", (s: any) => { s.people[1].groups = ["sales"]; }, "people[1].groups", "`sales` is not a declared group"],
     ["an owner who is not admin", (s: any) => { s.owner = "agent"; }, "owner", "`agent` must hold the admin role"],
@@ -91,7 +92,7 @@ describe("checkSpec", () => {
     ["a loopback connection with a secret_env", (s: any) => { s.connections[0].kind = "loopback"; }, "connections[0].secret_env", "a loopback connection takes no secret"],
     ["a loopback connection with no from", (s: any) => { s.connections[0] = { key: "mail", kind: "loopback" }; }, "connections[0].settings.from", "a loopback connection needs the address it sends from"],
     ["a loopback channel that is chat", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "chat" }; }, "connections[0].channel", "`chat` is not a loopback channel: website chat is its own `chat` connection kind"],
-    ["a loopback channel AgentFlow does not know", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "fax" }; }, "connections[0].channel", "`fax` is not a channel: write one of sms, whatsapp, slack, teams, voice, webhook"],
+    ["a loopback channel AgentFlow does not know", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "fax" }; }, "connections[0].channel", "`fax` is not a channel: write one of sms, whatsapp, messenger, slack, teams, voice, webhook"],
     ["a loopback with a channel and settings", (s: any) => { s.connections[0] = { key: "sms", kind: "loopback", channel: "sms", settings: { from: "desk@example.com" } }; }, "connections[0].settings", "a loopback connection with a channel takes no settings"],
     ["a channel on another kind", (s: any) => { s.connections[0] = { key: "erp", kind: "sandbox_erp", channel: "sms" }; }, "connections[0].channel", "only a loopback connection takes a channel"],
     ["serves on a connection that is not a loopback", (s: any) => { s.connections[0].serves = ["desk@example.com"]; }, "connections[0].serves", "only a loopback connection takes serves"],
@@ -173,6 +174,13 @@ describe("checkSpec", () => {
     const spec = base();
     spec.connections[0] = { key: "sms", kind: "loopback", channel: "sms" } as any;
     spec.install.parameters.mail = "@connection:sms";
+    expect(checkSpec(spec)).toBeNull();
+  });
+
+  it("accepts a messenger loopback", () => {
+    const spec = base();
+    spec.connections[0] = { key: "fb", kind: "loopback", channel: "messenger" } as any;
+    spec.install.parameters.mail = "@connection:fb";
     expect(checkSpec(spec)).toBeNull();
   });
 

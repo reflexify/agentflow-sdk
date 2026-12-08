@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentObject, skillObject } from "./assets.js";
+import { APP_PERMISSIONS_PLATFORM, appPermissionObject, checkPermissionReferences, holdsAppPermissions, suggestedRolesOf } from "./app-permissions.js";
 import { dashboardObject } from "./dashboard.js";
 import { documentTemplateObject } from "./document-template.js";
 import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles, type ObjectEntry } from "./core.js";
@@ -27,6 +28,7 @@ import {
   actionObject,
   AUTO_NUMBER_FLOOR_PLATFORM,
   CHANNEL_THREAD_PLATFORM,
+  checkChannelThreadEntities,
   checkGraph,
   checkNotify,
   checkWorkflowTools,
@@ -153,7 +155,7 @@ export function actionInputWarnings(sections: Sections): string[] {
   });
 }
 
-export const CONFIG_FOLDERS = ["entities", "entity_extensions", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "code", "build"];
+export const CONFIG_FOLDERS = ["entities", "entity_extensions", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
 const CONFIG_FILES = ["package-manifest.json"];
 const FOLDERS = `the folders are ${CONFIG_FOLDERS.slice(0, -1).join(", ")} and ${CONFIG_FOLDERS.at(-1)}`;
 
@@ -230,7 +232,10 @@ function filesOf(configDir: string, where: string, note: (name: string) => boole
   return files.sort();
 }
 
-const jsonStems = (configDir: string, where: "entities" | "entity_extensions" | "memory_types" | "memory_relationships" | "agents" | "dashboards" | "document_templates"): string[] => {
+const jsonStems = (
+  configDir: string,
+  where: "entities" | "entity_extensions" | "memory_types" | "memory_relationships" | "agents" | "dashboards" | "document_templates" | "app_permissions",
+): string[] => {
   const names = filesOf(configDir, where, isNote, ".json files and notes");
   for (const name of names) if (isSkillFile(name)) refuse(where, "", `${name} is ${SKILLS_HOME}`);
   for (const name of names) if (!name.endsWith(".json")) refuse(where, "", `${name} is not a .json file`);
@@ -341,6 +346,7 @@ export function buildPackage(
   const agents = jsonStems(configDir, "agents");
   const dashboards = jsonStems(configDir, "dashboards");
   const templates = jsonStems(configDir, "document_templates");
+  const permissions = jsonStems(configDir, "app_permissions");
   const params = new Map(source.parameters.map((p) => [p.key, p.type]));
   const connections = new Map(
     source.parameters.filter((p) => p.type === "connection_ref").map((p) => [p.key, { category: p.category, multiple: p.multiple === true }]),
@@ -354,6 +360,7 @@ export function buildPackage(
   const packages = new Set(access.keys());
   const notifications = "notifications" in source ? notificationsOf(source.notifications, "ui" in source) : undefined;
   const sources = new Map(entities.map((key) => [key, entitySource(configDir, key)]));
+  for (const key of permissions) objects.push(appPermissionObject(configDir, key));
   for (const key of entities) {
     const entity = entityObjects(configDir, key, entities, params, sources, connections, packages);
     checkModulePage(sources.get(key)!, "ui" in source, `entities/${key}.json`);
@@ -382,6 +389,7 @@ export function buildPackage(
     checkTaskPages(built.nodes, "ui" in source, `workflow ${workflows[name]!.key}`);
     checkUnitWrites(`workflow ${workflows[name]!.key}`, built.nodes, sources);
     checkSearchFields(`workflow ${workflows[name]!.key}`, built.nodes, sources);
+    checkChannelThreadEntities(`workflow ${workflows[name]!.key}`, built.nodes, sources);
     checkIdFilters(`workflow ${workflows[name]!.key}`, built.nodes);
     sendsNotices ||= holdsNotify(built.nodes);
     builtWorkflows.push([workflows[name]!.key, built]);
@@ -461,7 +469,7 @@ export function buildPackage(
               [
                 order.some((name) => holdsConversationReply(workflows[name]!.graph)),
                 CONVERSATION_CHANNEL_PLATFORM,
-                "a Message step's conversation, draft or answers, or an Agent step's channelThread",
+                "a Message step's conversation, draft or answers, or an Agent or Entity Record step's channelThread",
               ],
               [extensions.length > 0, EXTENSIONS_PLATFORM, "an entity extension"],
               [[...sources.values()].some(usesQueriedByApp), QUERIED_BY_APP_PLATFORM, "a field's queriedByApp"],
@@ -476,10 +484,13 @@ export function buildPackage(
                 "an entity's document contract",
               ],
               [metrics.size > 0, METRICS_PLATFORM, "an entity metric"],
+              [holdsAppPermissions(objects, source.suggestedRoles), APP_PERMISSIONS_PLATFORM, "an app permission or suggestedRoles"],
             ] as [boolean, string, string][]
           ).flatMap(([used, month, cause]) => (used ? [[month, cause] as [string, string]] : [])),
           onRaise,
         );
+      case "suggestedRoles":
+        return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)));
       case "launcher":
         return launcherOf(source.launcher, "ui" in source);
       case "notifications":
@@ -497,6 +508,7 @@ export function buildPackage(
   const manifest = Object.fromEntries(
     MANIFEST_MEMBERS.filter((key) => !OPTIONAL_MEMBERS.has(key) || key in source || key === "exports").map((key) => [key, valueOf(key)]),
   ) as { parameters: { key: string }[]; requires: { entities: { key: string }[] } };
+  checkPermissionReferences(objects);
   checkReferences(objects, manifest);
   return renderFiles(manifest, objects);
 }

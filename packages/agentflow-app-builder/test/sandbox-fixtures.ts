@@ -102,6 +102,7 @@ export function routes(over: Record<string, Route> = {}, keys = { deploy: DEPLOY
     "GET /api/v1/app-installations/inst-1/retired": [keys.owner, { status: 200, json: { objects: [] } }],
     [MINI_DEPLOYMENTS]: [keys.deploy, { status: 200, json: { items: [], next_cursor: null } }],
     "GET /api/v1/caller": [keys.deploy, { status: 200, json: { kind: "service_principal", org_id: SANDBOX } }],
+    [`POST /api/v1/sandboxes/${SANDBOX}/role-app-permissions`]: [PARENT, { status: 200, json: { roles: [] } }],
   };
   return (request) => {
     const name = `${request.method} ${request.path}`;

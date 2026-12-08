@@ -26,7 +26,7 @@ type Field =
   | { list: Struct }
   | { object: Struct; notNull?: true };
 
-const ROLE: Struct = { fields: { name: "string", permissions: "strings" }, required: ["name"] };
+const ROLE: Struct = { fields: { name: "string", permissions: "strings", app_permissions: "strings" }, required: ["name"] };
 const KEYED: Struct = { fields: { key: "string", name: "string" }, required: ["key", "name"] };
 const UNIT: Struct = { fields: { key: "string", name: "string", parent: "optstring" }, required: ["key", "name"] };
 const PRINCIPAL: Struct = {
@@ -111,6 +111,8 @@ const BUILT_IN_ROLES = ["admin", "designer", "viewer"];
 const FORBIDDEN_PERMISSIONS = ["sandbox.create", "deployment.admin", "retention.delete"];
 const MAX_PER_LIST = 100;
 const KEY = /^[a-z][a-z0-9_]{0,31}$/;
+/** A package's permission as a sandbox role names it: the package id, then its key. */
+const APP_PERMISSION_REF = /^[a-z][a-z0-9]*\/[a-z][a-z0-9-]*:[a-z][a-z0-9_]*$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const LISTS = ["roles", "groups", "units", "principals", "connections", "sla_policies", "escalation_policies", "people"] as const;
 
@@ -219,6 +221,14 @@ function checkRoles(roles: Rec[]): { found: Problem | null; declared: Set<string
         return { found: problem(`roles[${i}].permissions`, `role \`${name}\` may not hold \`${permission}\` in a sandbox`), declared };
       }
     }
+    for (const reference of strings(roles[i]!.app_permissions)) {
+      if (!APP_PERMISSION_REF.test(reference)) {
+        return {
+          found: problem(`roles[${i}].app_permissions`, `\`${reference}\` must be {package}:{permission key}, as acme/case-desk:case_approve`),
+          declared,
+        };
+      }
+    }
   }
   return { found: null, declared };
 }
@@ -266,7 +276,7 @@ function isEmailAddress(value: string): boolean {
 export const CONNECTION_KINDS = ["resend", "loopback", "sandbox_erp", "odoo", "chat"] as const;
 const TAKES_NO_SECRET = new Set(["loopback", "sandbox_erp", "chat"]);
 // The channels a messaging loopback may carry: the contract's, but `chat`, which is a connection of its own.
-export const LOOPBACK_CHANNELS = ["sms", "whatsapp", "slack", "teams", "voice", "webhook"] as const;
+export const LOOPBACK_CHANNELS = ["sms", "whatsapp", "messenger", "slack", "teams", "voice", "webhook"] as const;
 const SETTINGS_OWNER: Record<string, Owner> = { resend: "mail", loopback: "mail", odoo: "odoo", chat: "chat" };
 export const EMAIL_KINDS: ReadonlySet<string> = new Set(["resend", "loopback"]);
 
@@ -943,6 +953,11 @@ export function serverSpec(spec: SandboxSpec): SandboxSpec {
   const { dependencies: _dependencies, field_security: _fieldSecurity, ...rest } = spec;
   return rest;
 }
+
+/** Whether a role in the file gives itself an installed app's permission, which
+ *  a deploy applies once the app is installed. */
+export const declaresRoleAppPermissions = (spec: SandboxSpec): boolean =>
+  Array.isArray(spec.roles) && (spec.roles as Rec[]).some((role) => isObject(role) && strings(role.app_permissions).length > 0);
 
 export const specDigest = (spec: SandboxSpec): string => createHash("sha256").update(canonicalJson(serverSpec(spec))).digest("hex");
 

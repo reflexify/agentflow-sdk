@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeStubs, runCli, stub, type Reply, type Seen } from "./http-stub.js";
 import { tempPathFor } from "../src/sandbox/state.js";
 import { readState, updateState, writeState, stateFromCreated, type ChatSession, type SandboxState } from "../src/sandbox/state.js";
-import { appDir, CREATED, DEPLOY, envWith, noSecrets, OWNER, PARENT, SANDBOX, SPEC, writeFixtureState } from "./sandbox-fixtures.js";
+import { appDir, CREATED, CREATED_2, DEPLOY, DEPLOY_2, envWith, noSecrets, OLD, OWNER, OWNER_2, PARENT, SANDBOX, SPEC, writeFixtureState } from "./sandbox-fixtures.js";
 
 afterEach(closeStubs);
 
@@ -124,7 +124,7 @@ describe("sandbox create", () => {
     expect(out.stderr).toMatch(/^SANDBOX_STATE_TRACKED: /);
   });
 
-  it("refuses to overwrite a state file that names a sandbox that has not expired, and replaces an expired one", async () => {
+  it("refuses to overwrite a state file that names a sandbox that has not expired, asking nothing", async () => {
     const server = await stub(() => ({ status: 201, json: CREATED }));
     const dir = appDir();
     writeFixtureState(dir, server.url, { ...CREATED, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
@@ -134,10 +134,56 @@ describe("sandbox create", () => {
       `.agentflow/sandbox.json already names sandbox ${SANDBOX}: pnpm exec agentflow-app deploy --sandbox installs into it; to start over, run pnpm exec agentflow-app sandbox delete first, or pnpm exec agentflow-app deploy --sandbox --replace`,
     );
     expect(server.seen).toEqual([]);
-    writeFixtureState(dir, server.url, { ...CREATED, id: "00000000-0000-4000-8000-000000000000", expires_at: "2020-01-01T00:00:00Z" });
-    const replaced = await runCli(dir, ["sandbox", "create"], { env: envWith(server.url) });
-    expect(replaced.code).toBe(0);
-    expect(JSON.parse(fs.readFileSync(path.join(dir, ".agentflow", "sandbox.json"), "utf8")).id).toBe(SANDBOX);
+  });
+
+  it("asks the server about a state file whose date has passed, and replaces it only when the sandbox is gone", async () => {
+    const notFound: Reply = { status: 404, problem: { type: "NOT_FOUND", detail: "no such sandbox" } };
+    const gone = (word: string) => new RegExp(`^the recorded sandbox ${OLD} is ${word}; making a new one$`, "m");
+    const cases: { name: string; read: Reply; caller?: Reply; code: number; error: RegExp }[] = [
+      { name: "extended past the recorded date", read: { status: 200, json: { id: OLD, state: "live" } }, code: 2, error: /already names sandbox/ },
+      { name: "deleted", read: { status: 200, json: { id: OLD, state: "deleted" } }, code: 0, error: gone("deleted") },
+      { name: "purged and unseen, its deploy key refused", read: notFound, caller: { status: 401, problem: { type: "UNAUTHENTICATED" } }, code: 0, error: gone("gone") },
+      { name: "unseen by this key, its deploy key working", read: notFound, caller: { status: 200, json: { id: "x" } }, code: 1, error: /^SANDBOX_KEY_MISMATCH: / },
+      { name: "in a state this CLI does not know", read: { status: 200, json: { id: OLD, state: "suspended" } }, code: 1, error: /^DEPLOY_UNREACHABLE: .*"suspended", not live, deleted or purged, .*: upgrade @reflexify\/agentflow-app-builder;/ },
+      {
+        name: "not answered, its refusal echoing the recorded secrets",
+        read: { status: 503, problem: { type: "UNAVAILABLE", detail: `busy ${DEPLOY_2} ${OWNER_2}` } },
+        code: 1,
+        error: /UNAVAILABLE: busy \[redacted\] \[redacted\]/,
+      },
+    ];
+    for (const c of cases) {
+      const server = await stub((req: Seen) => {
+        if (req.method === "POST" && req.path === "/api/v1/sandboxes") return { status: 201, json: CREATED };
+        if (req.path === `/api/v1/sandboxes/${OLD}`) return c.read;
+        return req.path.endsWith("/caller") && c.caller ? c.caller : { status: 500, problem: { type: "UNEXPECTED" } };
+      });
+      const dir = appDir();
+      writeFixtureState(dir, server.url, { ...CREATED_2, id: OLD, expires_at: "2020-01-01T00:00:00Z" });
+      const out = await runCli(dir, ["sandbox", "create"], { env: envWith(server.url) });
+      expect(out.code, c.name).toBe(c.code);
+      expect(out.stderr, c.name).toMatch(c.error);
+      noSecrets(out, DEPLOY_2, OWNER_2);
+      const created = server.seen.some((seen) => seen.method === "POST");
+      expect(created, c.name).toBe(c.code === 0);
+      expect(readState(dir)?.id, c.name).toBe(c.code === 0 ? SANDBOX : OLD);
+      expect(server.seen.find((seen) => seen.path === `/api/v1/sandboxes/${OLD}`)?.headers.authorization, c.name).toBe(`Bearer ${PARENT}`);
+      const probe = server.seen.find((seen) => seen.path.endsWith("/caller"));
+      if (c.caller) expect(probe?.headers.authorization, c.name).toBe(`Bearer ${DEPLOY_2}`);
+      else expect(probe, c.name).toBeUndefined();
+    }
+  });
+
+  it("refuses a state file from another deployment whose date has passed, asking nothing", async () => {
+    const server = await stub(() => ({ status: 201, json: CREATED }));
+    const dir = appDir();
+    writeFixtureState(dir, "http://127.0.0.1:9", { ...CREATED, expires_at: "2020-01-01T00:00:00Z" });
+    const out = await runCli(dir, ["sandbox", "create"], { env: envWith(server.url) });
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain(
+      `SANDBOX_ELSEWHERE: .agentflow/sandbox.json names a sandbox made on http://127.0.0.1:9, not ${server.url}: set AGENTFLOW_URL to http://127.0.0.1:9 to replace it`,
+    );
+    expect(server.seen).toEqual([]);
   });
 
   it("passes the server's refusal through with its code", async () => {
@@ -1304,6 +1350,92 @@ describe("sandbox key", () => {
     expect(out.code).not.toBe(0);
     expect(out.stderr).toContain("does not issue sandbox keys");
     expect(readState(dir)!.credentials).toBeUndefined();
+  });
+});
+
+describe("sandbox extend", () => {
+  const LATER = "2027-01-06T03:05:32Z";
+  const OTHER = "00000000-0000-4000-8000-000000000000";
+  const extended = (moved: boolean) => (req: Seen): Reply => ({
+    status: 200,
+    json: { id: req.path.split("/")[4], name: "app", expires_at: LATER, extended: moved },
+  });
+
+  it("pushes the expiry out and writes it into the state file", async () => {
+    const server = await stub(extended(true));
+    const dir = appDir();
+    writeFixtureState(dir, server.url);
+    const before = readState(dir)!;
+    const out = await runCli(dir, ["sandbox", "extend", "--ttl-days", "30"], { env: envWith(server.url) });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toBe(`sandbox app (${SANDBOX}) now expires ${LATER}\n`);
+    expect(server.seen[0]).toMatchObject({ method: "POST", path: `/api/v1/sandboxes/${SANDBOX}/extend` });
+    expect(JSON.parse(server.seen[0]!.body.toString())).toEqual({ ttl_days: 30 });
+    expect(server.seen[0]!.headers.authorization).toBe(`Bearer ${PARENT}`);
+    expect(readState(dir)).toEqual({ ...before, expires_at: LATER });
+    noSecrets(out);
+
+    const json = await runCli(dir, ["sandbox", "extend", "--ttl-days", "30", "--json"], { env: envWith(server.url) });
+    expect(JSON.parse(json.stdout)).toEqual({ id: SANDBOX, name: "app", expires_at: LATER, extended: true, written: true });
+  });
+
+  it("sends no ttl_days without the flag and says when nothing changed", async () => {
+    const server = await stub(extended(false));
+    const dir = appDir();
+    writeFixtureState(dir, server.url);
+    const out = await runCli(dir, ["sandbox", "extend"], { env: envWith(server.url) });
+    expect(out.code, out.stderr).toBe(0);
+    expect(JSON.parse(server.seen[0]!.body.toString())).toEqual({});
+    expect(out.stdout).toBe(`sandbox app (${SANDBOX}) already expires ${LATER}, later than 7 days from now; nothing changed\n`);
+    expect(readState(dir)!.expires_at).toBe(LATER);
+  });
+
+  it("extends the sandbox --id names and leaves a state file for another alone", async () => {
+    const server = await stub(extended(true));
+    const dir = appDir();
+    writeFixtureState(dir, server.url);
+    const before = readState(dir);
+    const out = await runCli(dir, ["sandbox", "extend", "--id", OTHER, "--json"], { env: envWith(server.url) });
+    expect(out.code, out.stderr).toBe(0);
+    expect(server.seen[0]!.path).toBe(`/api/v1/sandboxes/${OTHER}/extend`);
+    expect(JSON.parse(out.stdout)).toEqual({ id: OTHER, name: "app", expires_at: LATER, extended: true, written: false });
+    expect(readState(dir)).toEqual(before);
+  });
+
+  it("explains an AgentFlow without the route and a sandbox that is not live", async () => {
+    for (const [problem, code, says] of [
+      [{ type: "ROUTE_NOT_FOUND", title: "Not Found", status: 404, detail: "no operation matches this path" }, "SANDBOX_EXTEND_UNSUPPORTED", "deploy --sandbox --replace"],
+      [{ type: "SANDBOX_NOT_LIVE", title: "Conflict", status: 409, detail: "the sandbox is not live" }, "SANDBOX_NOT_LIVE", `sandbox ${SANDBOX} is expired or deleted`],
+    ] as const) {
+      const server = await stub(() => ({ status: problem.status, json: problem }));
+      const dir = appDir();
+      writeFixtureState(dir, server.url);
+      const before = readState(dir);
+      const out = await runCli(dir, ["sandbox", "extend", "--ttl-days", "10"], { env: envWith(server.url) });
+      expect(out.code, code).toBe(1);
+      expect(out.stderr).toContain(code);
+      expect(out.stderr).toContain(says);
+      expect(out.stderr).toContain("deploy --sandbox");
+      expect(readState(dir)).toEqual(before);
+    }
+  });
+
+  it("refuses bad flags before calling AgentFlow", async () => {
+    const server = await stub(extended(true));
+    const dir = appDir();
+    writeFixtureState(dir, server.url);
+    for (const ttl of ["0", "31", "abc"]) {
+      const out = await runCli(dir, ["sandbox", "extend", "--ttl-days", ttl], { env: envWith(server.url) });
+      expect(out.code, ttl).toBe(2);
+      expect(out.stderr).toContain("--ttl-days must be a whole number from 1 to 30");
+    }
+    const badId = await runCli(dir, ["sandbox", "extend", "--id", "not-a-uuid"], { env: envWith(server.url) });
+    expect(badId.code).toBe(2);
+    expect(badId.stderr).toContain("--id must be a sandbox id");
+    const missing = await runCli(appDir(), ["sandbox", "extend"], { env: envWith(server.url) });
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toMatch(/^SANDBOX_STATE_MISSING: /);
+    expect(server.seen).toEqual([]);
   });
 });
 

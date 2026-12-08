@@ -1,6 +1,7 @@
 export * from "./core.js";
 export { APP_FILE, buildApp, defineApp, loadApp, type AppDefinition } from "./app.js";
 export { agentObject, skillObject } from "./assets.js";
+export { APP_PERMISSIONS_PLATFORM, appPermissionObject, checkPermissionReferences, suggestedRolesOf } from "./app-permissions.js";
 export { buildPackage, CONFIG_FOLDERS, merge, PLATFORM_FLOOR, writePackage, type BuildOptions, type Sections } from "./build.js";
 export { checkPackage } from "./check.js";
 export { COMMANDS, ERROR_CODES, main, USAGE, type Io } from "./cli.js";

@@ -79,6 +79,8 @@ type Unconfirmed = { error: unknown };
 
 const refusedAs = (error: unknown, code: string) => error instanceof ChatRefusal && error.code === code;
 const identityAlreadySet = (error: unknown) => refusedAs(error, 'CHAT_IDENTITY_ALREADY_SET');
+/** The system row a verification writes with the identity. A notice is a system row too, written for another reason. */
+const isIdentityRow = (row: LoggedMessage) => row.author === 'system' && row.notice === undefined;
 /** A post refused for its body (unreadable, too large, or a text the server does not take), which sending again cannot change. */
 const refusedForGood = (error: unknown) => error instanceof ChatRefusal && [400, 413, 422].includes(error.status);
 /** A lone UTF-16 surrogate, which JSON cannot carry as text, in place of a pair; the pair matches first. */
@@ -579,13 +581,16 @@ export class AgentFlowChat extends HTMLElement {
   #logged(row: LoggedMessage): void {
     const fresh = !this.#conversation.rows.some((r) => r.position === row.position);
     // Before the row is drawn, so a park's line drawn with it is heard after its words.
-    if (fresh && row.author !== 'visitor') this.#announce(`${this.#authorName(row.author, row.author_display)}: ${row.text}`);
+    if (fresh && row.author !== 'visitor') this.#announce(`${this.#authorName(row.author, row.author_display)}: ${this.#rowText(row)}`);
     this.#dispatch({ type: 'logged', row });
     // A logged message leaves the queue, which may let the ones behind it go.
     if (row.client_message_id) this.#pump();
     if (!fresh || row.author === 'visitor') return;
-    if (row.author === 'system' && this.#confirming && row.position > this.#confirming.after) {
+    if (isIdentityRow(row) && this.#confirming && row.position > this.#confirming.after) {
       if (this.#confirming.taken !== 'pending') this.#settle();
+    } else if (row.notice !== undefined) {
+      // No answer is coming, so a later row must not be measured as one.
+      this.#answer = null;
     } else if (row.author !== 'system' && this.#answer) {
       performanceMeasure('agentflow-chat:answered', this.#answer.sent);
       this.#answer = null;
@@ -691,7 +696,7 @@ export class AgentFlowChat extends HTMLElement {
 
   #identityRow(): boolean {
     const confirming = this.#confirming;
-    return confirming !== null && this.#conversation.rows.some((r) => r.author === 'system' && r.position > confirming.after);
+    return confirming !== null && this.#conversation.rows.some((r) => isIdentityRow(r) && r.position > confirming.after);
   }
 
   /** The identity and its system row commit together, so once the log is read a known identity with no row is not this tab's. */
@@ -1228,6 +1233,11 @@ export class AgentFlowChat extends HTMLElement {
     this.#render();
   }
 
+  /** A notice is drawn in the window's words; its stored text is in the connection's first language. */
+  #rowText(row: LoggedMessage): string {
+    return row.notice === 'unanswered' ? this.#t('replyUnanswered') : row.text;
+  }
+
   #authorName(author: Exclude<Author, 'visitor'>, display: string | null): string {
     return display ?? this.#t(AUTHOR_TEXT[author]);
   }
@@ -1322,7 +1332,7 @@ export class AgentFlowChat extends HTMLElement {
     setAttr(node, 'data-draft', reply?.shown === 'live' ? '' : null);
     setAttr(node, 'data-resent', resent ? '' : null);
     slot(node, 'author', 'span', author === 'visitor' ? null : this.#authorName(author, named ?? null));
-    const text = row?.text ?? pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text);
+    const text = row ? this.#rowText(row) : (pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text));
     slot(node, 'text', 'p', text === '' ? null : text);
     slot(node, 'label', 'span', reply?.shown === 'live' && !reply.done ? (reply.label ?? this.#t('working')) : null);
     const queue = this.#queue();

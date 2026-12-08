@@ -37,6 +37,10 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    A trigger only reacts to changes made after it is on (for a created-record trigger, records created after it), so please turn
    them on before anyone creates a record, and tell me when you have: I cannot see from my side whether they are on.
    <Also: share the dashboards <names> with <audience group label>.>
+   <If the app declares permissions:> Please give the app's permissions to the roles of the people who need them:
+   Admin -> Roles, the role, "Installed apps' permissions" (<permission label>: <who>), or create the suggested roles
+   <role labels>. Nobody holds them after the install, so until then <workflow> starts only for <group labels>, its
+   <step> goes to <fallback group label>, and <action> shows to nobody.
    <If an Agent step recalls knowledge:> Please give the agent <agent name> its documents: Admin -> Agents, <agent name>,
    the Knowledge tab, add <which documents>, and once each has finished indexing, Publish. Until then it answers from nothing. Publish it again after a
    document is indexed again: it reads the documents as they were when it was published.
@@ -73,6 +77,9 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
 - **The parameters.** What each one is for is in its `help`; say it again here, because the admin may read your message
   and not the setup page first. The role a group's members need is not derived from the group (`manifest.md` in the
   authoring skill).
+- **The permissions.** An app's permissions install held by no role, and neither the package nor a key can give one
+  (`access.md` in the authoring skill, "App permissions"). A sandbox's roles hold them through `sandbox.json`'s
+  `app_permissions`, so a green sandbox test says nothing about this step: name each permission and who needs it.
 - **The agent's documents.** A package's agent carries no knowledge documents (`lint`'s `agent_profile_knowledge`),
   so an Agent step's `knowledge` block recalls nothing until the organization adds documents to the installed agent
   and publishes it. An upgrade keeps what they published. `sandbox.json` cannot add documents either.

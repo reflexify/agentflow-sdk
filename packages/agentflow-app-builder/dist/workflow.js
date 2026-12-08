@@ -6,8 +6,11 @@ import { grantKey, xEntity } from "./entity.js";
 import { checkConnectionUse, classifiedByUnit, nameableKeysOf, SYSTEM_FIELDS } from "./invariants.js";
 import { openDefect } from "./notifications.js";
 import { RUN_OUTCOME, runOutcomeWatch } from "./run-outcome.js";
+import { appCreatesThreadRecords } from "./conversation.js";
+import { appPermission } from "./app-permissions.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
+export { APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 export const INITIATOR = { policy: "initiator" };
 export const NOBODY = { mode: "restricted", group_ids: [] };
 export const servicePrincipal = (paramKey) => ({
@@ -17,6 +20,13 @@ export const servicePrincipal = (paramKey) => ({
 export const restricted = (...groupParams) => ({
     mode: "restricted",
     group_ids: groupParams.map((p) => `\${param:${p}}`),
+});
+// Start access for the people in group parameters and the people whose roles carry the package's permissions. Each
+// permission becomes a start grant to it, which reaches nobody until an administrator gives the permission to a role.
+export const restrictedTo = ({ groups = [], permissions = [] }) => ({
+    mode: "restricted",
+    group_ids: groups.map((p) => `\${param:${p}}`),
+    ...(permissions.length ? { permission_ids: permissions.map(appPermission) } : {}),
 });
 export const ref = (value) => ({ kind: "reference", value });
 export const tpl = (value) => ({ kind: "template", value });
@@ -163,21 +173,37 @@ function destinationOf(where, options) {
         refuse(where, unitAt, `a unit is a context path or \${param:key}, not ${clip(unit)}`);
     return { destinationUnit: { mode: "unit", unitId: UNIT_PARAMETER.test(unit) ? lit(unit) : ref(unit) } };
 }
-export const create = (id, name, entity, body, options = {}) => node(id, name, "entity_record", {
-    operation: "create",
-    entityId: entity,
-    body,
-    ...destinationOf(`create step ${id}`, options),
-});
-export function update(id, name, entity, idPath, body, { expect, check } = {}) {
+// The record step `id` with its `channelThread`, judged as publish judges the step alone; the graph pass judges the
+// rest.
+function linked(step, channelThread, where) {
+    if (channelThread === undefined)
+        return step;
+    step.parameters.channelThread = channelThread;
+    checkRecordChannelThread(where, "/parameters", step);
+    return step;
+}
+export function create(id, name, entity, body, options = {}) {
+    const where = `create step ${id}`;
+    checkOptions(where, "", options, ["destinationUnit", "channelThread"]);
+    const { channelThread, destinationUnit } = options;
+    const step = node(id, name, "entity_record", {
+        operation: "create",
+        entityId: entity,
+        body,
+        ...destinationOf(where, destinationUnit === undefined ? {} : { destinationUnit }),
+    });
+    return linked(step, channelThread, where);
+}
+export function update(id, name, entity, idPath, body, { expect, check, channelThread } = {}) {
+    const where = `update step ${id}`;
     const p = { operation: "update", entityId: entity, recordIdExpr: ref(idPath), body };
     if (expect) {
-        checkExpectation(`update step ${id}`, expect, false);
+        checkExpectation(where, expect, false);
         p.expect = expect;
     }
     if (check)
         p.conversationCheck = check;
-    return node(id, name, "entity_record", p);
+    return linked(node(id, name, "entity_record", p), channelThread, where);
 }
 // `q` narrows the records it updates to those holding the words, as a search's does. Only a search takes a mode.
 export const updateMany = (id, name, entity, filters, body, { q } = {}) => node(id, name, "entity_record", {
@@ -748,7 +774,7 @@ export const MESSAGE_PLATFORM = "2027.08";
 // an email connection with its cc, subject, replyTo and channel. An older build records email as email.*, so a
 // message.* trigger on an email connection never starts there, and it drops the four members.
 export const EMAIL_CHANNEL_PLATFORM = "2028.02";
-const MESSAGE_CHANNELS = ["email", "sms", "whatsapp", "slack", "teams", "voice", "webhook"];
+const MESSAGE_CHANNELS = ["email", "sms", "whatsapp", "messenger", "slack", "teams", "voice", "webhook"];
 const literalTemplate = (value) => !value.includes("{{") && !value.includes("{%");
 // Whether a Reply-To written out is one mailbox, as AgentFlow's Email step and Message step read it: an address, or a
 // display name and an address in angle brackets, whose local part has no stray dot and whose domain has a dot and is
@@ -875,8 +901,8 @@ export function holdsMessage(graph) {
     return found;
 }
 // Whether any step, at any loop depth, is a Message step that names a conversation, a draft or the Agent step it
-// answers, or an Agent step that reads the conversation through the trigger's channel thread: a build before
-// CONVERSATION_CHANNEL_PLATFORM drops each.
+// answers, an Agent step that reads the conversation through the trigger's channel thread, or an Entity Record step
+// that links its record to a channel thread: a build before CONVERSATION_CHANNEL_PLATFORM drops each.
 export function holdsConversationReply(graph) {
     let found = false;
     eachNode(graph, (node) => {
@@ -886,6 +912,8 @@ export function holdsConversationReply(graph) {
         if (node.node_type === "message" && ["conversation", "draft", "answers"].some((member) => p[member] != null))
             found = true;
         if (node.node_type === "agent" && isObject(p.conversation) && p.conversation.channelThread != null)
+            found = true;
+        if (node.node_type === "entity_record" && typeof p.channelThread === "string" && p.channelThread.trim() !== "")
             found = true;
     }, "");
     return found;
@@ -1324,14 +1352,20 @@ export function holdsExpectEach(graph) {
     return found;
 }
 export const edges = (...triples) => triples.map(([id, from, to]) => ({ id, from, to }));
-export const upsert = (id, name, entity, matchKey, body, options = {}) => node(id, name, "entity_record", {
-    operation: "upsert",
-    entityId: entity,
-    matchBy: "key",
-    matchKey,
-    body,
-    ...destinationOf(`upsert step ${id}`, options),
-});
+export function upsert(id, name, entity, matchKey, body, options = {}) {
+    const where = `upsert step ${id}`;
+    checkOptions(where, "", options, ["destinationUnit", "channelThread"]);
+    const { channelThread, destinationUnit } = options;
+    const step = node(id, name, "entity_record", {
+        operation: "upsert",
+        entityId: entity,
+        matchBy: "key",
+        matchKey,
+        body,
+        ...destinationOf(where, destinationUnit === undefined ? {} : { destinationUnit }),
+    });
+    return linked(step, channelThread, where);
+}
 export function graph(name, nodes, edgeList, transaction) {
     const g = {
         schemaVersion: "1.0",
@@ -1640,6 +1674,29 @@ function upstreamOf(g) {
         return [n.id, seen];
     }));
 }
+// Whether every path of a graph's edges from its Start to `target` passes `step`: with `step` taken out, `target` is no
+// longer reached. A Fork's arm is one such path although every arm runs. Mirrors node_dominates in
+// backend/crates/reflexify-workflows/src/validate.rs.
+function dominates(g, step, target) {
+    if (step === target)
+        return false;
+    const start = g.start || g.nodes.find((n) => n.node_type === "start")?.id;
+    if (start === undefined)
+        return false;
+    if (start === step)
+        return true;
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+        const at = queue.shift();
+        if (at === target)
+            return false;
+        for (const e of g.edges)
+            if (e.from === at && e.to !== step && !seen.has(e.to))
+                seen.add(e.to), queue.push(e.to);
+    }
+    return true;
+}
 // Publish refuses such a path that names a step its graph does not have, as it renders nothing on every run, and one
 // that names a step not upstream of its reader, whose output is not there yet. A loop's body is a graph of its own and
 // reads the steps around the loop as `parent.nodes.<id>`.
@@ -1711,6 +1768,8 @@ export function checkGraph(where, g, inBody = false, outer, pointer = "/graph", 
         if (n.node_type === "agent" && isObject(n.parameters?.conversation)) {
             checkAgentConversation(rootWhere, `${pointer}/nodes/${i}/parameters/conversation`, n, inBody, subjectEntity);
         }
+        if (n.node_type === "entity_record" && isObject(n.parameters))
+            checkRecordChannelThread(rootWhere, `${pointer}/nodes/${i}/parameters`, n, { g, upstream, inBody });
         if (n.node_type === "end") {
             if (mine.size)
                 throw new Error(`${where}: End ${n.id} has outbound edges`);
@@ -1827,6 +1886,99 @@ function checkAgentConversation(where, pointer, n, inBody, subjectEntity) {
         bad("channelThread", "names a channel thread inside a For Each body, whose run has no Start whose entity's conversation it is linked in: name the thread record instead");
     if (!subjectEntity)
         bad("channelThread", "reads the conversation a channel thread is linked in, and the Start declares no entity whose conversation that is: start({ subject: \"${entity:<conversation entity>}\" })");
+}
+// Which thread an Entity Record step's channelThread names, when it is one of the two whole templates a link is
+// resolved through, either side allowed minijinja's whitespace control: the trigger's, or the id of the Message step
+// whose send it links. The id takes letters, digits and _ alone, since minijinja reads a hyphen as a minus sign. Mirrors
+// linked_thread in backend/crates/reflexify-workflows/src/conversation.rs.
+function linkedThread(template) {
+    const m = /^\{\{-?\s*(?:(trigger)\.channel_thread_id|nodes\.([A-Za-z0-9_]+)\.output\.channel_thread_id)\s*-?\}\}$/.exec(template.trim());
+    if (!m)
+        return undefined;
+    return m[1] ? { trigger: true } : { sent: m[2] };
+}
+// Whether `step` names a Message step of the graph whose only recipient is `to`: it names no channel thread (nor
+// `thread`, its old name) and no conversation, either of which a run replies on before it reads `to`. A blank one is
+// none, and a member that is not text does not decode. Mirrors sends_only_to in
+// backend/crates/reflexify-workflows/src/conversation.rs.
+function sendsOnlyTo(g, step) {
+    const m = g.nodes.find((n) => n.id === step);
+    if (m?.node_type !== "message" || !isObject(m.parameters))
+        return false;
+    const p = m.parameters;
+    const none = (v) => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
+    return writtenText(p.to) && none(p.channelThread) && none(p.thread) && none(p.conversation);
+}
+// An Entity Record step's channelThread links the record it writes to a thread the run has: the thread of the message
+// that started it, or the thread a Message step of the same graph sent on with `to`. Publish accepts one of those two
+// whole templates alone, on a create, update or upsert of one record, and never beside a conversationCheck, which
+// locks the thread record before the channel thread while the link locks the channel thread first. The message's
+// thread is never named in a For Each body, whose run is the item's. A send is named only where it runs before the
+// step in the same lap: on every path from the Start, and in the step's own loop or with neither in one, since a step
+// reads a step of its own loop in the current lap and any other at its latest visit; a step is in a loop when it is
+// upstream of itself, and two share one when each is upstream of the other. A blank one is none. `graph` is the graph
+// around the step, which a step alone does not have.
+const CHANNEL_THREAD_OPERATIONS = ["create", "update", "upsert"];
+function checkRecordChannelThread(where, pointer, n, graph) {
+    const p = n.parameters;
+    const thread = p.channelThread;
+    if (thread === undefined || thread === null || (typeof thread === "string" && thread.trim() === ""))
+        return;
+    const bad = (why, rule) => refuse(where, at(pointer, "channelThread"), `${n.id} ${why} (entity_record.${rule})`);
+    const linkedTo = typeof thread === "string" ? linkedThread(thread) : undefined;
+    if (linkedTo === undefined) {
+        return bad(`names its channel thread as ${shown(thread)}: name it "{{ trigger.channel_thread_id }}" for the message that started the run, or ` +
+            `"{{ nodes.<id>.output.channel_thread_id }}" for the thread a Message step sent on with to`, "channel_thread_not_trigger");
+    }
+    if (graph && "trigger" in linkedTo && graph.inBody) {
+        bad("names the channel thread of the message that started the run inside a For Each body, which runs for its item and not for that message: " +
+            "link the record in a step outside the loop, or link the thread a Message step of the body sent on", "channel_thread_in_loop");
+    }
+    if (graph && "sent" in linkedTo) {
+        const { g, upstream } = graph;
+        const step = linkedTo.sent;
+        if (!sendsOnlyTo(g, step)) {
+            bad(`links the thread step ${step} sent on, but ${step} is no Message step of this workflow that sends to to alone: one that names no channel thread or conversation`, "channel_thread_not_sent");
+        }
+        const inLoop = (id) => upstream.get(id)?.has(id) === true;
+        const sameLap = upstream.get(n.id)?.has(step) === true && upstream.get(step)?.has(n.id) === true;
+        if (!dominates(g, step, n.id) || !(sameLap || (!inLoop(step) && !inLoop(n.id)))) {
+            bad(`links the thread step ${step} sent on, but ${step} does not run before it in the same lap: some path reaches ${n.id} without passing ${step}, ` +
+                `a Fork's other arm included, or one of the two is in a loop the other is not in. Put the link right after the send, on the same path and in the same loop`, "channel_thread_not_before");
+        }
+    }
+    const operation = p.operation ?? "get";
+    if (!CHANNEL_THREAD_OPERATIONS.includes(operation)) {
+        bad(`is a ${String(operation)} and names a channel thread: only a create, update or upsert of one record links its record to the thread`, "channel_thread_operation");
+    }
+    if (p.conversationCheck != null) {
+        bad("names a channel thread and checks a conversation: link the record in one step and check the conversation in a later one", "channel_thread_with_check");
+    }
+}
+// Refuses, at any loop depth, an Entity Record step whose channelThread links a record of anything but an entity of the
+// package that is a conversation bound to a channel with thread_record "app": the link has no conversation to join, and
+// as an install's versions skip publish's check, AgentFlow refuses it only when the step runs. That includes an entity
+// of another package or of the organization, since only the app that binds a conversation links its thread records,
+// which AgentFlow's lint refuses at upload. An ${entity:key} naming no entity is left to the reference check.
+export function checkChannelThreadEntities(where, nodes, sources) {
+    eachNode(nodes, (node, pointer) => {
+        if (node.node_type !== "entity_record")
+            return;
+        const { entityId, channelThread } = node.parameters ?? {};
+        if (typeof channelThread !== "string" || channelThread.trim() === "")
+            return;
+        const ownKey = typeof entityId === "string" && entityId.startsWith("@obj:entity:") ? entityId.slice("@obj:entity:".length) : undefined;
+        const own = ownKey === undefined ? undefined : sources.get(ownKey);
+        if (ownKey !== undefined && (!own || appCreatesThreadRecords(own)))
+            return;
+        const here = at(at(pointer, "parameters"), "channelThread");
+        if (own) {
+            refuse(where, here, `${node.id} links its record to a channel thread, and entity:${own.key} is not a conversation bound to a channel whose app creates its thread records: ` +
+                `set conversation.channel.thread_record to "app" on it, or leave channelThread out (entity_record.channel_thread_not_app)`);
+        }
+        refuse(where, here, `${node.id} links its record to a channel thread, and the entity it writes, ${shown(entityId)}, is not this package's: only the app that binds an entity's conversation links its thread records. ` +
+            `Leave channelThread out, or link a record of an entity of this package whose conversation.channel.thread_record is "app" (thread_record_not_app)`);
+    }, "/graph/nodes");
 }
 // Publish refuses a step id the workflow already uses, in the same graph or in a loop's body at any depth: in one
 // graph a run only ever runs the first of the two, and the designer finds a step by its id alone.
@@ -2341,7 +2493,7 @@ export function startGrants(w) {
     if (w.start_access.mode !== "restricted") {
         refuse(where, "/start_access/mode", "a package cannot let everyone start a workflow");
     }
-    return w.start_access.group_ids.map((id, i) => {
+    const groups = w.start_access.group_ids.map((id, i) => {
         const pointer = at("/start_access/group_ids", i);
         return {
             key: grantKey(`start_${w.key}${i ? `_${i + 1}` : ""}`, `workflow ${w.key}`, "the workflow key", where, pointer),
@@ -2349,6 +2501,28 @@ export function startGrants(w) {
             workflow: `@obj:workflow:${w.key}`,
         };
     });
+    const permissionIds = w.start_access.permission_ids;
+    if (permissionIds === undefined)
+        return groups;
+    if (!Array.isArray(permissionIds))
+        refuse(where, "/start_access/permission_ids", "must be a list of the package's permissions, each ${app_permission:<key>}");
+    const named = [];
+    const permissions = permissionIds.map((id, i) => {
+        const pointer = at("/start_access/permission_ids", i);
+        const to = translate(id, where, pointer);
+        if (typeof to !== "string" || !to.startsWith("@obj:app_permission:")) {
+            refuse(where, pointer, "must be one of the package's permissions, written ${app_permission:<key>}, which appPermission(<key>) writes");
+        }
+        if (named.includes(to))
+            refuse(where, pointer, `${to.slice("@obj:".length)} is listed twice`);
+        named.push(to);
+        return {
+            key: grantKey(`start_${w.key}_p${i ? i + 1 : ""}`, `workflow ${w.key}`, "the workflow key", where, pointer),
+            to,
+            workflow: `@obj:workflow:${w.key}`,
+        };
+    });
+    return [...groups, ...permissions];
 }
 export function triggerObject(name, trigger, workflowKeys, connections = new Map()) {
     const where = `trigger ${name}`;

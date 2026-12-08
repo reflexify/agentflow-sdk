@@ -18,7 +18,7 @@ you do not know it yet, ask your org admin.
   already has it:
 
 ```bash
-pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/agentflow-app-builder"
+pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder"
 ```
 
 - Two pnpm settings in the project's `pnpm-workspace.yaml`, which `init` writes:
@@ -38,7 +38,7 @@ In a project, run the CLI through the package scripts (`pnpm build`, `pnpm check
 ## Starting a project: `init`
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 cd my-app && pnpm install && pnpm build
 ```
@@ -225,7 +225,7 @@ The admin may finish what your answers leave open (a binding, a feature, a clien
 
 ## Testing in a sandbox: `deploy --sandbox`
 
-A sandbox is a disposable organization AgentFlow makes for you: its own people, groups and settings, nothing shared with your real organization, and no admin to approve the install, because the sandbox's owner does. It is deleted when its time to live ends (7 days; `sandbox create --ttl-days` sets 1 to 30). A test acts as the sandbox's people. A real person never signs in to it under their own account.
+A sandbox is a disposable organization AgentFlow makes for you: its own people, groups and settings, nothing shared with your real organization, and no admin to approve the install, because the sandbox's owner does. It is deleted when its time to live ends (7 days; `sandbox create --ttl-days` sets 1 to 30, and `deploy --sandbox` takes no `--ttl-days`). `agentflow-app sandbox extend --ttl-days <n>` pushes a live sandbox's end to at least `<n>` days from now without recreating it, and never brings it earlier; it writes the new end into `.agentflow/sandbox.json` when that file names the sandbox, and `--id <id>` extends one this folder does not record. When someone extended it from elsewhere, this folder's date is stale: `sandbox extend` here brings it up to date. AgentFlow, not the file, says whether a sandbox is live: only `sandbox create` trusts the file's date, refusing while it is ahead and asking AgentFlow once it has passed. A sandbox that expired or was deleted cannot be extended (`SANDBOX_NOT_LIVE`): `agentflow-app deploy --sandbox` makes a new one. A test acts as the sandbox's people. A real person never signs in to it under their own account.
 
 **`sandbox.json`**, at the project's root and committed, declares those people and the install's answers (every member and rule: `reference/sandbox-json.md`; `agentflow-app sandbox check` validates it offline and needs no key). One role, one group, two people and one parameter:
 
@@ -252,7 +252,7 @@ A sandbox is a disposable organization AgentFlow makes for you: its own people, 
 1. `agentflow-app sandbox check`.
 2. `agentflow-app deploy --sandbox` (`--file <afpkg>` uploads a package sealed elsewhere; `--no-arm` leaves the triggers off). It runs, one line each:
    - refuses a stale `package/` (`PACKAGE_STALE`) and seals it in memory with a key made for this deploy, so you need no sealing key;
-   - installs into the sandbox the state file names, when it is live: one `sandbox create` made, or a deploy left without the app (a refused approve). It deletes no sandbox. It refuses one that already holds the package, as the sandbox's own deploy key lists the package's deployments (`SANDBOX_HOLDS_PACKAGE`: use `--upgrade` or `--replace`, below), and one made from a `sandbox.json` that has changed since, because an install into it sends the answers recorded when it was made (`SANDBOX_SPEC_CHANGED`: use `--replace`). A state file an older SDK wrote recorded no `sandbox.json` to compare with, so the CLI says so and installs. With no state file, or when its sandbox expired or was deleted (which it says), it creates the sandbox from `sandbox.json` and writes the state file. AgentFlow answers `404` to a key of another organization, or of a sandbox, too, so the sandbox's own deploy key decides whether it is gone: only its `401` on `GET /caller` says so. While that key still works, every form refuses `SANDBOX_KEY_MISMATCH` and keeps the state file, and any other answer (a `403`, a `5xx`) or none at all stops the deploy with the file kept. After a refused plan or approve the sandbox holds that upload, so a fix under the same `version` is refused `APP_PACKAGE_VERSION_EXISTS`: raise `version`, or use `--replace`;
+   - installs into the sandbox the state file names, when it is live: one `sandbox create` made, or a deploy left without the app (a refused approve). It deletes no sandbox. It refuses one that already holds the package, as the sandbox's own deploy key lists the package's deployments (`SANDBOX_HOLDS_PACKAGE`: use `--upgrade` or `--replace`, below), and one made from a `sandbox.json` that has changed since, because an install into it sends the answers recorded when it was made (`SANDBOX_SPEC_CHANGED`: use `--replace`). A state file an older SDK wrote recorded no `sandbox.json` to compare with, so the CLI says so and installs. With no state file, or when its sandbox expired or was deleted (which it says), it creates the sandbox from `sandbox.json` and writes the state file. AgentFlow answers `404` to a key of another organization, or of a sandbox, too, so the sandbox's own deploy key decides whether it is gone: only its `401` on `GET /caller` says so. While that key still works, every form refuses `SANDBOX_KEY_MISMATCH` and keeps the state file, and any other answer (a `403`, a `5xx`, a sandbox state it does not know) or none at all stops the deploy with the file kept. After a refused plan or approve the sandbox holds that upload, so a fix under the same `version` is refused `APP_PACKAGE_VERSION_EXISTS`: raise `version`, or use `--replace`;
    - uploads each package `sandbox.json`'s `dependencies` names (such as a sealed `rfx/erp-core`), then the package, and requests the install with the sandbox's deploy key;
    - plans and approves as the owner, with the defaults above added, and prints each warning of the plan (`warning: <code>: …`, such as an agent's read limit a step does not cover; they never stop the install);
    - waits for the install, at most 300 s (`DEPLOY_STALLED`), printing nothing after `installing; this usually takes a minute or two` until `installed` (and how long a run takes after it: `reference/sandbox-testing.md`, "How long a sandbox run takes"), then applies `sandbox.json`'s `field_security` as the owner (with `--no-arm` too: it secures the fields it names and creates or replaces each profile it names, `field security: …`; `reference/sandbox-json.md`, "Field security"), arms every trigger and records the installation and its objects by key;

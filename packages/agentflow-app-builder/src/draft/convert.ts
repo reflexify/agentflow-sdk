@@ -16,7 +16,7 @@ import { actionSource, publishOrder, triggerSource, workflowSource } from "./sec
 import { unsupported } from "./unsentinel.js";
 
 const BUILDER = "@reflexify/agentflow-app-builder";
-const HANDLED = new Set(["entity", "entity_field", "entity_view", "entity_metric", "form", "workflow", "trigger", "entity_action", "agent", "skill", "dashboard", "document_template", "memory_type", "memory_relationship"]);
+const HANDLED = new Set(["entity", "entity_field", "entity_view", "entity_metric", "form", "workflow", "trigger", "entity_action", "agent", "skill", "dashboard", "document_template", "memory_type", "memory_relationship", "app_permission"]);
 
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const moduleText = (name: string, value: unknown): string => `export const ${name} = ${JSON.stringify(value, null, 2)};\n`;
@@ -126,6 +126,7 @@ function projectOf(draft: Draft): Map<string, string | Buffer> {
   for (const key of draft.keys("memory_relationship")) {
     out.set(`config/memory_relationships/${key}.json`, json(memoryRelationshipSource(draft, key)));
   }
+  for (const key of draft.keys("app_permission")) out.set(`config/app_permissions/${key}.json`, json({ key, ...draft.take(`app_permission:${key}`) }));
   for (const key of draft.keys("agent")) out.set(`config/agents/${key}.json`, json(agentSource(draft, key)));
   for (const key of draft.keys("skill")) out.set(`config/skills/${key}.SKILL.md`, skillFile(draft, key));
   for (const key of draft.keys("dashboard")) out.set(`config/dashboards/${key}.json`, json(dashboardSource(draft, key)));

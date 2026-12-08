@@ -1,6 +1,7 @@
 import { at, clip, REQUIRED_ENTITIES } from "../core.js";
 import { CliError } from "../errors.js";
-const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship):([a-z][a-z0-9_]*)$/;
+const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship|app_permission):([a-z][a-z0-9_]*)$/;
+const PERMISSION_KEY = /^@obj\.key:app_permission:([a-z][a-z0-9_]*)$/;
 const SCOPED_OBJECT = /^@obj:(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)$/;
 const PARAMETER = /^@param:([a-z][a-z0-9_]*)$/;
 export const shown = (value) => clip(JSON.stringify(value) ?? "nothing");
@@ -18,6 +19,9 @@ export function unsentinel(value, where, pointer, special = {}) {
         const object = OBJECT.exec(value) ?? SCOPED_OBJECT.exec(value);
         if (object)
             return `\${${object[1]}:${object[2]}}`;
+        const permissionKey = PERMISSION_KEY.exec(value);
+        if (permissionKey)
+            return `\${app_permission.key:${permissionKey[1]}}`;
         const parameter = PARAMETER.exec(value);
         if (parameter)
             return `\${param:${parameter[1]}}`;

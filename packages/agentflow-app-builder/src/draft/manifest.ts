@@ -102,6 +102,16 @@ function egressSource(egress: unknown): unknown {
   );
 }
 
+// A suggested role's permissions are written `${app_permission:…}`, the form the builder reads.
+function suggestedRolesSource(roles: unknown): unknown {
+  if (!Array.isArray(roles)) return roles;
+  return roles.map((role, i) =>
+    isObject(role) && Array.isArray(role.permissions)
+      ? { ...role, permissions: unsentinel(role.permissions, M, at(at("/suggestedRoles", i), "permissions")) }
+      : role,
+  );
+}
+
 // The inverse of `manifestSource` and `launcherOf`: the builder copies every member but the launcher's
 // object targets as it is, and derives exports, features, objects and grants.
 export function manifestConfig(draft: Draft): Json {
@@ -121,7 +131,14 @@ export function manifestConfig(draft: Draft): Json {
   const config: Json = { configVersion: CONFIG_VERSION };
   for (const key of MANIFEST_MEMBERS) {
     if (ADDED.has(key) || !(key in manifest)) continue;
-    config[key] = key === "launcher" ? launcherSource(manifest.launcher) : key === "egress" ? egressSource(manifest.egress) : manifest[key];
+    config[key] =
+      key === "launcher"
+        ? launcherSource(manifest.launcher)
+        : key === "egress"
+          ? egressSource(manifest.egress)
+          : key === "suggestedRoles"
+            ? suggestedRolesSource(manifest.suggestedRoles)
+            : manifest[key];
   }
   return config;
 }

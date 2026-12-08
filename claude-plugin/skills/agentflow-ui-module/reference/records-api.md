@@ -520,13 +520,20 @@ reads `{ agent: { key: 'acme_cases__helper', name: 'Helper' }, steps: { succeede
 
 ## Counting, and figures over many records
 
+Every record read refuses a member it does not read, with a 400 (`MALFORMED_JSON`) that names it: the body of
+`query`, `count`, `aggregate_records`, `totalRecords` and export, and their `filter` and `scope`. A misspelt `filter`, or
+a typo inside one, is an error rather than a read of every record. Send only the members the generated types list. Two
+exceptions on `aggregate_records`: a metric's `key` is accepted and ignored, and members inside a metric's `group_by`,
+`ratio`, `percentile`, `duration` and `thresholds` are not checked, so a typo there is still dropped.
+
 Count on the server rather than paging records into the browser to count them:
 
 - `POST /entities/{entity_id}/records/count`, body `{ filter }` (the query's `filter`), answers `{ count, capped }`:
   exact up to 100,000, and `capped` past that. One call per figure.
 - `POST /entities/{entity_id}/records/stats` (`aggregate_records`), body `{ filter, metrics, scope? }`, totals the
   records `query` lists with the same `filter`, so a figure beside a list agrees with it. Use it for figures over what
-  the module shows: a sum of a number field, an average, a count per status. `scope: { parent_entity_id, record_id,
+  the module shows: a sum of a number field, an average, a count per status. For a report, totals split by more than
+  one key or by month, or a sum that must be exact over any number of records, use `totalRecords` (next bullet). `scope: { parent_entity_id, record_id,
   inverse_key }` limits it to one record's children, the way the record page's related list reads them, for an
   order's line total.
   - Send 1 to 8 `metrics`, each `{ id, fn, field? }`. `id` is a UUID of your choosing, and the answer comes back
@@ -545,7 +552,8 @@ Count on the server rather than paging records into the browser to count them:
     with the same filter still answer. Every other answer has no `unavailable`.
   - It measures at most 20,000 records, the ones with the lowest ids. Past that `capped` is `true` and every figure
     covers only those, so show it as partial: a capped `avg` or `median` is a sample. For a figure over a larger or
-    growing entity, use a tile with a date window (next bullet), which no cap cuts unless the deployment sets one.
+    growing entity, use `totalRecords` (next bullet), which has no cap, or a tile with a date window, which no cap
+    cuts unless the deployment sets one.
   - A metric over a field the person may not read is a 422 (`ENTITY_SENSITIVE_FILTER_DENIED`) that names the field.
     On the app's own site a field the package may not read is answered as one the entity does not have (422,
     `ENTITY_FIELD_NOT_FOUND`): list it in the package's access to total it. Through an app's token the
@@ -553,6 +561,97 @@ Count on the server rather than paging records into the browser to count them:
   - On the app's own site the operation needs an AgentFlow release that serves it to apps. One that does not answers
     `403 ENDPOINT_NOT_PUBLIC`, and no platform month tells them apart (`pitfalls.md`, "Every total is refused"). Inside
     AgentFlow the module calls as the person and reached it already.
+- **A report is `totalRecords`**: a trial balance, a P&L by month, aging, a pivot. `totalRecords(host.api, entity,
+  request)` sends `POST /entities/{entity_id}/records/totals` (`total_records`) for the signed-in person, or with the
+  app's token on its own site, within their access. `entity` is the entity's key, which the helper resolves with
+  `getAppObjects`, or its id. It groups the records the `filter` matches by one to three keys and answers **every group
+  from one read**, so the columns of a trial balance agree with each other whatever is posted meanwhile. It sums in exact
+  decimals, with no record cap: prefer it to `aggregate_records` and to tiles, which answer in floating point, for anything
+  that must add up to the cent.
+  - The request (`TotalsRequest`): `group_by`, 1 to 3 `{ field, bucket? }`, each a filterable text (not one that takes
+    mentions), enum, yes/no, number, single reference, date or date-time field. A date or date-time key needs `bucket`:
+    `day`, `week`, `month` or `quarter`, and nothing else takes one. `measures`, 1 to 8 `{ key, fn, field?, filter? }`:
+    `fn` is `count`, `sum`, `avg`, `min` or `max`. Every `fn` but `count` names a `field`: a number for `sum` and `avg`
+    (`avg` of a ratio field is refused), and a number, date or date-time for `min` and `max`. `count` counts records
+    and takes no `field` (one is a 422). `key` is the name the answer uses: an identifier (a letter or underscore,
+    then letters, digits or underscores, at most 64 characters), unique among the measures; any other is a 422
+    (`VALIDATION_ERROR`). `filter` holds rules `{ field, op, value }` that narrow that measure alone, for a debit and a
+    credit column over one amount field. Optionally:
+    - `filter` and `scope`, exactly as `aggregate_records` takes them;
+    - `having`, up to 8 `{ measure, op, value }` with `op` one of `eq`, `ne`, `gt`, `gte`, `lt` and `lte` and `value`
+      a string (a decimal, a `YYYY-MM-DD` date or an RFC 3339 instant, by the measure);
+    - `sort`, `{ keys: true }` (the default, every key ascending) or `{ measure, dir: 'asc' | 'desc' }` and then the keys;
+    - `limit`, from 1 to 10,000, for the top N in that order.
+  - The answer (`TotalsResult`) is `{ groups, more, unavailable }`. Each group's `keys` are in `group_by` order, each
+    `{ value }`: `value: null` is the group of records with no value. A reference key also carries `label`, the
+    record's label, or `null` when the person may not read that record, whose records still count. A bucket's `value` is
+    the first day of its period, `YYYY-MM-DD`, and a date-time is bucketed in the organization's time zone. A reference
+    key's `value` is the record's id, a yes/no key's is `"true"` or `"false"`, and a text key's is the text as the
+    person may see it. Each group's `measures` holds every measure under its `key`. A `count` is a JSON number. **Every
+    other number, a number key's value included, is a decimal string** (`"1234.5"`, `"0"`), exact and with no exponent;
+    `avg` is rounded to 10 places. Add and subtract them with a decimal library or as scaled integers, never as
+    JavaScript numbers, and format them for display yourself. A `min` or `max` over a date is `YYYY-MM-DD` and over a
+    date-time an RFC 3339 instant in UTC (`…Z`), not a decimal. `sum` over no
+    values is `"0"`, and `avg`, `min` and `max` are `null`: show a dash. Blank keys and `null` measures sort last in either
+    direction. `more` is `true` only when `limit` left groups out. Test `unavailable` first: as on `aggregate_records`, a `filter.q` whose words match too many records answers
+    `{ code: 'ENTITY_RECORD_WORDS_TOO_BROAD', detail }` with no groups.
+  - **There are no pages.** A request without `limit` that would answer more than 10,000 groups is refused whole with
+    a 422 (`RECORD_TOTALS_TOO_MANY_GROUPS`): narrow the filter, choose a coarser bucket or send `limit`. A read that
+    runs past its 10 second deadline is a 503 (`RECORD_TOTALS_TIMEOUT`) with no groups: narrow the filter or retry.
+  - What it does not do: arithmetic between measures (net, a balance, a running total), which the module computes from
+    the strings; a filter more than one reference away; a key through a reference (no `account.type` key: group by `account`
+    and combine the groups by type in the module); bands of a number or of an age (aging by 0–30, 31–60 days needs a
+    formula field that holds the band, or banding the groups in the module); individual records, which `query` pages (a ledger's lines come
+    from `query`, and its opening balance and monthly subtotals from `totalRecords`). A reference key sorts by record
+    id, not by label, so sort the groups by `label` in the module when the order matters.
+  - Refusals: a key or measure over a field the person may not read is a 422 (`ENTITY_SENSITIVE_FILTER_DENIED`) that
+    names it, and the same field in `filter` a 403 with that code. On the app's
+    own site, a field the package may not read, or a formula made of one, is answered as one the entity does not have
+    (422, `ENTITY_FIELD_NOT_FOUND`). A key or measure of a type it does not take, or a bucket where none belongs, is a
+    422 (`ENTITY_LAYOUT_STATS_INVALID`). A formula it reads that is being recomputed is a 409
+    (`ENTITY_FORMULA_RECOMPUTING`): retry shortly. Through an app's token the Workflow task entity is a 403 (`APP_CEILING_DENIED`). With words in
+    `filter.q`, the search can also answer 409 `SEARCH_INDEX_NOT_READY` or 503 (`SEARCH_QUERY_TIMEOUT`, `SEARCH_BUSY`,
+    `SEARCH_UNAVAILABLE`): retry. An entity key the app does not have, or one that is off, throws `TotalRecordsError`
+    (`code: 'ENTITY_NOT_FOUND'`) before the totals are requested (the helper reads `/app/objects` first). An AgentFlow too old to have the operation answers 405, which the
+    helper throws as `PlatformTooOldError` (`error.operation === 'total_records'`): no platform month marks the
+    operation, so catch it and show the report as unavailable here (`pitfalls.md`, "A report throws
+    `PlatformTooOldError`").
+
+  ```ts
+  import { PlatformTooOldError, totalRecords, type AppHost } from '@reflexify/agentflow-sdk';
+
+  /** A trial balance as of a day: debits and credits per account, over posted lines. */
+  async function trialBalance(host: Pick<AppHost, 'api'>, asOf: string) {
+    try {
+      const r = await totalRecords(host.api, 'journal_line', {
+        group_by: [{ field: 'account' }],
+        measures: [
+          { key: 'debit', fn: 'sum', field: 'debit' },
+          { key: 'credit', fn: 'sum', field: 'credit' },
+        ],
+        filter: {
+          field_filters: [
+            { field: 'status', op: 'eq', value: 'posted' },
+            { field: 'date', op: 'lte', value: asOf },
+          ],
+        },
+      });
+      if (r.unavailable) return null;
+      return r.groups.map((g) => ({
+        account: g.keys[0]?.label ?? g.keys[0]?.value ?? null,
+        debit: g.measures.debit as string, // "15230.5": exact, a string
+        credit: g.measures.credit as string,
+      }));
+    } catch (error) {
+      if (error instanceof PlatformTooOldError) return null; // shown as "not available on this AgentFlow"
+      throw error;
+    }
+  }
+  ```
+
+  For a P&L by month, add `{ field: 'date', bucket: 'month' }` as a second key and narrow to income and expense
+  accounts with `ref_filters: [{ ref_field: 'account', target_field: 'type', op: 'in', value: ['income', 'expense'] }]`.
+
 - A sum, an average, or a figure split by a field or by a date bucket is a tile the module computes itself:
   `computeTiles(host.api, tiles)`, which sends `POST /analytics/tiles/compute` for the signed-in person within their
   own access. `tiles` is an object of tiles keyed by the module's own names. Send 1 to 24 computing tiles (a `text`
@@ -934,7 +1033,7 @@ All through `host.api`, as the signed-in person; each refusal is AgentFlow's own
 | change fields | `PATCH /entities/{entity_id}/records/{record_id}`, body `{ changes: { field: value }, expected_updated_at }` | `changes` is by field key; `null` clears a field; `expected_updated_at` is the record's `updated_at` as you last read it, and a stale one is 409 `STALE_VERSION` (read the record again) |
 | move a status | the same `PATCH`, `changes: { status: 'approved' }` | 422 `STAGE_TRANSITION_NOT_ALLOWED` when the person is not a mover of that move; 422 `ENTITY_VALIDATION_RULE_FAILED` when a rule refuses it (the message is the rule's own) |
 | delete | `DELETE /entities/{entity_id}/records/{record_id}?expected_updated_at=…` | |
-| list the person's work | `GET /work?view=mine` (what they hold) or `GET /work?view=claimable` (offered to them) | a page `{ items, next_cursor, prev_cursor }`, typed `components["schemas"]["WorkListPage"]`; an item's `entity_id` and `id` name the record, with its `title`, `live`, `priority`, `due_at`, `claimed_by_user_id` and, for a Workflow task, its `step`; its `status` is the work state (`none`, `active`, `waiting`, `done`, `cancelled`), not the record's status field |
+| list the person's work | `GET /work?view=mine` (what they hold) or `GET /work?view=claimable` (offered to them) | a page `{ items, next_cursor, prev_cursor }`, typed `components["schemas"]["WorkListPage"]`; an item's `entity_id` and `id` name the record, with its `title`, `live`, `priority`, `due_at`, `claimed_by_user_id`, the people, groups and units it is offered to (`assigned_user_ids`, `assigned_group_ids`, `assigned_unit_ids`) and, for a Workflow task, its `step`, whose `subject` (`{ entity_id, record_id, label }`, or `null`) is the record the run works on, such as the job a sign-off is about, and whose `workflow` and `step` name what asks; its `status` is the work state (`none`, `active`, `waiting`, `done`, `cancelled`), not the record's status field. Which app permissions a task is offered to is not on the line: only the answer of `claim`, `release`, `assign` and `reassign` carries them, as `candidate_permissions` (`{ id, label }`, the label by language tag), to a module inside AgentFlow and never through an app's token. Who a task outside the person's list is offered to is on its record (`assigned_users`, `assigned_groups`, `assigned_units`, for a reader who may read them); its app permissions are listed nowhere |
 | take a task | `POST /entities/{entity_id}/records/{record_id}/work/claim` | for a task offered to a group; `entity_id` is the line's `entity_id` and `record_id` is its `id`, as `GET /work?view=claimable` lists them |
 | give a task back | `POST /entities/{entity_id}/records/{record_id}/work/release` | the person releases what they hold; a Signature step's task can be released and claimed back by its signer, but never handed to someone else (`reassign` and `assign` answer 409 `SIGNATURE_TASK_NOT_REASSIGNABLE`) |
 | tell who holds a record that is a task (its entity has `work`) | read its `claimed_by` (a user id, or empty) and `work_state` | `claimed_by` stays set after the work ends; the authoring skill's `work.md` says what each status does to the work |

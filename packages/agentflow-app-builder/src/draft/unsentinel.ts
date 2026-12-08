@@ -3,7 +3,8 @@ import { CliError } from "../errors.js";
 
 export type Inverse = Record<string, (value: unknown, where: string, pointer: string) => unknown>;
 
-const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship):([a-z][a-z0-9_]*)$/;
+const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship|app_permission):([a-z][a-z0-9_]*)$/;
+const PERMISSION_KEY = /^@obj\.key:app_permission:([a-z][a-z0-9_]*)$/;
 const SCOPED_OBJECT = /^@obj:(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)$/;
 const PARAMETER = /^@param:([a-z][a-z0-9_]*)$/;
 
@@ -24,6 +25,8 @@ export function unsentinel(value: unknown, where: string, pointer: string, speci
   if (typeof value === "string") {
     const object = OBJECT.exec(value) ?? SCOPED_OBJECT.exec(value);
     if (object) return `\${${object[1]}:${object[2]}}`;
+    const permissionKey = PERMISSION_KEY.exec(value);
+    if (permissionKey) return `\${app_permission.key:${permissionKey[1]}}`;
     const parameter = PARAMETER.exec(value);
     if (parameter) return `\${param:${parameter[1]}}`;
     if (value.startsWith("@")) unsupported(where, pointer, `a sentinel the builder never writes here: ${clip(value)}`);

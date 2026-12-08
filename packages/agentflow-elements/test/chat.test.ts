@@ -325,6 +325,8 @@ type Frame =
   | ['delta', number, string]
   | ['done' | 'abandoned', number]
   | ['row' | 'park', number, string, number]
+  | ['notice', number]
+  | ['asked', number, string]
   | ['reconnect'];
 
 const STREAM = 'run:reply:0';
@@ -343,6 +345,10 @@ function push(chat: Chat, frame: Frame): void {
     case 'row':
     case 'park':
       return stream.push('message', { ...row(frame[1], 'agent', frame[2]), stream_id: STREAM, stream_segment: frame[3], ...(frame[0] === 'park' && { stream_parked: true }) }, frame[1]);
+    case 'notice':
+      return stream.push('message', unanswered(frame[1]), frame[1]);
+    case 'asked':
+      return stream.push('message', row(frame[1], 'visitor', frame[2]), frame[1]);
     case 'reconnect':
       return stream.end();
   }
@@ -359,6 +365,9 @@ function drawn(root: ShadowRoot): string[] {
 }
 
 const VISITOR = 'visitor: Where is my order?';
+/** Stored in the connection's first language, which the window does not speak. */
+const unanswered = (position: number) => ({ ...row(position, 'system', 'Không trả lời được tin nhắn của bạn. Vui lòng thử lại.'), notice: 'unanswered' });
+const UNANSWERED = 'system: We couldn’t answer your message. Please try again.';
 const ASKED: Frame[] = [
   ['started', 0, 'Writing'],
   ['delta', 0, 'Your order'],
@@ -486,6 +495,26 @@ const REPLY_CASES: { name: string; steps: [Frame[], string[]][]; sameNode?: true
       [[['row', 2, 'Your order shipped.', 0]], [VISITOR, SHIPPED]],
     ],
     sameNode: true,
+  },
+  { name: 'the notice of a run that failed having stored nothing is drawn in the window’s words', steps: [[[['notice', 2]], [VISITOR, UNANSWERED]]] },
+  {
+    name: 'that notice takes the place of words that could not be sent, whichever comes first',
+    steps: [
+      [[...ASKED, ['done', 0], ['abandoned', 0]], [VISITOR, 'unsent: This reply could not be sent. Please try again.']],
+      [[['notice', 2]], [VISITOR, UNANSWERED]],
+      [[['started', 1, 'Writing'], ['delta', 1, 'Your order'], ['done', 1], ['notice', 3], ['abandoned', 1]], [VISITOR, UNANSWERED, UNANSWERED]],
+    ],
+  },
+  {
+    name: 'a notice about a later message leaves an earlier reply that could not be sent',
+    steps: [[[...ASKED, ['done', 0], ['abandoned', 0], ['asked', 3, 'And my refund?'], ['notice', 4]], [VISITOR, 'unsent: This reply could not be sent. Please try again.', 'visitor: And my refund?', UNANSWERED]]],
+  },
+  {
+    name: 'an earlier reply abandoned after a notice about a later message still says it could not be sent',
+    steps: [
+      [[...ASKED, ['done', 0], ['asked', 3, 'And my refund?'], ['notice', 4]], [VISITOR, 'draft: Your order shipped.', 'visitor: And my refund?', UNANSWERED]],
+      [[['abandoned', 0]], [VISITOR, 'unsent: This reply could not be sent. Please try again.', 'visitor: And my refund?', UNANSWERED]],
+    ],
   },
   {
     name: 'reply.abandoned while a parked line shows replaces the line with its notice',
@@ -711,6 +740,8 @@ describe('the message sent again after confirming', () => {
   it.each([
     { name: 'a confirm whose answer was lost after its system row came sends it again once', confirm: lost, logged: VERIFIED, again: 2 },
     { name: 'a wrong code sends nothing again, though a system row came while it was checked', confirm: () => Promise.resolve(problem(422, 'CHAT_VERIFY_CODE_INVALID')), logged: row(3, 'system', 'A person joined the chat'), again: 1 },
+    { name: 'a confirm whose answer was lost sends nothing again on a notice, which no identity writes', confirm: lost, logged: unanswered(3), again: 1 },
+    { name: 'nor on a notice of a kind this window does not know', confirm: lost, logged: { ...row(3, 'system', 'Something new happened'), notice: 'later' }, again: 1 },
   ])('$name', async ({ confirm, logged, again }) => {
     const { chat, root, sheet, answerNow } = await codeEntered(confirm);
     chat.streams[0]!.push('message', logged, 3);

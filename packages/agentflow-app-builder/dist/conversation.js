@@ -12,6 +12,12 @@ const ENTITY = /^\$\{entity:([a-z][a-z0-9_-]*)\}$/;
 const options = (field) => (Array.isArray(field?.enum_values) ? field.enum_values : []).flatMap((o) => isObject(o) && typeof o.value === "string" ? [o.value] : []);
 // Whether an entity's conversation is bound to a channel.
 export const holdsConversationChannel = (file) => isObject(file.conversation) && file.conversation.channel != null;
+// Who creates a bound conversation's thread record: the platform (the default) or the app's own workflow, through an
+// Entity Record step's channelThread.
+const THREAD_RECORD_MODES = ["platform", "app"];
+// Whether the app creates the entity's thread records itself: its conversation is bound to a channel with
+// thread_record "app".
+export const appCreatesThreadRecords = (file) => isObject(file.conversation) && isObject(file.conversation.channel) && file.conversation.channel.thread_record === "app";
 // A conversation's channel as AgentFlow verifies it in a package: the connections are a messaging connection_ref
 // parameter, one or a set, and each thread fill is a field the entity declares. When the messages entity is the
 // package's own, also what the platform's own writes need of it, which AgentFlow refuses at install: the order a
@@ -46,6 +52,10 @@ export function checkConversationChannel(file, sources, connections, where) {
     }
     if (typeof c.sent !== "string" || c.sent === "")
         bad(at(base, "sent"), "sent is the status option of every record the platform writes");
+    if (c.thread_record !== undefined && !THREAD_RECORD_MODES.includes(c.thread_record)) {
+        bad(at(base, "thread_record"), `thread_record is "platform", the default, or "app", not ${JSON.stringify(c.thread_record)}`);
+    }
+    const appThread = c.thread_record === "app";
     const fill = c.fill === undefined ? {} : c.fill;
     if (!isObject(fill))
         bad(at(base, "fill"), "fill is an object naming the fields the platform fills");
@@ -56,6 +66,9 @@ export function checkConversationChannel(file, sources, connections, where) {
         if (key === undefined)
             continue;
         const here = at(at(base, "fill"), member);
+        if (appThread) {
+            bad(here, `the app creates the thread record when thread_record is app, so the platform fills nothing on ${file.key}; the app sets its own fields, and fill may name only delivery`);
+        }
         const field = typeof key === "string" ? fieldOf(file, key) : undefined;
         if (field === undefined)
             bad(here, `${String(key)} is not a field of ${file.key}: fill.${member} names a field the thread entity declares`);
@@ -69,7 +82,8 @@ export function checkConversationChannel(file, sources, connections, where) {
         ? ENTITY.exec(conversation.messages.entity_id)?.[1]
         : undefined;
     const messages = messagesKey === undefined ? undefined : sources.get(messagesKey);
-    if (classifiedByUnit(file))
+    // An app files its own thread record; the platform still creates every message record.
+    if (!appThread && classifiedByUnit(file))
         bad(base, `${file.key} requires unit classification, and the platform has no unit to file a customer's message in`);
     // A messages entity another package exports is the platform's to judge at install.
     if (messages === undefined)

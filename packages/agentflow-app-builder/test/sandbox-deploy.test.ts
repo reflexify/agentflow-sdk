@@ -617,6 +617,31 @@ describe("deploy --sandbox", () => {
     expect(STATE(app).installation.armed).toEqual([]);
   });
 
+  it("gives sandbox.json's roles their app permissions with the parent key after the install and before arming, only when one names any", async () => {
+    const given = { status: 200, json: { roles: [{ name: "Approvers", role_id: "r-1", app_permissions: ["rfx_mini__case_approve"], added: ["rfx_mini__case_approve"] }] } };
+    const route = `POST /api/v1/sandboxes/${SANDBOX}/role-app-permissions`;
+    const app = await sealedApp();
+    fs.writeFileSync(
+      path.join(app, "sandbox.json"),
+      JSON.stringify({ ...SPEC, roles: [{ name: "Approvers", app_permissions: ["rfx/mini:case_approve"] }] }),
+    );
+    // The fixture's table answers this route to the parent key alone.
+    const server = await stub(routes({ [route]: given }));
+    const out = await runCli(app, ["deploy", "--sandbox", "--file", sealedPath(app)], { env: envWith(server.url), ...fast });
+    expect(out.code, out.stderr).toBe(0);
+    const paths = server.seen.map((r) => `${r.method} ${r.path}`);
+    const at = paths.indexOf(route);
+    expect(at).toBeGreaterThan(paths.indexOf("GET /api/v1/app-deployments/dep-1"));
+    expect(at).toBeLessThan(paths.indexOf("POST /api/v1/app-installations/inst-1/arm"));
+    expect(out.stdout).toContain("gave 1 role its app permissions from sandbox.json");
+
+    const plain = withSpec(await sealedApp());
+    const quiet = await stub(routes());
+    const again = await runCli(plain, ["deploy", "--sandbox", "--file", sealedPath(plain)], { env: envWith(quiet.url), ...fast });
+    expect(again.code, again.stderr).toBe(0);
+    expect(quiet.seen.some((r) => r.path.endsWith("/role-app-permissions"))).toBe(false);
+  });
+
   it("reports an install that never settles as DEPLOY_STALLED", async () => {
     const app = withSpec(await sealedApp());
     const server = await stub(

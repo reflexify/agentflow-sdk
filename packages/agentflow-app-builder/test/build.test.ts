@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { actionInputWarnings, buildPackage, toolWarnings } from "../src/build.js";
+import { actionInputWarnings, buildPackage, merge, toolWarnings } from "../src/build.js";
 import { QUERIED_BY_APP_PLATFORM } from "../src/invariants.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM } from "../src/measures.js";
 import { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFORM } from "../src/document-contract.js";
 import { CONVERSATION_CHANNEL_PLATFORM } from "../src/conversation.js";
-import { edges, end, graph, INITIATOR, node, restricted, start, TASK_PAGES_PLATFORM, update, workflow } from "../src/workflow.js";
+import { bind, create, edges, end, graph, INITIATOR, node, ref, restricted, servicePrincipal, start, TASK_PAGES_PLATFORM, update, workflow } from "../src/workflow.js";
 import { copyApp, writeApp } from "./app-fixture.js";
 import { runCli } from "./http-stub.js";
 
@@ -384,7 +384,7 @@ describe("a conversation bound to a channel", () => {
     connections: "${param:chat}", authors: { customer: "customer", agent: "bot", person: "staff" }, sent: "sent",
     fill: { channel: "channel", customer: "customer", continues: "previous", delivery: "delivery" },
   };
-  const built = (conv: unknown, thread: object = {}, more: object[] = []) => () => {
+  const built = (conv: unknown, thread: object = {}, more: object[] = [], sections: Parameters<typeof buildPackage>[0]["sections"] = empty) => () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
     fs.cpSync(configDir, dir, { recursive: true });
     const manifest = path.join(dir, "package-manifest.json");
@@ -398,7 +398,7 @@ describe("a conversation bound to a channel", () => {
     fs.writeFileSync(manifest, JSON.stringify(source));
     fs.writeFileSync(path.join(dir, "entities", "chat.json"), JSON.stringify({ ...chat, conversation: conv, ...thread }));
     fs.writeFileSync(path.join(dir, "entities", "chat_message.json"), JSON.stringify({ ...chatMessage, conversation: null }));
-    return buildPackage({ configDir: dir, sections: empty });
+    return buildPackage({ configDir: dir, sections });
   };
 
   it("carries the channel with its parameter, one connection or a set, as a sentinel and raises the month", () => {
@@ -435,6 +435,44 @@ describe("a conversation bound to a channel", () => {
     for (const [name, value, over, refusal] of rows) expect(built(conversation(value, over)), name).toThrow(refusal);
     expect(built(conversation(channel), { requires_unit_classification: true }), "unit classification")
       .toThrow(`${at_("/channel")}: chat requires unit classification, and the platform has no unit to file a customer's message in ${invalid}`);
+  });
+
+  const appChannel = { ...channel, fill: { delivery: "delivery" }, thread_record: "app" };
+
+  it("carries a conversation whose app creates its thread records, and refuses what AgentFlow refuses of it", () => {
+    const files = built(conversation(appChannel), { requires_unit_classification: true })();
+    expect(JSON.parse(files["objects/entity/chat.json"]!).conversation.channel).toEqual({ ...appChannel, connections: "@param:chat" });
+    expect(JSON.parse(built(conversation({ ...channel, thread_record: "platform" }))()["objects/entity/chat.json"]!).conversation.channel.thread_record)
+      .toBe("platform");
+    const at_ = (pointer: string) => `entities/chat.json#/conversation/channel${pointer}`;
+    const appFills = "the app creates the thread record when thread_record is app, so the platform fills nothing on chat; the app sets its own fields, and fill may name only delivery (entity.conversation_channel_invalid)";
+    const rows: [string, unknown, string][] = [
+      ["an unknown value", { ...appChannel, thread_record: "workflow" }, `${at_("/thread_record")}: thread_record is "platform", the default, or "app", not "workflow" (entity.conversation_channel_invalid)`],
+      ...(["channel", "customer", "customer_name", "continues"] as const).map((member): [string, unknown, string] =>
+        [`a ${member} fill`, { ...appChannel, fill: { [member]: "customer" } }, `${at_(`/fill/${member}`)}: ${appFills}`]),
+    ];
+    for (const [name, value, refusal] of rows) expect(built(conversation(value)), name).toThrow(refusal);
+  });
+
+  it("links a record to a channel thread only on an entity whose app creates its thread records", () => {
+    const opening = workflow("opening", "Opening", "Opens a chat", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Opening", [start(), create("open", "Open", "${entity:chat}", [bind("customer", ref("trigger.from_value"))], { channelThread: "{{ trigger.channel_thread_id }}" }), end("done", "Done")],
+        edges(["e1", "start", "open"], ["e2", "open", "done"])));
+    const sections = merge([{ workflows: { opening } }], ["opening"]);
+    const files = built(conversation(appChannel), {}, [], sections)();
+    expect(JSON.parse(files["objects/workflow/opening.json"]!).nodes[1].parameters.channelThread).toBe("{{ trigger.channel_thread_id }}");
+    expect(built(conversation(channel), {}, [], sections)).toThrow(
+      "workflow opening#/graph/nodes/1/parameters/channelThread: open links its record to a channel thread, and entity:chat is not a conversation bound to a channel whose app creates its thread records: " +
+        'set conversation.channel.thread_record to "app" on it, or leave channelThread out (entity_record.channel_thread_not_app)',
+    );
+    const elsewhere = workflow("opening", "Opening", "Opens a chat", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+      graph("Opening", [start(), create("open", "Open", "${dep:rfx/erp-core#entity:ticket}", [], { channelThread: "{{ trigger.channel_thread_id }}" }), end("done", "Done")],
+        edges(["e1", "start", "open"], ["e2", "open", "done"])));
+    expect(built(conversation(appChannel), {}, [], merge([{ workflows: { opening: elsewhere } }], ["opening"]))).toThrow(
+      'workflow opening#/graph/nodes/1/parameters/channelThread: open links its record to a channel thread, and the entity it writes, "@dep:rfx/erp-core#entity:ticket", is not this package\'s: ' +
+        "only the app that binds an entity's conversation links its thread records. " +
+        'Leave channelThread out, or link a record of an entity of this package whose conversation.channel.thread_record is "app" (thread_record_not_app)',
+    );
   });
 });
 

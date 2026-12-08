@@ -1,11 +1,11 @@
 import { t as e } from "./rolldown-runtime-Dy4uBu1J.js";
-import { $ as t, Ct as n, G as r, I as i, It as a, J as o, Lt as s, Ot as c, Pt as l, Q as u, R as d, S as f, T as p, V as m, W as h, X as g, Y as _, Z as v, _ as y, _t as b, at as x, b as S, ct as C, dt as w, et as T, g as E, gt as D, ht as O, it as k, kt as ee, mt as A, nt as j, ot as M, pt as N, rt as P, ut as F, v as te, w as ne, wt as I, xt as L, y as R, yt as z } from "./version-DkIxdbEI.js";
-import { i as re, o as ie } from "./text-CuMDfZMo.js";
+import { $ as t, Ct as n, G as r, I as i, It as a, J as o, Lt as s, Ot as c, Pt as l, Q as u, R as d, S as f, T as p, V as m, W as h, X as g, Y as _, Z as v, _ as y, _t as b, at as x, b as S, ct as C, dt as w, et as T, g as E, gt as D, ht as O, it as k, kt as ee, mt as A, nt as j, ot as M, pt as N, rt as P, ut as F, v as te, w as ne, wt as I, xt as L, y as R, yt as z } from "./version-UIPhZwnM.js";
+import { i as re, o as ie } from "./text-DRYbQ2kC.js";
 import { i as ae, s as oe } from "./environment-1PeQDNCe.js";
-import { Ct as B, H as se, I as V, P as ce, Q as le, T as ue, V as de, _t as fe, a as pe, at as me, c as H, d as U, dt as he, et as ge, ft as _e, g as ve, h as ye, i as be, l as xe, n as Se, o as Ce, q as we, r as Te, s as Ee, tt as De, u as Oe, vt as ke, wt as Ae } from "./use-locale-context-CNl343MQ.js";
-import { c as je, i as Me, u as Ne } from "./mention-chip-r3mxVXzz.js";
-import { d as Pe, u as Fe } from "./set-BpO_Ga_q.js";
-import { a as Ie, c as Le, h as Re, l as ze, n as Be, o as Ve, r as He, s as Ue, t as We, v as Ge, y as Ke } from "./dist-BwEzIdQP.js";
+import { Ct as B, H as se, I as V, P as ce, Q as le, T as ue, V as de, _t as fe, a as pe, at as me, c as H, d as U, dt as he, et as ge, ft as _e, g as ve, h as ye, i as be, l as xe, n as Se, o as Ce, q as we, r as Te, s as Ee, tt as De, u as Oe, vt as ke, wt as Ae } from "./use-locale-context-BMGkMdhD.js";
+import { c as je, i as Me, u as Ne } from "./mention-chip-Cj20FAAg.js";
+import { d as Pe, u as Fe } from "./set-CbHvPGbX.js";
+import { a as Ie, c as Le, h as Re, l as ze, n as Be, o as Ve, r as He, s as Ue, t as We, v as Ge, y as Ke } from "./dist-BUNON4uS.js";
 import { isClaimed as qe } from "../escape.js";
 //#region ../../node_modules/.pnpm/@zag-js+dom-query@1.43.3/node_modules/@zag-js/dom-query/dist/proxy-tab-focus.mjs
 function Je(e) {
@@ -1912,7 +1912,7 @@ function di(e, t) {
 		let e = M(se);
 		if (!e) return;
 		let t = !!j(), n = !1, i = null;
-		return import("./markdown-BDPWmNkQ.js").then(({ createMarkdownEditor: o, exitSuggestion: s, flatten: c }) => {
+		return import("./markdown-BcsY254u.js").then(({ createMarkdownEditor: o, exitSuggestion: s, flatten: c }) => {
 			if (n) return;
 			pe = s, me = c;
 			let l = o({

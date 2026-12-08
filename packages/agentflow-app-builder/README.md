@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.20.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.21.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -52,7 +52,7 @@ pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/age
 | `withdraw <prefix>/<slug>@<version> --reason <text> [--url <url>]` | Takes a version your organization published out of new setups; installations keep running. `--reason` is required, and only the organization that holds the prefix may withdraw. A withdrawn version is never published again: raise `version`. |
 | `deploy --sandbox [--file <afpkg>] [--no-arm] [--url <url>]` | Installs the package as the sandbox's owner into the sandbox `.agentflow/sandbox.json` names, or into a new one made from `sandbox.json` when there is none or it is gone, and arms its triggers (unless `--no-arm`). It deletes no sandbox: it refuses a recorded sandbox that already holds the package (`SANDBOX_HOLDS_PACKAGE`, as its own deploy key lists the package's deployments) and one made from a `sandbox.json` that has changed since (`SANDBOX_SPEC_CHANGED`). A recorded sandbox that `AGENTFLOW_SANDBOX_KEY` gets `404` for counts as gone only when its own deploy key gets `401` on `GET /caller`. While that key works, `AGENTFLOW_SANDBOX_KEY` is not a key of the organization that made it (another organization's, or a sandbox's own), and every form refuses `SANDBOX_KEY_MISMATCH` and keeps the state file; any other answer to the deploy key (a `403`, a `5xx`) or none at all stops the deploy and keeps the file too. After a refused plan, the sandbox holds that upload, so a fix under the same `version` is refused `APP_PACKAGE_VERSION_EXISTS`: raise `version`, or use `--replace`. `--upgrade` installs a new version into the recorded sandbox and keeps its records, sending the answers recorded when it was made; then it lists the objects the package retired that stay installed as deprecated (`retired` in `--json`), with the installed app's page where a person removes each. `--replace` deletes the recorded sandbox, printing its id, and makes a new one. It seals `package/` in memory with a key made for the deploy (or uploads `--file`), adds the sandbox defaults to `install.decisions` (every optional feature on, every client approved), waits at most 300 s for the install (`DEPLOY_STALLED`) and records the installation and its objects in `.agentflow/sandbox.json`. Before the package it uploads each sealed package `sandbox.json`'s `dependencies` names (such as `rfx/erp-core`), with `--upgrade` too, and `--json` lists them as `dependencies`. After the install and before it arms the triggers (with `--no-arm` too), it applies `sandbox.json`'s `field_security` as the sandbox's owner: it secures each field it names (`"recommended"` for the fields the app marks `recommendedSecured`, or `<entity>.<field>`), a formula or rollup before the fields it reads, which AgentFlow requires, and creates each profile it names, or replaces the fields and holders of the one with that name, so a second run changes nothing; it never unsecures a field or touches a profile the file does not name. It prints `field security: ...` and `--json` carries `field_security` (`secured`, and each profile's `outcome`). `field_security` is not part of what `SANDBOX_SPEC_CHANGED` compares, and `--upgrade` applies it as the file says it now, even with an unchanged package. A refusal there leaves the app installed with its triggers not armed. It takes no `--parameters` or `--decisions`: `sandbox.json` holds both. Exit `1` when refused, stalled or not armed, `130` on Ctrl-C. |
 | `sandbox check` | Checks `sandbox.json` on your machine, calling nothing. When `package/manifest.json` exists it also compares `install.parameters` with the manifest's parameters: a key the manifest does not declare, a value of the wrong kind for the parameter's type (`@person:` for a `group_ref`, a string for a `number`), an explicit `null`, and an `@kind:` reference for a `secret_ref` (a sandbox holds no secret; an `sla_policy_ref` or `escalation_policy_ref` takes `@sla_policy:<key>` or `@escalation_policy:<key>`, a policy `sandbox.json` declares) are each refused (`SANDBOX_SPEC_INVALID`), naming the key. A required parameter with no default and no value is a warning, because AgentFlow refuses it only when an enabled object, a grant or the audience uses it. It is a refusal (`SANDBOX_SPEC_INVALID`, exit `1`) when the package shows the install cannot succeed: the parameter is a `secret_ref`, or a `connection_ref` whose `category` is `crm`, `database`, `data_warehouse` or `file_storage`, or `erp` when `sandbox.json` declares no `sandbox_erp` or `odoo` connection (a sandbox holds no secret, and only email connections, resend or loopback, and ERP connections, `sandbox_erp` or `odoo`), and an object under `package/objects/` uses it, with no value in `sandbox.json` or with one (for a required parameter, or any `secret_ref`; a value for an optional connection is left alone); the message names the object. An `@connection:<key>` of the wrong kind is refused too: an `erp` parameter answered with an email connection, an email one answered with a `sandbox_erp`, `odoo`, chat or channel loopback connection, or a messaging one answered with a `sandbox_erp` or `odoo` connection. A messaging parameter takes an email connection (`resend`, or a `loopback` without a channel), as setup does, since email is a channel of the message contract. It reads each package `dependencies` names (refusing a file that cannot be read or holds no manifest, at `dependencies[i]`) and compares `install.decisions.parameters["<its id>"]` with that dependency's parameters: an unknown key, a value of the wrong kind, and a value a sandbox cannot hold for a required parameter are refused, and a required parameter with no default and no answer is a warning. Each entry of `requires.packages` that `dependencies` does not upload is a warning: `requires.packages: <id> is not among sandbox.json's dependencies, so the install looks for it in the deployment's app catalog, and AgentFlow refuses the install when the catalog does not hold it`. It checks `field_security` too: its shape, and the groups, people and principals it names against the file; with `package/` built, a field of one of the package's entities that the entity lacks, or an agent the package does not ship, is refused, and `"recommended"` naming no field, or leaving out extension fields the package marks `recommendedSecured`, is a warning. The comparison reads `package/manifest.json` and `package/objects/` as built, so run `build` first. `deploy --sandbox` makes the same comparison before it creates anything, except with `--file`, whose archive need not be what `package/` holds. |
-| `sandbox create [--name <name>] [--ttl-days <n>]` | Makes a sandbox from `sandbox.json` (name defaults to the folder's; 1 to 30 days, 7 by default) and writes its keys to `.agentflow/sandbox.json`. |
+| `sandbox create [--name <name>] [--ttl-days <n>]` | Makes a sandbox from `sandbox.json` (name defaults to the folder's; 1 to 30 days, 7 by default) and writes its keys to `.agentflow/sandbox.json`. It refuses while the expiry recorded in that file is ahead. Once it has passed it asks AgentFlow, because an extension moves the sandbox's date and not the file's: it replaces the file, saying so, only when AgentFlow says the sandbox is deleted or purged or the sandbox's own deploy key is refused, and it refuses a file made on another AgentFlow (`SANDBOX_ELSEWHERE`). |
 | `sandbox list` | Lists your organization's live sandboxes. |
 | `sandbox open --as <handle>` | Opens your browser signed in as one of the sandbox's people. It never prints the sign-in link (good once, for 5 minutes) and fails with `SANDBOX_OPEN_FAILED` where no browser can start. |
 | `sandbox mail-in --connection <key> --file <message.json>` | Delivers the message in the file (`from`, `to`, `subject`, and optionally `cc`, `text`, `html` and `headers`) to the sandbox's `loopback` connection `<key>` as received mail, which starts the app's `message.received` workflows on that connection. Prints `recorded`, or `discarded (auto_submitted)` for a message carrying `Auto-Submitted`; `SANDBOX_NOT_LIVE` once the sandbox is gone. |
@@ -65,6 +65,7 @@ pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/age
 | `sandbox record-remove --connection <key> --external-ref <ref>` | Removes the bill written under `<ref>`, so a read of it finds nothing and the next write makes a new draft. `NOT_FOUND` when no bill was written under `<ref>`. |
 | `sandbox fire --trigger <key>` | Fires the schedule trigger `<key>` (its key in the package's `triggers`) now, as its cron would, and leaves its next occurrence alone. Needs the installation `deploy --sandbox` recorded. Prints `fired trigger:<key> (fire <fire id>)`; `--json` gives `{ "trigger_id", "fire_id" }`. `TRIGGER_DISABLED` for a trigger that is off, `TRIGGER_NOT_SCHEDULE` for one that is not a schedule. |
 | `sandbox key --principal <key>` | Issues the principal `<key>` (its key in `sandbox.json`'s `principals`) a fresh `afk_` key and writes it to `credentials.<key>` in `.agentflow/sandbox.json`; the principal's earlier keys stop working. Works for a principal declared without `credential: true` too. Never prints the key. Prints `issued a fresh key for principal:<key> …`; `--json` gives `{ "principal", "service_principal_id", "written" }`. `SANDBOX_KEY_UNSUPPORTED` from an AgentFlow too old to issue sandbox keys. |
+| `sandbox extend [--ttl-days <n>] [--id <id>]` | Pushes the expiry of the sandbox in `.agentflow/sandbox.json`, or the one named, to at least `<n>` days from now (7 by default, 30 at most); never earlier. Writes the new expiry to `.agentflow/sandbox.json` when the file names that sandbox. Prints `sandbox <name> (<id>) now expires <time>`, or `… already expires <time>, later than <n> days from now; nothing changed`; `--json` gives `{ "id", "name", "expires_at", "extended", "written" }`. `SANDBOX_NOT_LIVE` for a sandbox that expired or was deleted, which cannot be extended (`deploy --sandbox` makes a new one); `SANDBOX_EXTEND_UNSUPPORTED` from an AgentFlow too old to extend a sandbox. |
 | `sandbox delete [--id <id>]` | Deletes the sandbox in `.agentflow/sandbox.json`, or the one named, and removes the file. |
 | `types [--out <file>] [--check]` | Writes TypeScript for the objects in `package/` to `src/generated/app.ts` (or `--out`); see "Typed keys". `--check` writes nothing and fails with `TYPES_STALE` when the file is not what `package/` generates. |
 
@@ -162,6 +163,7 @@ After `init`: `cd <dir> && pnpm install && pnpm build`.
 | `SANDBOX_SPEC_MISSING` | `sandbox`, `deploy --sandbox` | There is no `sandbox.json` in the folder. |
 | `SANDBOX_SPEC_INVALID` | `sandbox`, `deploy --sandbox` | `sandbox.json` fails the offline check; the message is `sandbox.json: <field>: <message>`, in AgentFlow's wording. A parameter a sandbox cannot hold is refused at `install.parameters.<key>` (or a dependency's `install.decisions.parameters.<id>.<key>`), a dependency file that cannot be read as a sealed package at `dependencies[i]`, and a field, an agent or a holder `field_security` names that the package, the installed app or the recorded sandbox does not have at `field_security.…`. |
 | `SANDBOX_FIELD_SECURITY_UNSUPPORTED` | `deploy --sandbox` | `sandbox.json` has `field_security` and the AgentFlow has no published field access operations, or a profile names an agent and it cannot list an installed app's agents. The app stays installed, its triggers not armed. |
+| `SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED` | `deploy --sandbox` | a role in `sandbox.json` has `app_permissions`, and the AgentFlow cannot give sandbox roles an app's permissions. The app stays installed, its triggers not armed. |
 | `SANDBOX_SECRET_MISSING` | `sandbox create`, `deploy --sandbox` | The environment variable a connection's `secret_env` names is unset or empty. |
 | `SANDBOX_STATE_TRACKED` | `sandbox`, `deploy --sandbox` | Git tracks something under `.agentflow/`. |
 | `SANDBOX_STATE_MISSING` | `sandbox` | There is no `.agentflow/sandbox.json` where the action needs one. |
@@ -247,13 +249,14 @@ config/
   skills/<name>.SKILL.md    one file per skill
   dashboards/<key>.json     one file per dashboard
   document_templates/<key>.json  one file per document template
+  app_permissions/<key>.json  one file per permission the app declares
   code/<name>.js            Code step sources, read by path from a workflow
   build/                    your code: the modules of workflows, triggers and actions
 ```
 
 Workflows, triggers and entity actions are written in code (TypeScript or JavaScript modules) because a
 graph is easier to build from functions than to type as JSON. Everything else is JSON, or Markdown for a
-skill. `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/` and `document_templates/` may hold only `.json` files, and
+skill. `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` may hold only `.json` files, and
 `skills/` only files ending in `.SKILL.md`. Dotfiles and notes (`.md` and `.txt` files) are ignored anywhere
 under `config/`, except that in `skills/` a `.md` is skill content: there only `.txt` files are notes, and a
 `.md` not named `<name>.SKILL.md` is refused like any other file
@@ -269,7 +272,7 @@ Anything else is refused rather than left out of the package unseen, naming the 
 - a file such as `config/letter.json`: `config#: letter.json is not a file the builder reads; the files are
   package-manifest.json and notes (.md, .txt)`;
 - a misnamed folder holding such a file: `config#: templates/ is not a folder the builder reads (it holds
-  templates/x.json); the folders are entities, entity_extensions, memory_types, memory_relationships, agents, skills, dashboards, document_templates, code and build`.
+  templates/x.json); the folders are entities, entity_extensions, memory_types, memory_relationships, agents, skills, dashboards, document_templates, app_permissions, code and build`.
   Names are case-sensitive on every system, so `config/Entities/` is refused too, with
   `did you mean entities/? Names are case-sensitive`;
 - one of those folder names used for a file: `config#: dashboards is a file, where the builder reads a folder`;
@@ -294,6 +297,8 @@ is replaced by the platform's sentinel for it:
 | `${entity_view:task/open}` | a view of an entity of the package, as `entity/view` | `@obj:entity_view:task/open` |
 | `${entity_metric:task/open_count}` | a metric of an entity of the package, as `entity/metric` | `@obj:entity_metric:task/open_count` |
 | `${dep:rfx/erp-core#entity:vendor}` | an entity another package exports, which `requires.packages` names | `@dep:rfx/erp-core#entity:vendor` |
+| `${app_permission:invoice_approve}` | a permission of the package, by id | `@obj:app_permission:invoice_approve` |
+| `${app_permission.key:invoice_approve}` | a permission of the package, by key, inside a visibility rule | `@obj.key:app_permission:invoice_approve` |
 
 `${dep:}` also appears in `entity_extensions/`, as a file's `extends`.
 
@@ -311,7 +316,7 @@ The rules:
 - The two reserved entities are written by id: Users `ffffffff-0000-0000-0000-000000000001` becomes
   `@req:entity:user`, Units `ffffffff-0000-0000-0000-000000000003` becomes `@req:entity:org_unit`. A field's
   `target_entity_id` takes `${entity:key}` or one of those two ids.
-- `package-manifest.json` is not translated, except its `launcher` member (see below). Write sentinels in
+- `package-manifest.json` is not translated, except its `launcher` and `suggestedRoles` members (see below). Write sentinels in
   the other members directly (`"@param:support_group_id"`).
 
 ## `package-manifest.json`
@@ -320,7 +325,7 @@ The members of the platform's manifest, and `configVersion` (above). The builder
 
 `configVersion`, `formatVersion`, `id`, `version`, `name`, `summary`, `publisher`, `license`, `dataHandling`, `changelog`,
 `contentLocale`, `minPlatformVersion`, `requires`, `parameters`, `audience`, `ceiling`, `egress`,
-`tests`, and optionally `ui`, `launcher` and `assistant`.
+`tests`, and optionally `ui`, `launcher`, `assistant` and `suggestedRoles` (see App permissions).
 
 All are required except `ui`, `launcher` and `assistant`. A member that is missing is refused (`package-manifest.json#/egress: missing`).
 `ui`, `launcher` and `assistant` are left out of the output unless you give them. A package that ships a UI module
@@ -379,7 +384,7 @@ with a location (`entities/note.json#/views: an array of views`), as is `access.
 | `metrics` | An array of metrics (below). Optional. |
 | `create_form` | `{ "name", "description"?, "schema" }`: the form for creating a record (below). |
 | `access` | `{ "mode", "grants" }`: the entity's access mode and its grants (below). |
-| `conversation` | Declares the entity a conversation. Carried unchanged, references translated. Omitted when null. Its `channel` (a conversation bound to a `messaging` `connection_ref` parameter, one or `multiple`) is checked at `/conversation/channel` as AgentFlow verifies and installs it, and raises `minPlatformVersion` to `CONVERSATION_CHANNEL_PLATFORM` (`2028.02`). |
+| `conversation` | Declares the entity a conversation. Carried unchanged, references translated. Omitted when null. Its `channel` (a conversation bound to a `messaging` `connection_ref` parameter, one or `multiple`) is checked at `/conversation/channel` as AgentFlow verifies and installs it, and raises `minPlatformVersion` to `CONVERSATION_CHANNEL_PLATFORM` (`2028.02`). Its `thread_record` is `"platform"` (the default) or `"app"`, any other value refused; with `"app"` the app's own workflow creates each thread record and links it through an Entity Record step's `channelThread`, so `fill` may name only `delivery` (a thread-side fill is refused at `/conversation/channel/fill/<member>`) and the thread entity may require unit classification. |
 | `rules` | Record rules (below). |
 | `stage_model` | Stage gates on a status field (below). |
 | `work` | Work contracts: lifecycle, assignable, work surface, deadline (below). |
@@ -720,6 +725,48 @@ refuses the member, so a package whose entity holds it needs platform `2027.06`:
 "document": { "extract_fields": ["title", "priority"], "context_fields": ["status"] }
 ```
 
+## App permissions
+
+An app may declare permissions of its own, which an organization's administrator gives to roles after the install.
+`app_permissions/<key>.json` holds the permission's `key`, which must equal the file name (lower-case letters, digits
+and single `_`, starting with a letter, up to 40 characters), its `label` (1 to 80 characters) and `description` (1 to
+500), each a map from language tag to text, and optionally `"deprecated": true`. It becomes the object
+`app_permission:<key>`, installed as `<prefix>_<name>__<key>` (`rfx_ap_match__invoice_approve`).
+
+```json
+{ "key": "invoice_approve",
+  "label": { "en": "Approve invoices", "vi": "Duyệt hóa đơn" },
+  "description": { "en": "Approve or reject an invoice sent for approval." } }
+```
+
+Nobody holds a permission when the app is installed. A package uses one in four places:
+
+- **Suggested roles.** The manifest's `suggestedRoles` lists bundles the administrator may create as a role, or add
+  to one: `[{ "key": "approver", "label": { "en": "Invoice approver" }, "permissions": ["${app_permission:invoice_approve}"] }]`.
+  Each role has a key of its own, a label, and one to 64 of the package's permissions, none twice; at most 32 roles.
+  The member is written only when you give it.
+- **Who may start a workflow.** `restrictedTo({ groups: ["accountants"], permissions: ["invoice_approve"] })` writes a
+  start access whose `permission_ids` become start grants to the permission, keyed `start_<workflow>_p`,
+  `start_<workflow>_p2` and on, beside the group grants' `start_<workflow>`, `start_<workflow>_2`.
+- **Who a Human step asks.** `permissionCandidate("invoice_approve", [{ kind: "group", id: "${param:accountants}" }])`
+  is `{ kind: "permission", id: "${app_permission:invoice_approve}", fallback: [...] }`: everyone whose roles carry the
+  permission, and the fallback while nobody does. The helper refuses an empty fallback, and `build` refuses a
+  permission candidate in a step whose other candidates reach nobody on a fresh install (no person, group or unit, and
+  no rule with a fallback), as publish does. A Signature step's signer never asks a permission's holders.
+- **Which actions show.** `holdsPermission("invoice_approve")` is
+  `{ in: ["${app_permission.key:invoice_approve}", { var: "viewer.permissions" }] }`, for a Human step action's
+  `visibleWhen`, an entity action's `visible_when`, or a layout block's or a `field_visibility` entry's
+  `visible_when`. Combine it with other checks through `and` and `or`.
+
+`build` refuses what AgentFlow's verification and upload refuse: `${app_permission:<key>}` anywhere but those first
+three places, `${app_permission.key:<key>}` outside a visibility rule, and a visibility rule that reads the viewer's
+permissions in any other form (an operator over the list, an indexed read, the list as the needle, a needle read from
+data, a literal holding `__`, which could be another app's installed key, or an expression rule that reads `viewer`).
+A literal needle must be a platform permission's slug, such as `entity.records.read`. Any visibility rule that reads a
+path worked out only when it runs, or the whole of its data, is refused too, since what it reads of the viewer cannot
+be told. A package that declares a permission or `suggestedRoles` has its `minPlatformVersion` raised to
+`APP_PERMISSIONS_PLATFORM` (`2028.02`). Typed keys leave permissions out.
+
 ## Agents and skills
 
 `agents/<key>.json` holds the agent's `key`, which must equal the file name, and any other members, which
@@ -1008,8 +1055,12 @@ above; these only save typing.
 - Constants: `INITIATOR` (a run-as of the initiator), `NOBODY` (a start access that grants no one), `NOW`
   (`{{ now() }}` as a template binding).
 - Workflow: `workflow(key, name, description, runAs, startAccess, graph, inputSchema?)`,
-  `servicePrincipal(paramKey)`, `restricted(...groupParamKeys)`, `graph(name, nodes, edges, transaction?)`,
+  `servicePrincipal(paramKey)`, `restricted(...groupParamKeys)`, `restrictedTo({ groups?, permissions? })` (start
+  access for group parameters and the package's permissions), `graph(name, nodes, edges, transaction?)`,
   `edges(...[id, from, to])`.
+- Permissions (see App permissions): `appPermission(key)` (`${app_permission:<key>}`), `holdsPermission(key)` (a
+  visibility rule that holds when the viewer's roles carry the permission), `permissionCandidate(key, fallback)` (a
+  Human step's candidate: the permission's holders, else `fallback`, which may not be empty), `APP_PERMISSIONS_PLATFORM`.
 - Steps: `node(id, name, nodeType, params?, settings?)`, `start({ subject?, params? })`,
   `end(id, name, outcome?, outputs?)`, `decision(id, name, branches)` with `when(edge, condition)` and
   `otherwise(edge)`, `setvar(id, name, [[target, binding]])`, `readParameters(...names)`,
@@ -1033,6 +1084,24 @@ above; these only save typing.
   units goes: `{ from: "creator" }` (the default, written as nothing), `{ from: "trigger" }` (the unit of the record
   the run is about) or `{ from: "unit", unit }` with a context path or a `${param:…}` of a `unit_ref` parameter; a
   unit id is refused.
+  `create` and `upsert` take `channelThread` in that last argument too, and `update` beside `expect` and `check`. On
+  an entity whose conversation sets `channel.thread_record: "app"` it links the record the step writes to a channel
+  thread, named by one of two whole templates: `"{{ trigger.channel_thread_id }}"`, the thread of the message that
+  started the run, or `"{{ nodes.<id>.output.channel_thread_id }}"`, the thread the Message step `<id>` sent on with
+  `to`, for a conversation that begins with the app's own message. The step's output is
+  `{ created, record, continues_record_id }`, `continues_record_id` being `null` for a send's thread. Each helper
+  refuses any other template, a step id with anything but letters, digits and `_` included
+  (`entity_record.channel_thread_not_trigger`), and `channelThread` beside a conversation check
+  (`entity_record.channel_thread_with_check`); the build also refuses it on any other operation
+  (`entity_record.channel_thread_operation`), as the trigger's thread in a For Each body
+  (`entity_record.channel_thread_in_loop`), naming an id that is no Message step of the same graph whose only
+  recipient is `to` (`entity_record.channel_thread_not_sent`), naming a send that does not run before the step on every
+  path from the Start, a Fork's other arm included, or that sits in a loop the step does not share
+  (`entity_record.channel_thread_not_before`), on an
+  entity of the package whose conversation does not set `thread_record: "app"` (`entity_record.channel_thread_not_app`)
+  and on any entity that is not the package's, since only the app that binds a conversation links its thread records
+  (`thread_record_not_app`, as AgentFlow's lint refuses it at upload). A non-blank `channelThread` raises
+  `minPlatformVersion` to `CONVERSATION_CHANNEL_PLATFORM` (`2028.02`, `holdsConversationReply`).
 - A Human step's `assignment.candidates` may hold one unit pool, everyone placed in a unit:
   `{ kind: "unit", unit: { mode, unitId? }, reach?, group?, fallback? }`, `mode` one of `requester_primary` (the
   default), `inherit_trigger` and `unit` (with `unitId`), and a person or group `fallback` unless one sits beside it
@@ -1075,15 +1144,15 @@ above; these only save typing.
   (a template rendering addresses split on `,` and `;`, beside the thread's own participants), `subject` (a template,
   the subject of an email that `to` opens; a reply's subject is its thread's), `replyTo` (a template rendering one
   mailbox, in place of the connection's Reply-To, such as a plus-tagged address of the app's own) and, for a message
-  to `to` on a set that could open it on two connections, `channel` (`email`, `sms`, `whatsapp`, `slack`, `teams`,
-  `voice` or `webhook`). `message()` refuses a `channel` outside those (`message.params_invalid`), a `to` written out
+  to `to` on a set that could open it on two connections, `channel` (`email`, `sms`, `whatsapp`, `messenger`, `slack`,
+  `teams`, `voice` or `webhook`). `message()` refuses a `channel` outside those (`message.params_invalid`), a `to` written out
   with an `@` that is not one mailbox when `channel` is absent or `email` (`message.to_invalid`: an email goes to exactly one address; a well-formed one, such as a Teams UPN, builds and passes publish, and fails the run `MESSAGE_ADDRESS_UNROUTABLE` on a set with no email connection, so a handle that looks like an address names its `channel`), and a `replyTo`
   written out that is not one mailbox (`message.reply_to_invalid`, `isOneMailbox`); a templated one is judged when
   it is sent (`MESSAGE_REPLY_TO_INVALID`). Any of the four raises `minPlatformVersion` to `EMAIL_CHANNEL_PLATFORM`
   (`2028.02`, `holdsEmailMessageMembers`). The build cannot tell `message.subject_required` or
   `message.channel_ambiguous`, which need the connections an admin binds: publish judges them at the install, so a
   step that sends to `to`, a template that may be an email address, needs `subject` (or `channel` naming another
-  channel), and one on a set that may hold two connections for the address needs `channel`.
+  channel; AgentFlow's lint warns `message_subject_missing` of a step with no `subject` that may send email), and one on a set that may hold two connections for the address needs `channel`.
   The build refuses the channel thread's old names, which AgentFlow's lint refuses (`channel_thread_renamed`): a
   Message step's `thread`, a read of `trigger.thread_id`, `workflow.sender.thread_id` or a Message step's
   `nodes.<id>.output.thread_id` in any string of a workflow (its steps at any For Each depth, a graph variable's
@@ -1301,11 +1370,13 @@ builds the same package, so you can continue as code.
     agents, skills, dashboards and document templates become `config/agents/<key>.json`,
     `config/skills/<key>.SKILL.md`, `config/dashboards/<key>.json` and `config/document_templates/<key>.json`;
     memory types and relationships become `config/memory_types/<key>.json` and
-    `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory);
+    `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory); app permissions
+    become `config/app_permissions/<key>.json`, and `suggestedRoles` names them `${app_permission:<key>}`;
   - each workflow, trigger and entity action becomes one module under `config/build/workflows/`,
     `triggers/` and `actions/`, exporting the graph as it was packed (valid builder input, ready to be
     rewritten with the `./workflow` helpers, checked with `build --check --values`); a Code step's source goes to
-    `config/code/`;
+    `config/code/`; a workflow's start grants to permissions, keyed `start_<workflow>_p`, `start_<workflow>_p2` and
+    on, come back as its start access's `permission_ids` (a start grant to a permission keyed otherwise is refused);
   - `@obj:` and `@param:` sentinels come back as `${entity:x}` and `${param:x}`;
   - a UI module goes, byte for byte, to `ui/built/`, with a `ui/README.md` saying it is built output, and
     `agentflow.app.mjs` says `ui: { prebuilt: "ui/built" }`;

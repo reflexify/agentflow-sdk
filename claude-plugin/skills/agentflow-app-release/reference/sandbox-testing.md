@@ -444,7 +444,9 @@ settle and dispatch as a message a webhook relay posts.
 
 - **The thread.** Messages with one `--thread-key` share a channel thread while it is open, and each event carries its
   id as `channel_thread_id`. Without `--thread-key`, the sender's value is the key, so one sender's messages share a thread. A
-  blank key is refused.
+  blank key is refused. A thread a Message step's `to` opened is keyed `<kind>:<value>` (`phone:+15550001`), or
+  `<channel>:<kind>:<value>` when the step names a `channel`, so a customer's answer to it is injected with that
+  `--thread-key` ("A customer's answer to a proactive message", below).
 - **The sender.** `--from` is required. A value with an `@` is an `email` identity, a `+` and up to 15 digits a
   `phone`, anything else a `handle`; `from_kind` and `from_value` repeat it. `--verified-email bob@example.com` puts
   `{"method": "channel", "email": "bob@example.com"}` on `from.verified`, and `--verified-phone +15550001` puts
@@ -509,6 +511,58 @@ it('replies on the sender\'s thread', async () => {
       { timeout: 120_000, interval: 3_000 },
     )
     .toContainEqual(expect.objectContaining({ thread_id: sent.thread_id }));
+});
+```
+
+### A customer's answer to a proactive message
+
+An app whose run sends first, with a Message step's `to`, and links a ticket to the thread its send went on (the
+authoring skill's `entities.md`, "A conversation that begins with the app's own message") is tested in three steps:
+start the run, inject the customer's answer on the send's thread, and wait for what the answering workflow does with
+the ticket. A test run sends nothing and links nothing, so only a sandbox shows the link.
+
+- **On a messaging `loopback`**, `message-out --json` lists the send with its `thread_id` and `to`. Inject the answer
+  with `--thread-key` set to the thread's key, `phone:<number>` for a step with no `channel`, and the printed
+  `thread_id` is the send's. Without `--thread-key` the key is the bare number, a thread of its own, as a relay that
+  keys an answer by the number alone would make; a real relay posts the answer under the outbound envelope's
+  `external_key`. A `loopback` on `messenger` or `whatsapp` takes no `to` until the customer has written: inject a
+  message from them first, and the send continues that thread.
+- **On an email `loopback`**, `mail-out --json` lists the send with its `message_id`. Inject the answer with
+  `mail-in` and a file whose `In-Reply-To` header is that `message_id` and whose own `Message-ID` is fresh
+  ("Testing inbound mail", above): it arrives on the send's thread. It joins only when its `from` is the send's `to`
+  and its `to` is the From the send went out with, which `mail-out` does not list: the one address the loopback's
+  `serves` lists on the domain of `settings.from`, else `settings.from` itself; a loopback keeps AgentFlow's
+  Message-ID, so the `In-Reply-To` join needs none of the read-back a `resend` connection's does. Each `to` email
+  opens a thread of its own, so a second run makes a second ticket.
+
+```ts
+import { execFileSync } from 'node:child_process';
+import { ok } from '@reflexify/agentflow-sdk';
+import { as, idsByKey, readSandbox, waitForRun } from '@reflexify/agentflow-sdk/testing';
+import { expect, it } from 'vitest';
+
+const cli = (...args: string[]) =>
+  execFileSync('pnpm', ['exec', 'agentflow-app', 'sandbox', ...args], { encoding: 'utf8' });
+
+it('writes the answer to a proactive text into the ticket its run opened', async () => {
+  const owner = as(readSandbox().owner);
+  // Your helper: create an order whose customer_phone is +15550001, and return its id.
+  const orderId = await createOrder('+15550001');
+  const run = await ok(owner.POST('/workflows/{workflow_id}/instances', {
+    params: { path: { workflow_id: idsByKey()['workflow:reach_out']! } },
+    body: { name: 'Reach out', subject: { kind: 'record', record_id: orderId } },
+  }));
+  expect((await waitForRun(owner, run.id, { timeout: 120_000 })).status).toBe('completed');
+  const sends = () => JSON.parse(cli('message-out', '--connection', 'sms', '--json')).sends;
+  const proactive = sends().find((s: { instance_id: string }) => s.instance_id === run.id);
+  const answer = JSON.parse(cli('message-in', '--connection', 'sms', '--from', '+15550001',
+    '--thread-key', 'phone:+15550001', '--text', 'When will it arrive?', '--json'));
+  expect(answer.thread_id).toBe(proactive.thread_id);
+  // The answering workflow starts on the linked ticket and replies on its thread.
+  await expect
+    .poll(() => sends().filter((s: { thread_id: string }) => s.thread_id === proactive.thread_id).length,
+      { timeout: 120_000, interval: 3_000 })
+    .toBeGreaterThan(1);
 });
 ```
 
@@ -677,7 +731,8 @@ fixed:
   30_000 }).toEqual(...)`), never a single read and never a fixed sleep; a test that only needs the record reads it by id.
 
 So wait with a deadline and plan **a minute for each wait**: the run to reach its Human step, then the record to show
-what the run wrote. Never wait a fixed time. A sandbox itself lives 7 days (`sandbox create --ttl-days` sets 1 to 30).
+what the run wrote. Never wait a fixed time. A sandbox itself lives 7 days (`sandbox create --ttl-days` sets 1 to 30;
+`pnpm exec agentflow-app sandbox extend --ttl-days <n>` pushes a live one's end to at least `<n>` days from now).
 
 Times and failures taken on a loaded machine reproduce for nobody. Check the load average in the command that
 starts the deploy or the test run, and wait until it is under a threshold you set.

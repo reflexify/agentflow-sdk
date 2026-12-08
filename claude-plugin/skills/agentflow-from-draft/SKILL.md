@@ -38,7 +38,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -73,7 +73,7 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | `manifest.json` | `config/package-manifest.json`, with `"configVersion": 1` first and without the members the builder generates (`objects`, `grants`, `features`); `exports` stays, as `[]` |
 | an entity, its fields, views and create form, and its grants | `config/entities/<key>.json`; an entity filed in a unit comes back with `requires_unit_classification: true`, and its `placement`, `placement_subtree` and anchored grant scopes as written |
 | an entity extension | none: a draft carries no extension, so a converted project has no `config/entity_extensions/` |
-| a workflow and its start grants | `config/build/workflows/<key>.mjs`, exporting `workflows` |
+| a workflow and its start grants | `config/build/workflows/<key>.mjs`, exporting `workflows`; a start grant to an app permission, keyed `start_<workflow>_p` or `start_<workflow>_p<n>`, comes back in its start access's `permission_ids` |
 | a trigger | `config/build/triggers/<name>.mjs`, exporting `triggers` |
 | an entity action | `config/build/actions/<entity>__<key>.mjs`, exporting `actions` |
 | a Code step's source | `config/code/<workflow>-<step>.js`, which the step reads with `{ "$file": "code/<workflow>-<step>.js" }` |
@@ -82,6 +82,7 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | a memory type, a memory relationship | `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
 | a dashboard | `config/dashboards/<key>.json` |
 | a document template | `config/document_templates/<key>.json` |
+| an app permission | `config/app_permissions/<key>.json`; the manifest's `suggestedRoles` name it `${app_permission:<key>}` |
 | the UI module, if any | `ui/built/`, byte for byte, with `ui/README.md` saying it is built output |
 
 Beside them: `agentflow.app.mjs`, which imports every module, lists `ORDER` and `entityOrder`, and adds
@@ -93,8 +94,7 @@ with the rest.
 
 - Every `@obj:…` and `@param:…` in the draft comes back as a reference, `${entity:task}` or `${param:x}`.
 - An Email step's and a `connected_app` trigger's connection come back as `connection: "${param:<key>}"`, with no provider. If the draft's `egress` lists an email provider's host, `lint` warns `email_egress_not_by_connection`: replace it with `{ "connection": "${param:<key>}", "purpose": "…" }` in `config/package-manifest.json`.
-- Each `.mjs` module is the graph as it was packed: `export const workflows = { … };` holding plain JSON.
-  It is valid builder input, ready to be rewritten.
+- Each `.mjs` module is the graph as it was packed: `export const workflows = { … };` holding plain JSON. It is valid builder input, ready to be rewritten.
 - The draft lists the manifest's objects and grants sorted by key, so the converted project keeps that
   order: `entityOrder` and the grants come out sorted, and `ORDER` is sorted with each workflow after the
   workflows it calls. That is expected.

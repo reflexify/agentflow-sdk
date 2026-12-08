@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentObject, skillObject } from "./assets.js";
+import { APP_PERMISSIONS_PLATFORM, appPermissionObject, checkPermissionReferences, holdsAppPermissions, suggestedRolesOf } from "./app-permissions.js";
 import { dashboardObject } from "./dashboard.js";
 import { documentTemplateObject } from "./document-template.js";
 import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles } from "./core.js";
@@ -15,7 +16,7 @@ import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
 import { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS, usesConnectionSet } from "./manifest.js";
-import { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
+import { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkChannelThreadEntities, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
 // The sections merged, with the workflows' build-local names in publish order (a workflow comes after
 // every workflow it calls). Every graph passes its checks, or this throws.
 export function merge(sectionModules, order) {
@@ -89,7 +90,7 @@ export function actionInputWarnings(sections) {
         });
     });
 }
-export const CONFIG_FOLDERS = ["entities", "entity_extensions", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "code", "build"];
+export const CONFIG_FOLDERS = ["entities", "entity_extensions", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
 const CONFIG_FILES = ["package-manifest.json"];
 const FOLDERS = `the folders are ${CONFIG_FOLDERS.slice(0, -1).join(", ")} and ${CONFIG_FOLDERS.at(-1)}`;
 // Dotfiles and the files an operating system leaves behind are never read and never refused.
@@ -294,6 +295,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     const agents = jsonStems(configDir, "agents");
     const dashboards = jsonStems(configDir, "dashboards");
     const templates = jsonStems(configDir, "document_templates");
+    const permissions = jsonStems(configDir, "app_permissions");
     const params = new Map(source.parameters.map((p) => [p.key, p.type]));
     const connections = new Map(source.parameters.filter((p) => p.type === "connection_ref").map((p) => [p.key, { category: p.category, multiple: p.multiple === true }]));
     const requiredPackages = source.requires?.packages;
@@ -301,6 +303,8 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     const packages = new Set(access.keys());
     const notifications = "notifications" in source ? notificationsOf(source.notifications, "ui" in source) : undefined;
     const sources = new Map(entities.map((key) => [key, entitySource(configDir, key)]));
+    for (const key of permissions)
+        objects.push(appPermissionObject(configDir, key));
     for (const key of entities) {
         const entity = entityObjects(configDir, key, entities, params, sources, connections, packages);
         checkModulePage(sources.get(key), "ui" in source, `entities/${key}.json`);
@@ -336,6 +340,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         checkTaskPages(built.nodes, "ui" in source, `workflow ${workflows[name].key}`);
         checkUnitWrites(`workflow ${workflows[name].key}`, built.nodes, sources);
         checkSearchFields(`workflow ${workflows[name].key}`, built.nodes, sources);
+        checkChannelThreadEntities(`workflow ${workflows[name].key}`, built.nodes, sources);
         checkIdFilters(`workflow ${workflows[name].key}`, built.nodes);
         sendsNotices ||= holdsNotify(built.nodes);
         builtWorkflows.push([workflows[name].key, built]);
@@ -416,7 +421,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     [
                         order.some((name) => holdsConversationReply(workflows[name].graph)),
                         CONVERSATION_CHANNEL_PLATFORM,
-                        "a Message step's conversation, draft or answers, or an Agent step's channelThread",
+                        "a Message step's conversation, draft or answers, or an Agent or Entity Record step's channelThread",
                     ],
                     [extensions.length > 0, EXTENSIONS_PLATFORM, "an entity extension"],
                     [[...sources.values()].some(usesQueriedByApp), QUERIED_BY_APP_PLATFORM, "a field's queriedByApp"],
@@ -431,7 +436,10 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                         "an entity's document contract",
                     ],
                     [metrics.size > 0, METRICS_PLATFORM, "an entity metric"],
+                    [holdsAppPermissions(objects, source.suggestedRoles), APP_PERMISSIONS_PLATFORM, "an app permission or suggestedRoles"],
                 ].flatMap(([used, month, cause]) => (used ? [[month, cause]] : [])), onRaise);
+            case "suggestedRoles":
+                return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)));
             case "launcher":
                 return launcherOf(source.launcher, "ui" in source);
             case "notifications":
@@ -443,6 +451,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         }
     };
     const manifest = Object.fromEntries(MANIFEST_MEMBERS.filter((key) => !OPTIONAL_MEMBERS.has(key) || key in source || key === "exports").map((key) => [key, valueOf(key)]));
+    checkPermissionReferences(objects);
     checkReferences(objects, manifest);
     return renderFiles(manifest, objects);
 }

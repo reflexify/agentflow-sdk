@@ -226,6 +226,9 @@ update("count", "Count the entry", "${entity:request}", "subject.record_id",
   a move for the workflow engine alone: only entities AgentFlow manages have such moves.
 - `condition` is a JSONLogic test of the record as the write leaves it, reading its fields with `var`, not a rule's
   `{ join, leaves }`: `{ "<": [{ "var": "estimate" }, 1000] }` allows the move only for an estimate under 1000.
+  Any JSONLogic operator is accepted, nested to any depth, as long as every `var` path is written out and names one
+  of the entity's own fields, a path inside a `some`, `all`, `map` or `filter` body included (`viewer.permissions` is
+  not a field, so `holdsPermission` cannot gate a move).
   `build` does not check it. The install fails with `APP_STEP_FAILED` at `VALIDATION_ERROR` on a condition that does
   not parse or reads a field by a path it builds rather than writes out, and at `ENTITY_FIELD_NOT_FOUND` on one that
   names a field the entity lacks, a path through a reference included. A condition, a `required_fields` entry or a

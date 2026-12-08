@@ -110,7 +110,7 @@ interface Prepared {
   measures: { json: Json; name: string }[];
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLACEHOLDER = /^\$\{entity:([^}]+)\}$/;
 
 /** Compute tiles the module defines, by its own names: the helper fills missing ids, resolves an entity given by key, and returns each result under its tile's name with `measures` keyed by name. */

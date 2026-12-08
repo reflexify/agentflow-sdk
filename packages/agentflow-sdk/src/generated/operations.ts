@@ -321,6 +321,11 @@ export const PUBLISHED_OPERATIONS = [
     "idempotent": false
   },
   {
+    "method": "POST",
+    "path": "/entities/{entity_id}/records/totals",
+    "idempotent": false
+  },
+  {
     "method": "GET",
     "path": "/events",
     "idempotent": false
@@ -528,6 +533,16 @@ export const PUBLISHED_OPERATIONS = [
   {
     "method": "GET",
     "path": "/sandboxes/{sandbox_id}/connections/{connection_id}/sent",
+    "idempotent": false
+  },
+  {
+    "method": "POST",
+    "path": "/sandboxes/{sandbox_id}/extend",
+    "idempotent": false
+  },
+  {
+    "method": "POST",
+    "path": "/sandboxes/{sandbox_id}/role-app-permissions",
     "idempotent": false
   },
   {

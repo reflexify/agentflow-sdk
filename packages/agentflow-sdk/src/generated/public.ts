@@ -843,6 +843,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/entities/{entity_id}/records/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records grouped by one to three keys, with up to eight measures per group,
+         *     in one read.
+         * @description Every group comes from one statement, so all of them are taken from one
+         *     snapshot: a trial balance balances whatever is written meanwhile. The
+         *     records grouped are the ones `query` would list to the same caller with the
+         *     same filter and scope, and a key or measure over a field the caller may not
+         *     read is refused, naming the field. Through an installed app that is a field
+         *     its ceiling hides too, answered as a field the entity does not have, and the
+         *     Workflow task entity is refused whole.
+         *
+         *     A request without `limit` whose groups pass 10,000 is refused
+         *     (`RECORD_TOTALS_TOO_MANY_GROUPS`) rather than cut; with `limit` the top N
+         *     come back and `more` says whether others existed. A large population costs
+         *     in proportion to the records it covers, and a read that cannot finish in
+         *     time is refused (`RECORD_TOTALS_TIMEOUT`) with no partial groups.
+         *
+         *     Sums and averages are exact over the stored values (up to 15 significant
+         *     digits are stored as typed): a `count` is a JSON integer and every other
+         *     number a canonical decimal string. A reference key sorts by its record id,
+         *     not its label, so with `limit` a sort by a reference key picks groups in id
+         *     order; its label is resolved after the read, and `null` for a target the
+         *     caller may not read, whose records still count.
+         */
+        post: operations["total_records"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/entities/{entity_id}/records/{record_id}": {
         parameters: {
             query?: never;
@@ -1987,6 +2027,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/{sandbox_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend a live sandbox: its expiry becomes `ttl_days` from now, unless it
+         *     already lasts longer, so an extension never shortens a sandbox. An expired
+         *     sandbox is not revived, even before the sweep has deleted it. The caller is
+         *     a key of the parent organization holding `sandbox.create`.
+         */
+        post: operations["extend_sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sandboxes/{sandbox_id}/role-app-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a sandbox's roles the app permissions `sandbox.json` declares for them.
+         * @description Each role's `app_permissions` lists them as `{package}:{key}`; they are
+         *     given once the app that declares them is installed. AgentFlow kept them when it made the sandbox,
+         *     before any app was, so this reads no body. Each permission must be declared
+         *     by an app installed in the sandbox; one that is not refuses the whole call
+         *     and gives nothing. A repeat gives nothing new and succeeds. Each grant is
+         *     audited in the sandbox as its owner's. The caller is the parent
+         *     organization's key that made the sandbox.
+         */
+        post: operations["apply_sandbox_role_app_permissions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}/service-principals/{service_principal_id}/credentials": {
         parameters: {
             query?: never;
@@ -3073,9 +3161,11 @@ export interface components {
              */
             ordinal?: number | null;
             /**
-             * @description `given_up`, which a retry queues again, or `released`, a message the
-             *     runs read without, which is only acknowledged. A newer AgentFlow may
-             *     name another.
+             * @description `given_up`, which a retry queues again; `no_record`, a message given
+             *     up with no record linked to its thread, which is written into the
+             *     record once one is linked and which no retry queues; or `released`, a
+             *     message the runs read without, which is only acknowledged. A newer
+             *     AgentFlow may name another.
              */
             state: string;
             /**
@@ -3519,6 +3609,10 @@ export interface components {
             next_cursor: string | null;
             /** @description The cursor for the previous page; null on the first page. */
             prev_cursor: string | null;
+        };
+        AppliedSandboxRoleAppPermissions: {
+            /** @description Each role `sandbox.json` gives an app permission, in the file's order; empty when none does. */
+            roles: components["schemas"]["SandboxRoleAppPermissions"][];
         };
         ApplyListOpsRequest: {
             /** @description The key of the `list` field the ops change. */
@@ -4043,7 +4137,10 @@ export interface components {
              *     it, so it says what the person may do and not what the app may. The
              *     ceiling is applied per operation and per object, whatever this lists: an
              *     operation or an object it does not reach is refused `APP_CEILING_DENIED`
-             *     or answers as one that does not exist.
+             *     or answers as one that does not exist. It carries the installed keys of
+             *     the app permissions the caller's roles carry (each holds `__`); through
+             *     an installed app, only that app's own, so an app does not learn which
+             *     other apps' permissions a person holds.
              */
             permissions: string[];
         };
@@ -4086,6 +4183,15 @@ export interface components {
             cancelled: number;
             /** @description Always `cancelled`. */
             status: components["schemas"]["InstanceStatus"];
+        };
+        /** @description An app permission the work asks, with its label. */
+        CandidatePermission: {
+            /** Format: uuid */
+            id: string;
+            /** @description One text per language tag; the reader picks its own language. */
+            label: {
+                [key: string]: string;
+            };
         };
         /**
          * @description Which way a figure over a capped population may be wrong: `lower` when the true figure is at least it, `upper` when at most.
@@ -5765,6 +5871,28 @@ export interface components {
             /** Format: uuid */
             user_id?: string | null;
         };
+        ExtendSandboxRequest: {
+            /**
+             * Format: int64
+             * @description The fewest days from now the sandbox lives: 1 to 30, 7 when absent. An extension never moves the expiry earlier.
+             */
+            ttl_days?: number | null;
+        };
+        ExtendedSandbox: {
+            /**
+             * Format: date-time
+             * @description When the sandbox expires now.
+             */
+            expires_at: string;
+            /**
+             * @description Whether the expiry moved; false when the sandbox already lasted longer
+             *     than `ttl_days` from now.
+             */
+            extended: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /**
          * @description Why a run failed, in definition names: the step it failed at, the list
          *     position of the record that failed, and the reason.
@@ -6478,6 +6606,8 @@ export interface components {
          * @enum {string}
          */
         GroupSortParam: "name";
+        /** @enum {string} */
+        HavingOp: "eq" | "ne" | "gt" | "gte" | "lt" | "lte";
         /** @description The clock a My Work row leads with. */
         HeadlineClock: {
             /**
@@ -8198,6 +8328,17 @@ export interface components {
          */
         RecordSearchMode: "keyword" | "semantic" | "hybrid";
         /**
+         * @description A metric as `aggregate_records` takes it: a metric spec, with the `key` of
+         *     the catalogue metric it was read from, which is ignored.
+         */
+        RecordStatsMetric: components["schemas"]["MetricSpec"] & {
+            /**
+             * @description The catalogue metric's key, as `GET /entities/{id}/metrics` serves it
+             *     beside the spec. Ignored.
+             */
+            key?: string | null;
+        };
+        /**
          * @description The `POST /entities/{entityId}/records/stats` request body.
          *
          *     ONE route serves both surfaces: the list summary bar sends `{filter,
@@ -8209,7 +8350,7 @@ export interface components {
             /** @description The records to measure, as `query` and `count` filter them. */
             filter?: components["schemas"]["EntityRecordFilters"];
             /** @description Up to 8 measures, each answered under its `id`. */
-            metrics?: components["schemas"]["MetricSpec"][];
+            metrics?: components["schemas"]["RecordStatsMetric"][];
             scope?: null | components["schemas"]["ReverseScopeRequest"];
         };
         /** @description The OpenAPI shape of the panel. */
@@ -8247,6 +8388,29 @@ export interface components {
             title: string | null;
             work_state: string | null;
             workflow_name: string | null;
+        };
+        /** @description The `POST /entities/{entityId}/records/totals` request body. */
+        RecordTotalsRequest: {
+            /** @description The records to group, as `query` and `count` filter them. */
+            filter?: components["schemas"]["EntityRecordFilters"];
+            /** @description One to three keys, in order. A date or datetime key needs a `bucket`. */
+            group_by: components["schemas"]["TotalsKey"][];
+            /** @description Up to eight conditions on a measure's value that a group must meet. */
+            having?: components["schemas"]["TotalsHaving"][];
+            /**
+             * Format: int32
+             * @description The top N groups in sort order, from 1 to 10,000. Without it every group
+             *     is asked for.
+             */
+            limit?: number | null;
+            /** @description One to eight measures, each answered under its `key`. */
+            measures: components["schemas"]["TotalsMeasure"][];
+            scope?: null | components["schemas"]["ReverseScopeRequest"];
+            /**
+             * @description The keys in order, each ascending (the default), or one measure and then
+             *     the keys ascending.
+             */
+            sort?: components["schemas"]["TotalsSort"];
         };
         /**
          * @description A move from the record's status. `allowed` says only that the stage model
@@ -8714,6 +8878,16 @@ export interface components {
             token: string;
             /** Format: uuid */
             user_id: string;
+        };
+        SandboxRoleAppPermissions: {
+            /** @description The installed keys of those the role did not carry before; empty on a repeat. */
+            added: string[];
+            /** @description The installed key of every app permission `sandbox.json` gives the role, in the file's order. */
+            app_permissions: string[];
+            /** @description The role's name, as `sandbox.json` declares it. */
+            name: string;
+            /** Format: uuid */
+            role_id: string;
         };
         /** @enum {string} */
         SandboxState: "live" | "deleted" | "purged";
@@ -9793,6 +9967,77 @@ export interface components {
          * @enum {string}
          */
         ToolCallerKind: "agent_step" | "conversation" | "mcp" | "a2a";
+        /** @enum {string} */
+        TotalsFn: "count" | "sum" | "avg" | "min" | "max";
+        TotalsGroup: {
+            keys: components["schemas"]["TotalsKeyValue"][];
+            /**
+             * @description Each measure's value under its key: a count as a JSON integer, every
+             *     other number as a canonical decimal string, a date or an instant as
+             *     text, `null` when the measure has no value for the group.
+             */
+            measures: Record<string, unknown>;
+        };
+        /**
+         * @description A condition on a measure's value that a group must meet. `value` is a
+         *     decimal string for a count or number measure, `YYYY-MM-DD` for a date and an
+         *     RFC 3339 instant with an offset for a datetime. A `null` measure meets none.
+         */
+        TotalsHaving: {
+            measure: string;
+            op: components["schemas"]["HavingOp"];
+            value: string;
+        };
+        /**
+         * @description One group key: a field, and for a date or datetime the period it is
+         *     bucketed by.
+         */
+        TotalsKey: {
+            bucket?: null | components["schemas"]["DateBucket"];
+            field: string;
+        };
+        /**
+         * @description One key of a group, positional in `group_by` order. `value` is `null` for a
+         *     blank key.
+         */
+        TotalsKeyValue: {
+            /**
+             * @description A reference key's target label. Absent for a key that is not a
+             *     reference; `null` for a reference whose target the reader may not read.
+             */
+            label?: string | null;
+            value: string | null;
+        };
+        /** @description One measure, answered under `key` in each group's `measures`. */
+        TotalsMeasure: {
+            /** @description Absent for `count`, required for every other function. */
+            field?: string | null;
+            /**
+             * @description Rules narrowing the records this measure reads within each group, in
+             *     the metric filter vocabulary.
+             */
+            filter?: components["schemas"]["LayoutFieldFilter"][] | null;
+            fn: components["schemas"]["TotalsFn"];
+            key: string;
+        };
+        TotalsResult: {
+            groups: components["schemas"]["TotalsGroup"][];
+            /** @description `true` only when `limit` cut groups off. */
+            more: boolean;
+            unavailable: null | components["schemas"]["StatsUnavailable"];
+        };
+        /**
+         * @description The order of the groups: the keys in order, each ascending, or one measure
+         *     and then the keys ascending. Blank keys and `null` measures sort last in
+         *     both directions.
+         */
+        TotalsSort: {
+            /** @enum {boolean} */
+            keys: true;
+        } | {
+            dir: components["schemas"]["SortDirection"];
+            measure: string;
+        };
         /**
          * @description What the step's agent used: its skills, its tool calls by name and the
          *     memory it drew on.
@@ -10480,6 +10725,12 @@ export interface components {
             assigned_unit_ids: string[];
             /** @description People named on the work. */
             assigned_user_ids: string[];
+            /**
+             * @description The installed app permissions whose holders may claim the work while
+             *     nobody holds it. Told to a person; a request through an app is told
+             *     none, since no record field carries them for its ceiling to judge.
+             */
+            candidate_permissions: components["schemas"]["CandidatePermission"][];
             /**
              * Format: date-time
              * @description When the holder took it; null while nobody holds it.
@@ -11903,7 +12154,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No live link of the app's conversations holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); or the write is not given up (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
+            /** @description No live link of the app's conversations holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); or the write is not given up, or waits for a record linked to its thread (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12994,7 +13245,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No live link of the entity's conversation holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); the write is not given up, or an installed app binds the conversation, whose writes its installation's route retries (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
+            /** @description No live link of the entity's conversation holds the write: it was written since, its thread was purged, or the thread is no longer on a bound connection (`CONVERSATION_LINK_GONE`); the write is not given up, waits for a record linked to its thread, or an installed app binds the conversation, whose writes its installation's route retries (`CONVERSATION_WRITE_NOT_RETRYABLE`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13853,6 +14104,117 @@ export interface operations {
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    total_records: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entity id */
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The records to group, the keys, the measures, and which groups to keep in what order */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordTotalsRequest"];
+            };
+        };
+        responses: {
+            /** @description The groups in sort order, each with its keys in `group_by` order and its measures by key. When the filter's words match more records than the groups can be computed over, `groups` is empty and `unavailable` names `ENTITY_RECORD_WORDS_TOO_BROAD` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotalsResult"];
+                };
+            };
+            /** @description A body that does not match this operation, or an invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A permission the caller lacks, or an entity that is not browsable. Through an installed app, `APP_CEILING_DENIED` for a ceiling that lacks listing on an entity it covers, and for the Workflow task entity, whose tasks the app is told only for the workflows it covers, which no total over the entity respects; an entity outside the ceiling is `404`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such entity or parent record, or not visible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A formula the request reads (a key, a measure, the filter or its words) is being recomputed (`ENTITY_FORMULA_RECOMPUTING`), or, with words in the filter, the search index is still being built (`SEARCH_INDEX_NOT_READY`); retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request body is not JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No `group_by` or more than 3 keys, no measures or more than 8, more than 8 `having`, a `limit` outside 1 to 10,000, or a duplicate or invalid measure key, or a `having` or `sort` naming no measure, or a `having` value that is not a literal of its measure's type (`VALIDATION_ERROR`); a key or measure of a type it does not take, a bucket where none is allowed or missing where one is needed, or a key that is not filterable or takes mentions (`ENTITY_LAYOUT_STATS_INVALID`); an `avg` of a ratio field (`TILE_RATIO_AVG_REFUSED`); a measure filter that is not valid (`ENTITY_LAYOUT_FILTER_INVALID`, `ENTITY_LAYOUT_FILTER_OP_INVALID`, `ENTITY_LAYOUT_FILTER_BINDING_UNKNOWN`, `ENTITY_LAYOUT_FILTER_BINDING_OP_MISMATCH`); a field the caller may not read or filter (`ENTITY_FIELD_NOT_FOUND`, `ENTITY_SENSITIVE_FILTER_DENIED`); more than 10,000 groups without `limit` (`RECORD_TOTALS_TOO_MANY_GROUPS`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            /** @description The request covers too many records to compute in time (`RECORD_TOTALS_TIMEOUT`); narrow the filter or retry. With words in the filter, the search ran past its deadline (`SEARCH_QUERY_TIMEOUT`), could not match them completely (`SEARCH_INDEX_NOT_READY`), or found the search engine busy or unreachable (`SEARCH_BUSY`, `SEARCH_UNAVAILABLE`); retry */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     get_record: {
@@ -18283,6 +18645,181 @@ export interface operations {
             };
             /** @description Sandboxes are not enabled on this deployment (`ROUTE_NOT_FOUND`), or no such sandbox of the caller's organization, or no `loopback` connection with that id in it (`NOT_FOUND`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    extend_sandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Sandbox id */
+                sandbox_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The fewest days from now the sandbox lives; an extension never moves the expiry earlier */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtendSandboxRequest"];
+            };
+        };
+        responses: {
+            /** @description The sandbox and when it expires now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtendedSandbox"];
+                };
+            };
+            /** @description The body is not valid JSON or has an unknown member (`MALFORMED_JSON`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller is not a key holding `sandbox.create` (`FORBIDDEN`). An installed app is refused this operation whatever its ceiling covers (`APP_CEILING_DENIED`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sandboxes are not enabled on this deployment (`ROUTE_NOT_FOUND`), or no such sandbox of the caller's organization (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The sandbox is expired, deleted or purged (`SANDBOX_NOT_LIVE`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request body is not JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ttl_days` is outside 1 to 30; `extensions.field` is `ttl_days` (`VALIDATION_ERROR`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    apply_sandbox_role_app_permissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Sandbox id */
+                sandbox_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every declared role carries its app permissions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedSandboxRoleAppPermissions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller is not a key holding `sandbox.create` (`FORBIDDEN`). An installed app is refused this operation whatever its ceiling covers (`APP_CEILING_DENIED`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sandboxes are not enabled on this deployment (`ROUTE_NOT_FOUND`), or no such sandbox of the caller's organization, or a role `sandbox.json` declares is gone from it (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The sandbox is expired, deleted or purged (`SANDBOX_NOT_LIVE`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A declared role names an app permission no app installed in the sandbox declares; `extensions.role` and `extensions.app_permission` name them (`SANDBOX_APP_PERMISSION_NOT_INSTALLED`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

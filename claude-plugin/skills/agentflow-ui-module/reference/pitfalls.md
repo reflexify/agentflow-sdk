@@ -228,6 +228,17 @@ and what to write instead.
   the package at upload.
   Instead: install on an AgentFlow that serves it to apps, and show the totals as unavailable, not as zero, where
   the call is refused.
+- **A report throws `PlatformTooOldError`.**
+  Cause: `totalRecords` ran on an AgentFlow released before grouped totals, which answers the route 405. No platform
+  month marks the operation, so the package installs there and the call fails at run time.
+  Instead: catch `PlatformTooOldError` (its `operation` is `total_records`) and show the report as unavailable on this
+  AgentFlow, not as zero, or as a narrower fallback the module can compute.
+- **A report's totals are off by a cent, or stop growing past 20,000 records.**
+  Cause: the report is built on `aggregate_records` or a tile, which answer in floating point, or on `aggregate_records`,
+  which measures at most its 20,000 lowest record ids (`capped`); or the module added the figures as JavaScript
+  numbers.
+  Instead: build reports on `totalRecords`, which sums exactly over every record, and keep its decimal strings exact
+  in the module: a decimal library or scaled integers (`records-api.md`, "Counting, and figures over many records").
 - **A tile over a large entity shows zero.**
   Cause: a tile with no date window can run past its 10 second deadline and come back `failed` with
   `TILE_TIMEOUT`. A tile that did not compute has an empty `measures`, so a module that reads `r.<tile>.measures.<key>`

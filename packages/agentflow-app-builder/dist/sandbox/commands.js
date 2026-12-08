@@ -7,6 +7,7 @@ import { CliError } from "../errors.js";
 import { isRecord, OFFLINE_CHECKS, Platform, Refusal } from "../platform.js";
 import { openInBrowser } from "./browser.js";
 import { requireFieldSecurityFits } from "./field-security.js";
+import { liveness, madeElsewhere } from "./liveness.js";
 import { requireParametersFit } from "./parameters.js";
 import { readSpec, requireValidSpec, secretEnvs, serverSpec, specDigest } from "./spec.js";
 import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, stateFromCreated, updateState, writeState, } from "./state.js";
@@ -14,6 +15,7 @@ const ACTIONS = {
     check: ["json"],
     create: ["name", "ttl-days", "url", "json"],
     delete: ["id", "url", "json"],
+    extend: ["id", "ttl-days", "url", "json"],
     list: ["url", "json"],
     "mail-in": ["connection", "file", "url", "json"],
     "mail-out": ["connection", "url", "json"],
@@ -71,14 +73,24 @@ function sandboxName(values, cwd) {
         usage(`--name must be from 1 to ${NAME_MAX} characters`);
     return given;
 }
-function refuseLive(cwd) {
-    const state = readState(cwd);
+// An extension moves the sandbox's expiry and not the copy recorded here, so a recorded date that has passed is a
+// question for the server, and only its answer lets a new sandbox replace the file that holds the tokens.
+async function refuseLive(platform, io) {
+    const state = readState(io.cwd);
     if (!state)
         return;
     const expires = Date.parse(state.expires_at);
-    if (Number.isNaN(expires) || expires > Date.now()) {
-        usage(`${STATE_FILE} already names sandbox ${state.id}: pnpm exec agentflow-app deploy --sandbox installs into it; to start over, run pnpm exec agentflow-app sandbox delete first, or pnpm exec agentflow-app deploy --sandbox --replace`);
+    if (!Number.isNaN(expires) && expires <= Date.now()) {
+        if (platform.root !== state.url)
+            throw madeElsewhere(state, platform.root, "replace");
+        learn(io, state);
+        const live = await liveness(platform, state);
+        if (!live.live) {
+            io.stderr.write(`the recorded sandbox ${state.id} is ${live.word}; making a new one\n`);
+            return;
+        }
     }
+    usage(`${STATE_FILE} already names sandbox ${state.id}: pnpm exec agentflow-app deploy --sandbox installs into it; to start over, run pnpm exec agentflow-app sandbox delete first, or pnpm exec agentflow-app deploy --sandbox --replace`);
 }
 export function readSecrets(spec, io) {
     const env = io.env ?? process.env;
@@ -109,8 +121,8 @@ const create = async (values, io) => {
     const secrets = readSecrets(spec, io);
     const days = ttlDays(values);
     const name = sandboxName(values, io.cwd);
-    refuseLive(io.cwd);
     const platform = parentPlatform(values, io);
+    await refuseLive(platform, io);
     const state = await makeSandbox(platform, io, { name, ...(days === undefined ? {} : { ttl_days: days }), spec: serverSpec(spec), secrets });
     const people = Object.keys(state.people);
     return {
@@ -175,11 +187,13 @@ async function explainMissing(platform, state, io) {
         io.stderr.write(`sandbox ${state.id} is still live; AGENTFLOW_SANDBOX_KEY belongs to an organization that does not own it\n`);
     }
 }
-const remove = async (values, io) => {
-    refuseTracked(io.cwd);
+function givenId(values) {
     const given = stringFlag(values, "id");
     if (given !== undefined && !UUID.test(given))
         usage("--id must be a sandbox id, as pnpm exec agentflow-app sandbox list shows it");
+    return given;
+}
+function targetSandbox(given, io) {
     let state;
     if (given === undefined) {
         state = requireState(io.cwd);
@@ -196,7 +210,12 @@ const remove = async (values, io) => {
     }
     if (state)
         learn(io, state);
-    const id = given ?? state.id;
+    return { id: given ?? state.id, state };
+}
+const remove = async (values, io) => {
+    refuseTracked(io.cwd);
+    const given = givenId(values);
+    const { id, state } = targetSandbox(given, io);
     const platform = parentPlatform(values, io);
     try {
         await platform.delete(`/sandboxes/${id}`);
@@ -210,6 +229,43 @@ const remove = async (values, io) => {
     if (state?.id === id)
         removeState(io.cwd);
     return { data: { id, deleted: true }, text: [`deleted sandbox ${id}`] };
+};
+const extend = async (values, io) => {
+    refuseTracked(io.cwd);
+    const given = givenId(values);
+    const days = ttlDays(values);
+    const { id, state } = targetSandbox(given, io);
+    const platform = parentPlatform(values, io);
+    let body;
+    try {
+        ({ body } = await platform.postJson(`/sandboxes/${id}/extend`, days === undefined ? {} : { ttl_days: days }));
+    }
+    catch (error) {
+        if (error instanceof Refusal && error.status === 404 && error.code === "ROUTE_NOT_FOUND") {
+            throw new CliError("SANDBOX_EXTEND_UNSUPPORTED", "this AgentFlow cannot extend a sandbox: upgrade it, or pnpm exec agentflow-app deploy --sandbox --replace makes a new one");
+        }
+        if (error instanceof Refusal && error.status === 409 && error.code === "SANDBOX_NOT_LIVE") {
+            throw new CliError("SANDBOX_NOT_LIVE", `sandbox ${id} is expired or deleted, so it cannot be extended: pnpm exec agentflow-app deploy --sandbox makes a new one`);
+        }
+        throw error;
+    }
+    const { name, expires_at: expiresAt, extended } = body;
+    if (typeof name !== "string" || typeof expiresAt !== "string" || typeof extended !== "boolean") {
+        throw platform.unexpected("an extended sandbox without name, expires_at and extended");
+    }
+    let written = false;
+    if (state?.id === id) {
+        await updateState(io.cwd, (current) => {
+            if (current.id !== id)
+                return current;
+            written = true;
+            return { ...current, expires_at: expiresAt };
+        });
+    }
+    const text = extended
+        ? `sandbox ${name} (${id}) now expires ${expiresAt}`
+        : `sandbox ${name} (${id}) already expires ${expiresAt}, later than ${days ?? 7} days from now; nothing changed`;
+    return { data: { id, name, expires_at: expiresAt, extended, written }, text: [text] };
 };
 const open = async (values, io) => {
     refuseTracked(io.cwd);
@@ -872,7 +928,7 @@ const key = async (values, io) => {
     };
 };
 const HANDLERS = {
-    check, create, list, delete: remove, open, "mail-in": mailIn, "mail-out": mailOut, "message-in": messageIn, "message-out": messageOut,
+    check, create, list, delete: remove, extend, open, "mail-in": mailIn, "mail-out": mailOut, "message-in": messageIn, "message-out": messageOut,
     "records-in": recordsIn,
     "records-out": recordsOut,
     "record-status": recordStatus,
@@ -890,7 +946,7 @@ function refuseForeignFlags(action, values) {
 export const sandboxCommand = async (values, io, positionals) => {
     const action = positionals[0];
     if (action === undefined || !Object.hasOwn(ACTIONS, action)) {
-        return usage("sandbox needs an action: create, delete, list, open, mail-in, mail-out, message-in, message-out, records-in, records-out, record-status, record-remove, fire, key or check");
+        return usage("sandbox needs an action: create, delete, extend, list, open, mail-in, mail-out, message-in, message-out, records-in, records-out, record-status, record-remove, fire, key or check");
     }
     refuseForeignFlags(action, values);
     const files = values["file"];

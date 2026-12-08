@@ -11,6 +11,24 @@ export class AgentFlowError extends Error {
   }
 }
 
+/**
+ * The platform serves no such operation: an AgentFlow older than it answers the path with `405`. A module can catch
+ * this and fall back to what that platform offers.
+ */
+export class PlatformTooOldError extends AgentFlowError {
+  constructor(
+    readonly operation: string,
+    status: number,
+    code: string,
+    detail?: string,
+    requestId?: string,
+  ) {
+    super(status, code, detail, requestId);
+    this.message = `This AgentFlow is too old for ${operation}`;
+    this.name = 'PlatformTooOldError';
+  }
+}
+
 export async function ok<T>(result: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await result;
   if (response.ok && error === undefined) return data as T;

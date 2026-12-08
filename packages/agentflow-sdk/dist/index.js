@@ -1,8 +1,9 @@
 export { proxyAdapter, bearerAdapter } from './auth.js';
-export { AgentFlowError, ok } from './errors.js';
+export { AgentFlowError, ok, PlatformTooOldError } from './errors.js';
 export { createAgentFlowClient } from './client.js';
 export { getAppObjects } from './app/objects.js';
 export { computeTiles, ComputeTilesError, LIST_TILE_ROWS, listTileQuery } from './analytics/tiles.js';
+export { TotalRecordsError, totalRecords } from './analytics/totals.js';
 export * from './figures/index.js';
 export { compareVersions } from './app/version.js';
 export { manualParamKeys, resolveRowInputMap } from './actions.js';

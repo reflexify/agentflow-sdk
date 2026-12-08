@@ -10,6 +10,8 @@ const WORKFLOW_MEMBERS = [
 const TRIGGER_MEMBERS = ["workflow", "kind", "enabled", "config"];
 const ACTION_MEMBERS = ["workflow", "label", "scope", "mode", "visible_when", "input_map", "tone", "icon"];
 const START_SUFFIX = /^_(?:[2-9]|[1-9][0-9]+)$/;
+const PERMISSION_SUFFIX = /^_p(?:[2-9]|[1-9][0-9]+)?$/;
+const PERMISSION = "@obj:app_permission:";
 const M = "manifest.json";
 
 export interface WorkflowOut {
@@ -58,24 +60,39 @@ function calledBy(value: unknown, out: Set<string>): void {
   else if (isObject(value)) Object.values(value).forEach((item) => calledBy(item, out));
 }
 
-// The inverse of `startGrants`: `start_<key>`, `start_<key>_2`, … are the start access's groups in order.
+// The inverse of `startGrants`: `start_<key>`, `start_<key>_2`, … are the start access's groups in order, and
+// `start_<key>_p`, `start_<key>_p2`, … its permissions.
 function startAccess(draft: Draft, key: string): Json {
   const groups: [number, string][] = [];
+  const permissions: [number, string][] = [];
   draft.grants.forEach((grant, i) => {
     if (grant.workflow !== `@obj:workflow:${key}`) return;
     const here = `/grants/${i}`;
     const suffix = typeof grant.key === "string" && grant.key.startsWith(`start_${key}`) ? grant.key.slice(`start_${key}`.length) : undefined;
+    if (Object.keys(grant).sort().join() !== "key,to,workflow") unsupported(M, here, "a start grant names only its key, its group and its workflow");
+    if (typeof grant.to === "string" && grant.to.startsWith(PERMISSION)) {
+      if (suffix === undefined || !PERMISSION_SUFFIX.test(suffix)) {
+        unsupported(M, at(here, "key"), `a start grant of ${key} to a permission is start_${key}_p or start_${key}_p<n>, n from 2`);
+      }
+      draft.takeGrant(i);
+      permissions.push([suffix === "_p" ? 1 : Number(suffix.slice(2)), unsentinel(grant.to, M, at(here, "to")) as string]);
+      return;
+    }
     const position = suffix === "" ? 1 : suffix && START_SUFFIX.test(suffix) ? Number(suffix.slice(1)) : 0;
     if (position === 0) unsupported(M, at(here, "key"), `a start grant of ${key} is start_${key} or start_${key}_<n>, n from 2`);
-    if (Object.keys(grant).sort().join() !== "key,to,workflow") unsupported(M, here, "a start grant names only its key, its group and its workflow");
     draft.takeGrant(i);
     groups.push([position, parameter(grant.to, M, at(here, "to"))]);
   });
-  groups.sort((a, b) => a[0] - b[0]);
-  groups.forEach(([position], i) => {
-    if (position !== i + 1) unsupported(M, "/grants", `the start grants of ${key} skip start_${key}_${i + 1}`);
-  });
-  return { mode: "restricted", group_ids: groups.map(([, group]) => group) };
+  const ordered = (entries: [number, string][], name: (n: number) => string): string[] => {
+    entries.sort((a, b) => a[0] - b[0]);
+    entries.forEach(([position], i) => {
+      if (position !== i + 1) unsupported(M, "/grants", `the start grants of ${key} skip ${name(i + 1)}`);
+    });
+    return entries.map(([, value]) => value);
+  };
+  const access: Json = { mode: "restricted", group_ids: ordered(groups, (n) => `start_${key}${n === 1 ? "" : `_${n}`}`) };
+  if (permissions.length) access.permission_ids = ordered(permissions, (n) => `start_${key}_p${n === 1 ? "" : n}`);
+  return access;
 }
 
 // The inverse of `workflowObject` and `startGrants`.

@@ -10,6 +10,11 @@ export interface LoggedMessage {
     stream_segment?: number;
     /** Absent when false, and from a server older than the marker, whose park rows then read as whole replies. */
     stream_parked?: true;
+    /**
+     * A system row the platform wrote on its own account, which the window draws in its own words. `unanswered`: the run
+     * answering the visitor failed having stored nothing. Absent on every other row, and from an older server.
+     */
+    notice?: string;
     created_at: string;
 }
 export interface ChatConfig {

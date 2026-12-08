@@ -25,7 +25,7 @@ network: in any project where `pnpm install` has run, the builder is in `node_mo
 builder from GitHub, so it needs the network:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.20.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme --no-site
 cd my-app && pnpm install && pnpm build
 ```
@@ -151,12 +151,13 @@ config/
   skills/<name>.SKILL.md    one file per skill an agent loads
   dashboards/<key>.json     one file per dashboard
   document_templates/<key>.json  one file per document template a document step renders
+  app_permissions/<key>.json  one file per permission the app declares, which an admin gives to roles
   code/<name>.js            Code step sources, read by path from a workflow
   build/<name>.mjs          workflows, triggers and entity actions, in code
 package/                    built output: never edit it
 ```
 
-- `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/` and `document_templates/` hold only `.json` files, and `skills/` only
+- `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` hold only `.json` files, and `skills/` only
   `.SKILL.md` files. Any other file is refused (`entities#: notes.yaml is not a .json file`). Dotfiles and
   notes (`.md` and `.txt` files) are ignored anywhere under `config/`, except in `skills/`, where a `.md` not
   named `<name>.SKILL.md` is refused (`skills#: triage.md is not a .SKILL.md file: …`). A subfolder of notes is
@@ -207,8 +208,7 @@ The rules:
   `ffffffff-0000-0000-0000-000000000002`, Units `ffffffff-0000-0000-0000-000000000003`. List `user`, `group` or
   `org_unit` in the manifest's `requires.entities` when you use them, as the examples do; list `name` under `user` wherever the app's token or a step reads people's names
   (`reference/manifest.md` says what the admin sees as `Entity user`).
-- `package-manifest.json` is not translated, except its `launcher`. In its other members write the sentinel
-  itself: `"audience": "@param:app_users"`.
+- `package-manifest.json` is not translated, except its `launcher` and `suggestedRoles`. In its other members write the sentinel itself: `"audience": "@param:app_users"`.
 
 ## From requirements to `config/`
 
@@ -222,7 +222,7 @@ The rules:
 4. **Write one `config/entities/<key>.json` per entity**: fields in an order where a formula comes after
    what it reads, views, the create form. An entity with `comments` and a `detail` view needs a
    `{ "kind": "comments" }` block in that layout: installing never adds it. See `reference/entities.md`.
-5. **Write access as grants.** There is no admin bypass. See `reference/access.md`.
+5. **Write access as grants.** There is no admin bypass. See `reference/access.md`; for permissions of the app's own, which an admin gives to roles after the install (`${app_permission:<key>}`, suggested roles, a step offered to a permission's holders, an action shown only to them), its "App permissions".
 6. **Write rules** for what grants cannot say, and **stage models** for status fields. See
    `reference/rules-and-stages.md`.
 7. **Decide where people's tasks live, and write `work`.** `work` on an entity makes each record a task people
@@ -261,11 +261,11 @@ The rules:
 | You are writing | Read |
 |---|---|
 | `package-manifest.json`, parameters, `requires`, depending on another package (`requires.packages`, `${dep:…}`, `exports`) and building on it (your own entity with a reference; a synced base; `rfx/erp-core`), `egress`, `audience`, `configVersion` | `reference/manifest.md` |
-| an entity: fields, views, the create form; a conversation (records that are threads of messages); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md` |
-| who may do what: `access`, grants, record scopes, the unit scopes `placement`, `unit` and `subtree` | `reference/access.md` |
+| an entity: fields, views, the create form; a conversation (records that are threads of messages), one bound to a channel, and one whose app creates its thread records (`thread_record: "app"`), including one that begins with the app's own message (a `to` send, then a link to the thread it went on); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md` |
+| who may do what: `access`, grants, record scopes, the unit scopes `placement`, `unit` and `subtree`; the app's own permissions (`app_permissions/`, `suggestedRoles`, a start grant to one, a permission candidate and its fallback, an action a rule shows only to their holders) | `reference/access.md` |
 | `rules`, `stage_model`; a field fixed once the record exists | `reference/rules-and-stages.md` |
 | turning an entity's records into tasks: `work` (lifecycle, assignment, priority, deadlines); a record as a task or a Human step's task; who holds a record; a record whose one file AgentFlow reads and fills fields from (the entity's `document`) | `reference/work.md` |
-| workflows, who they run as, letting a person start work that runs as the service principal (a record, then a trigger), start forms, Human steps and the page a step's task opens at, Agent steps that read a conversation and saving from their answer, email as a channel (threading, matching, plus-tagged reply addresses), website chat (the snippet, `identity-token`, `endChat()`, `storage`, verifying a visitor before the first message: "Putting the chat on a website"), a file's text in a template, triggers (a cleanup when a run fails or parks: a run-outcome trigger) and what an upgrade does to one it renames, moves or drops, actions, `agentflow.app.mjs` | `reference/workflows.md`; the message events a `connected_app` trigger on an email or messaging connection starts on, their fields and which provider sends which: `reference/message-events.md`; how long a run takes, and laying out its steps so it is fast (fewer steps, a Fork or a chain, routes in an all-or-nothing workflow, passing values, Code steps, where a run's time went): `reference/workflow-cost.md` |
+| workflows, who they run as, letting a person start work that runs as the service principal (a record, then a trigger), start forms, Human steps and the page a step's task opens at, Agent steps that read a conversation and saving from their answer, the opening workflow that links an app's own thread record (`channelThread` on a record step), email as a channel (threading, matching, plus-tagged reply addresses), website chat (the snippet, `identity-token`, `endChat()`, `storage`, verifying a visitor before the first message: "Putting the chat on a website"), a file's text in a template, triggers (a cleanup when a run fails or parks: a run-outcome trigger) and what an upgrade does to one it renames, moves or drops, actions, `agentflow.app.mjs` | `reference/workflows.md`; the message events a `connected_app` trigger on an email or messaging connection starts on, their fields and which provider sends which: `reference/message-events.md`; how long a run takes, and laying out its steps so it is fast (fewer steps, a Fork or a chain, routes in an all-or-nothing workflow, passing values, Code steps, where a run's time went): `reference/workflow-cost.md` |
 | each kind of step a workflow may use, how many For Each items run at once (`concurrency`); a `document` step and its template | `reference/steps.md`; the template's layout (tables and rows repeated per list item, masks, page setup, header and footer, expressions): `reference/document-templates.md` |
 | signing: a Signature step, a Human step that signs, a document template with a signing field, saving the signed file, a decline path | `reference/signing.md` |
 | agents and their skills; how long an answer may be and how many model calls a step makes (`budget.maxTokens`, `maxIterations`, `agentRef.overrides`); a skill in every call (`always`) or loaded when asked (`on_demand`) | `reference/agents-and-skills.md` |

@@ -115,9 +115,12 @@ describe("generateTypes", () => {
     expect(text.split("\n").slice(4).join("\n")).toBe(EXPECTED.split("\n").slice(3).join("\n"));
   });
 
-  it("leaves an entity extension out, as getAppObjects never answers for one", () => {
-    const withExtension = { ...manifest, objects: [...manifest.objects, { key: "entity_extension:vendor_risk", kind: "entity_extension" }] };
-    const text = generateTypes(withExtension, new Map(bodies));
+  it.each([
+    ["entity_extension", "entity_extension:vendor_risk"],
+    ["app_permission", "app_permission:invoice_approve"],
+  ])("leaves an %s out, as getAppObjects never answers for one", (kind, key) => {
+    const withObject = { ...manifest, objects: [...manifest.objects, { key, kind }] };
+    const text = generateTypes(withObject, new Map(bodies));
     expect(text).toBe(EXPECTED);
   });
 

@@ -351,4 +351,8 @@ To list the work a person may assign, read the entity's records and ask for thei
 the records whose `capabilities.work.can_assign` is `true`. Filter the read on your own fields (a status that means
 open work) so it does not page through finished records. `work` is answered to a person only, never to a service
 principal. Through an installed app's token it is narrowed to the entities the app owns. A Workflow task, a Human
-step's task, answers `capabilities: null`, so there is no such list for a Human step's tasks today.
+step's task, answers `capabilities: null`, so there is no such list for a Human step's tasks today. Who a task is
+offered to (people, groups, units) is on its record (`assigned_users`, `assigned_groups`, `assigned_units`, for a
+reader who may read them), on the person's `GET /work` lines and in a work operation's answer. The app permissions it
+is offered to are on none of these: only a `claim`, `release`, `assign` or `reassign` answer's
+`candidate_permissions` carries them (the UI module skill's `records-api.md`).

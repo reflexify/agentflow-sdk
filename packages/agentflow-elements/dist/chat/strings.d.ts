@@ -28,6 +28,7 @@ declare const en: {
     noticeMembersOnly: string;
     working: string;
     replyUnsent: string;
+    replyUnanswered: string;
     replyRestUnsent: string;
     replyComing: string;
     replyComingEmail: string;

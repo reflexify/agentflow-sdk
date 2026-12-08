@@ -46,6 +46,7 @@ export const ERROR_CODES = [
     "DEPLOY_NOT_CONFIGURED", "DEPLOY_UNREACHABLE", "SEAL_MISSING", "DEPLOY_FAILED", "SANDBOX_SPEC_MISSING", "SANDBOX_SPEC_INVALID", "SANDBOX_SECRET_MISSING",
     "SANDBOX_STATE_TRACKED", "SANDBOX_STATE_MISSING", "SANDBOX_STATE_INVALID", "SANDBOX_OPEN_FAILED", "DEPLOY_STALLED", "DEPLOY_NOT_APPROVABLE",
     "SANDBOX_GONE", "SANDBOX_ELSEWHERE", "SANDBOX_HOLDS_PACKAGE", "SANDBOX_SPEC_CHANGED", "SANDBOX_KEY_MISMATCH", "SANDBOX_FIELD_SECURITY_UNSUPPORTED", "SANDBOX_KEY_UNSUPPORTED",
+    "SANDBOX_EXTEND_UNSUPPORTED", "SANDBOX_NOT_LIVE", "SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED",
     "TYPES_STALE", "INTERNAL",
 ];
 export const USAGE = `Usage: agentflow-app <command> [options]
@@ -120,6 +121,8 @@ Commands:
                                       makes a new draft
   sandbox fire --trigger <key>        fire the schedule trigger <key> now, as its cron would; its next occurrence stays
   sandbox key --principal <key>       issue the declared principal <key> a fresh afk_ key; the earlier ones stop working
+  sandbox extend [--ttl-days <n>] [--id <id>]
+                                      push the sandbox's expiry to at least <n> days from now (7 by default, 30 at most); never earlier
   sandbox delete [--id <id>]          delete the sandbox in .agentflow/sandbox.json, or the one named
   types [--out <file>] [--check]      write TypeScript for the package's objects (default src/generated/app.ts); --check only compares
   status [--url <url>]                show this package's newest deployments and this folder's sandbox; reads only
