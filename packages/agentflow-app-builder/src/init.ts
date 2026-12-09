@@ -79,8 +79,8 @@ function replaceOnce(text: string, pattern: RegExp, value: string, what: string)
 }
 
 // `example` marks what describes the case desk's own objects: init keeps it, since the project starts as a copy of
-// them, and a project converted from a draft drops it.
-const FENCE_GROUPS = ["ui", "site", "only", "typescript", "example"];
+// them, and a project converted from a draft drops it. `draft` marks what only a converted project needs: init drops it.
+const FENCE_GROUPS = ["ui", "site", "only", "typescript", "example", "draft"];
 
 // README.md and AGENTS.md carry blocks between `<!-- starter:NAME -->` and `<!-- /starter:NAME -->` lines, where NAME
 // may join groups with `+`. A block goes when any of its groups is dropped, and the comment lines always go.
@@ -232,7 +232,7 @@ function assemble(template: string, staging: string, opts: InitOptions, name: st
   edited.set("package.json", renderJson(pkg));
   edited.set("pnpm-workspace.yaml", PROJECT_PNPM_WORKSPACE);
   const id = `${opts.prefix}/${opts.key}`;
-  const dropped = new Set(["only", ...(["ui", "site"] as const).filter((g) => !wanted[g])]);
+  const dropped = new Set(["only", "draft", ...(["ui", "site"] as const).filter((g) => !wanted[g])]);
   if (!files.has("tsconfig.json")) dropped.add("typescript");
   const names = { prefix: opts.prefix, key: opts.key, id, name };
   if (!/^# Case desk$/m.test(read("README.md"))) throw unexpected("README.md title");

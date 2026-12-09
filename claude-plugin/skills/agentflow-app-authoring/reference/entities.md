@@ -351,7 +351,7 @@ Each field becomes an `entity_field:<entity>/<key>` object. A field takes these 
 `key`, `type`, `label`, `description`, `required`, `searchable`, `filterable`, `facetable`, `sortable`,
 `enum_values`, `default`, `format`, `format_options`, `inverse_key`, `inverse_label`, `target_entity_id`,
 `on_target_delete`, `auto_number_scope`, `auto_number_format`, `formula_expression`, `formula_result_type`,
-`rollup`, `item_fields`, `constraints`, `reference_filter`, `recommendedSecured`, `queriedByApp`. Anything else is
+`rollup`, `item_fields`, `constraints`, `reference_filter`, `recommendedSecured`, `recommendedReaders`, `queriedByApp`. Anything else is
 refused with `not a member the package's entity_field lists`. `sensitive` is refused with its own message: a package
 never secures a field, so write `"recommendedSecured": true` to ask the organization to (`access.md`, "Fields only
 some people may read").
@@ -569,7 +569,13 @@ A person cannot type the number: it is minted when the record is created, so lea
 ## Views
 
 Each view becomes an `entity_view:<entity>/<key>` object. Members: `key`, `name`, `description`, `type`,
-`config`, `columns`, `filters`, `sort`.
+`config`, `columns`, `filters`, `sort`, `audience`.
+
+- `audience`: the package's own permissions whose holders are offered the view, `["${app_permission:<key>}"]`, one
+  to 64, none twice, none `deprecated`. Leave it out and everyone who can open the entity is offered the view. It
+  only offers: who reads the records stays with the entity's grants. The organization may change the audience later,
+  and an upgrade then leaves its change alone; while it has not, each release's `audience` is written over the view.
+  `build` raises `minPlatformVersion` to `2028.02` for it (`access.md`, "App permissions").
 
 - `type`: `grid` (the default), `kanban`, `calendar`, `gallery`, `timeline`, `map`, `inbox` or `detail`.
   Others are refused (`a view type the builder has no rule for: matrix`). Most types need a field in `config`:
@@ -1138,7 +1144,8 @@ record (`manifest.md`, "Building on another package").
   types a source copies into), `label`, `description`, `enum_values` and `recommendedSecured`. An `enum` needs
   `enum_values` and any other type refuses them. A field is never `required` and has no formula and no default, and
   `label` and `description` are strings: leave them out rather than write null. `recommendedSecured` is advice that
-  nothing reads yet, so say in your install notes which fields to secure.
+  nothing reads yet, so say in your install notes which fields to secure, and who should read them:
+  `recommendedReaders` is refused here as any other member is.
 - **`source.fields`** has one copy for each field and nothing else: `{ "from": "custom.<key>" }`, with `values` for
   an enum to map the ERP's values to the field's options. `custom.<key>` is a key the admin maps in the ERP
   connection's Custom fields (`A source`, above): the header's for the source's entity, a line's own for its lines

@@ -13,9 +13,11 @@ default the entity to Everyone. Every example uses `restricted`.
 
 `{ "principal", "design"?, "operations" }`:
 
-- **`principal`** is `{ "kind": "group", "id": "${param:<group_ref parameter>}" }` or `{ "kind": "everyone" }`.
-  Nothing else: not a user, not a service principal (`a package grants to a group or everyone only`). An
-  Everyone grant has no `id`, and an entity has at most one.
+- **`principal`** is `{ "kind": "group", "id": "${param:<group_ref parameter>}" }`,
+  `{ "kind": "app_permission", "id": "${app_permission:<key>}" }` (one of the package's own permissions: "Grants to
+  the package's own permissions", below) or `{ "kind": "everyone" }`. Nothing else: not a user, not a service
+  principal (`a package grants to a group, everyone or one of its own permissions only`). An Everyone grant has no
+  `id`, and an entity has at most one.
 - **`design`** is absent or `false` (`a package grant never carries design authority`).
 - **`operations`** is a list of `{ "operation", "scope"?, "record_scopes"? }`, each operation at most once per
   grant. `operation` is `read`, `list`, `create`, `update`, `delete` or `assign`. An entry needs `scope`,
@@ -24,7 +26,7 @@ default the entity to Everyone. Every example uses `restricted`.
   - `record_scopes` limits the operation to records the caller is tied to (below).
 
 Each grant becomes an entry of the manifest's `grants`, keyed `<entity>_<recipient>`: the parameter's key
-without a trailing `_group_id`, or `everyone`. The case desk's grant is `case_app_users`. AgentFlow takes a grant key
+without a trailing `_group_id`, the permission's key, or `everyone`. The case desk's grant is `case_app_users`. AgentFlow takes a grant key
 of at most 40 characters, so keep the entity's key and the parameter's short enough: the build refuses a longer one,
 naming both (`pitfalls.md`).
 
@@ -100,6 +102,79 @@ admins group sees every case. A user is placed in a unit by the organization, so
 No record scope tests what a record holds, such as "records with a service line": see "How to design access",
 below, for the field that stands in for it.
 
+## Grants to the package's own permissions
+
+**Prefer a grant to one of the package's own permissions for record access by role.** A group parameter makes the
+admin who installs the app choose a group, and decides access apart from the organization's roles. A permission is
+given to roles (Admin -> Roles), so who reads and changes the records is decided where roles are edited, beside what
+else each role allows. Declare the permission in `config/app_permissions/<key>.json` ("App permissions", below) and
+grant to it:
+
+```json config
+{ "access": { "mode": "restricted", "grants": [
+  { "principal": { "kind": "app_permission", "id": "${app_permission:manage_intents}" }, "operations": [
+    { "operation": "read", "scope": "organization" },
+    { "operation": "list", "scope": "organization" },
+    { "operation": "update", "scope": "organization" } ] },
+  { "principal": { "kind": "app_permission", "id": "${app_permission:handle_intents}" }, "operations": [
+    { "operation": "read", "record_scopes": [{ "kind": "work" }] },
+    { "operation": "update", "record_scopes": [{ "kind": "work" }] } ] } ] } }
+```
+
+- **Who it reaches.** Everyone whose roles carry the permission, their own or a group's. A service principal whose
+  roles carry it is reached too, for every operation at `organization`, a unit scope or `own`; of the record scopes,
+  only `read` and `list` ones reach a service, as on a group grant.
+- **What it takes.** The same `scope` and `record_scopes` a group grant takes. The `id` is one of the package's own
+  permissions, written `${app_permission:<key>}`: never a permission by key, another package's, a platform
+  permission, a group parameter, or one the package ships `deprecated`. `design` stays refused. One grant per
+  permission on an entity. The grant's key is `<entity>_<permission key>` (`intent_manage_intents`), at most 40
+  characters, and `build` refuses a key another grant of the entity also forms. `build` refuses the rest at
+  `entities/<entity>.json#/access/grants/<i>/principal/id`, and `lint` at `/grants/<i>/to`
+  (`grant_permission_invalid`).
+- **Platform permissions still bound every operation.** A holder updates a record only if a role of theirs also
+  carries the platform permission the operation needs: `entity.read` for `read`, `entity.list` for `list`,
+  `entity.write` for `create`, `update` and `assign`, `entity.delete` for `delete`. The built-in viewer role carries
+  none. Put them in the suggested role beside the permission:
+  `"permissions": ["${app_permission:manage_intents}", "entity.read", "entity.list", "entity.write"]`. A suggested role
+  may carry a platform permission only when `requires.permissions` lists it or an entity grant to one of the package's
+  permissions needs it (`suggested_role_permission_invalid`). The administrator sees the platform permissions before
+  applying the role. Applying one never adds `instance.read.any`, `entity.records.restore`, `dashboard.manage.any` or
+  `sandbox.create`, which an administrator grants a role by hand, and it cannot add `entity.delete` to a role a group
+  carries, so suggest delete in a role of its own. Setup lists an item for each permission whose holders, people and
+  services, lack a platform permission its grants need, with how many; it never blocks the install.
+- **Nobody holds it on a fresh install**, so its grant reaches nobody until an administrator gives a role that
+  carries the permission, or applies the suggested role. Always suggest one, and keep a group grant beside it when
+  someone must use the records before roles are given.
+- **An unattended run** still runs as the service principal its setup names. Give that principal's group its grant as
+  before: a role that carries the permission reaches the principal too, but only once the admin gives it one.
+- **Platform `2028.02`.** `build` raises `minPlatformVersion` to `2028.02` for an
+  entity grant to a permission, and `lint` reports `platform_too_old` on an older value.
+
+### Moving an installed app off a group parameter
+
+One release does it. Replace the group grant with a grant to a permission on the same entity, declare the permission,
+suggest a role that carries it with the platform permissions its grants need, and drop the group parameter and its
+`requires.permissions` entry if nothing else uses them. Then ship.
+
+The upgrade's plan says the group's grant is *carried*: the installation keeps the group's rows on that entity, which
+grant exactly what they did, beside the new grant, so nobody loses access when the release activates. The plan's
+review shows the carried grants before the administrator approves, and needs attention lists them until an
+administrator gives the role and drops each one; nothing drops one on its own. The installed app's page does not show
+carried grants yet: an administrator lists them through `GET /admin/app-installations/{id}/carried` (its `grants`) and
+drops one through `DELETE /admin/app-installations/{id}/carried/entity_grant/{grant_id}`. Carried grants stay through
+a detach and a reattach; only undoing the install removes them. A later release that grants the same group on that
+entity again makes its row an ordinary grant.
+
+- Only a group grant the release no longer declares is carried, and only on an entity where the same release grants
+  one of the package's permissions, whether that grant is new or was there before. A group grant dropped from any other
+  entity is removed at activation.
+- A carry comes only from the release. A group the administrator rebinds a parameter away from, clears or redirects
+  away from loses its grant at activation, as before.
+- Do not split the move into two releases (add the permission, then drop the group). The second release removes the
+  group's grant at once, before anyone checked that roles were given.
+- Move the audience in the same release if it is the same group: drop `audience` and add `audiencePermissions`
+  (`manifest.md`), which AgentFlow carries the same way.
+
 ## Fields only some people may read
 
 A package never secures a field and never decides who reads one. Securing a field is the organization's
@@ -107,7 +182,10 @@ decision, made on AgentFlow's Field access page, where it also gives field secur
 groups that may read or write the field. This is deliberate, not a gap to work around: any sealed package
 installs, so a package that could grant access to a secured field would let its publisher decide who in the
 organization sees that data. The install plan only warns; the admin decides. Mark the field `"recommendedSecured": true` (`entities.md`): the install
-plan warns about it until the organization secures it. Say in the parameter help or the README which groups should
+plan warns about it until the organization secures it. Add `"recommendedReaders": ["${app_permission:<key>}"]` beside
+it to name the package's permissions whose holders should keep reading the field: setup shows them on the warning. It
+is advice only, as the mark is: no profile is made and nobody is given the field, and `build` refuses it on a field
+that is not `recommendedSecured` (platform `2028.02`). Say in the parameter help or the README which groups should
 hold the profile. An admin may also do it from code: AgentFlow publishes the Field access page's operations under
 `/field-access` to a person holding `field_access.admin`, a sandbox's owner included, and its field list names the
 apps that recommend securing each field (`agentflow-app-release`, `sandbox-testing.md`, "What a sandbox holds").
@@ -196,8 +274,9 @@ fields, then one group grant per role.
    `assign`, `delete`), and in each cell who may do it.
 2. **Membership** ("the people on this project") becomes one Everyone grant with `record_scopes` per
    operation: `field` for a people field on the record, `parent_field` for one on the parent.
-3. **Organization-wide roles** ("project admins see everything") become a group grant to a group
-   parameter with `"scope": "organization"`. Organization admins get nothing implicitly: give them a role
+3. **Organization-wide roles** ("project admins see everything") become a grant to one of the package's
+   permissions with `"scope": "organization"` ("Grants to the package's own permissions"), or a group grant to a
+   group parameter. Organization admins get nothing implicitly: give them a role
    group, and add it as a stage-model mover where they move records.
 4. **Workflows a trigger starts** run as a service principal and need a grant to the group that holds it, for
    each operation their steps perform. A workflow people start runs as the person, who needs the grants for what
@@ -247,26 +326,56 @@ Declare each in its own file, `config/app_permissions/<key>.json`:
 administrator reads on the role page. `"deprecated": true` marks one a release no longer uses. It installs as
 `<prefix>_<name>__<key>`.
 
-A permission is used in four places, and nowhere else:
+A permission is used in eight places, and nowhere else:
 
+- **Who may read and change records.** An entity grant to the permission ("Grants to the package's own permissions",
+  above). Prefer it to a group parameter.
+
+- **Who may open the app.** The manifest's `audiencePermissions`, `["${app_permission:invoice_approve}"]`, admits the
+  holders of the listed permissions to the app's audience, beside or in place of the group `audience` names
+  (`manifest.md`, "`audiencePermissions`"): its sidebar row and entries, its modules and its token. Only the
+  permissions listed count, and only people: a service principal that holds one is never in the audience. Nobody is
+  in it on a fresh install until a role carries one, so suggest a role that does.
+- **Who is offered a view.** A view's `audience`, `["${app_permission:invoice_approve}"]` (`entities.md`, "Views"),
+  offers the view only to the holders of the listed permissions, people and service principals whose roles carry
+  one. It hides the view from everyone else in the record browser and the launcher, and grants no records: a holder
+  still needs the entity's grants. Through another app, the permission does not count. The organization may change the audience, and
+  an upgrade keeps its change.
 - **Suggested roles.** The manifest's `suggestedRoles` offers the administrator bundles to create as roles, or to add
   to roles they have: `[{ "key": "approver", "label": { "en": "Invoice approver" }, "permissions":
   ["${app_permission:invoice_approve}"] }]`. Each has its own key, a label, and one or more of the package's
-  permissions, none twice.
+  permissions, none twice. Beside them it may carry the platform permissions its holders need for the package's
+  grants (`"entity.read"`), each one `requires.permissions` lists or an entity grant to one of the package's
+  permissions needs.
 - **Who may start a workflow.** `restrictedTo({ groups: ["accountants"], permissions: ["invoice_approve"] })` from
   `@reflexify/agentflow-app-builder/workflow`, in place of `restricted(...)`, lets the permission's holders start it beside the group's members (a
-  start grant keyed `start_<workflow>_p`). Only a start grant names a permission: an entity's grants never do. A
-  workflow people start runs as `initiator`, so each step runs as the holder who started it (lint's
-  `run_as_not_initiator`), and the holder needs the entity's grants for those steps. An entity grant never goes to a
-  permission, so the package covers its holders only with a grant to everyone or by leaving the entity open (lint
-  warns `start_access_not_granted` otherwise), or the organization grants the operations to the holders' groups after the install. For work a holder
-  may not do, the run writes a value whose record trigger starts a workflow that runs as the service principal
-  (`workflows.md`, "Handing work to the service principal: a record, then a trigger").
+  start grant keyed `start_<workflow>_p`). A workflow people start runs as `initiator`, so each step runs as the
+  holder who started it (lint's `run_as_not_initiator`), and the holder needs the entity's grants for those steps:
+  grant the operations they need to the same permission (lint warns `start_access_not_granted` otherwise). For work a
+  holder may not do, the run writes a value whose record trigger starts a workflow that runs as the service principal
+  (`workflows.md`, "Handing work to the service principal: a record, then a trigger"). **Neither protects the record
+  by itself:** whoever holds the entity grant can make the same write directly, and whoever may write the value starts
+  the hand-off, holder or not. To keep a change to the holders, refuse it to everyone else with a rule that tests
+  the permission (next item), or have the service principal's workflow ask the holders at a Human step (`workflows.md`,
+  "Who may start the hand-off"). A start grant that names only the permission matters once such a rule exempts the
+  app's runs: then it decides who makes the change through the workflow. A package cannot add an engine-only move.
+- **Who may make a write or a move.** A rule's actor leaf or a stage mover tests
+  `{ "kind": "holds_permission", "permission_id": "${app_permission:invoice_approve}" }`, and
+  `{ "kind": "is_app_run" }` tests for a run of the app's own workflows, whoever started it (`rules-and-stages.md`,
+  "Keeping a field to a permission's holders"). Two things keep a field to holders: **no exemption on the protected
+  field**, so a holder's own workflow, which runs as the holder, passes, anyone else's run of it is refused, and no
+  triggered workflow can write it; or, when a triggered workflow must make the change, an `is_app_run` exemption on
+  the field with every path to it kept to holders: **a create rule on the request entity** (`is_new` and not
+  `holds_permission`), and a start access naming only the permission on each workflow people start that writes the
+  field. An exemption alone does not stop a hand-off: the app's runs make whatever change a request record asks,
+  whoever created it, and a person's run of the app's workflow passes it, holder or not.
 - **Who a Human step asks.** `permissionCandidate("invoice_approve", [{ kind: "group", id: "${param:accountants}" }])`
   is a candidate: everyone whose roles carry the permission may claim the task. While no active person holds it, the
   task goes to the fallback, so the fallback is required: the helper refuses an empty one, and `build` refuses a
   permission candidate in a step whose other candidates reach nobody on a fresh install, as AgentFlow's publish
-  does. Only people are asked; a service principal that holds the permission never is. A Signature step's signer is
+  does. The fallback is a person or a group (a `user_ref` or `group_ref` parameter), never a rule such as a field of
+  the record: `build` refuses one (`human.assignee_fallback_not_static`). To ask a record's person as well, make that
+  rule a candidate of its own beside the permission; it is then asked whoever holds the permission. Only people are asked; a service principal that holds the permission never is. A Signature step's signer is
   one person and never names a permission.
 - **Which actions show.** `holdsPermission("invoice_approve")` is the rule
   `{ "in": ["${app_permission.key:invoice_approve}", { "var": "viewer.permissions" }] }`, for a Human step action's
@@ -278,17 +387,20 @@ A permission is used in four places, and nowhere else:
   submit too. A Human step's `endWhen`, or an escalation's `autoAdvance`, may not take an action a permission
   gates: AgentFlow refuses the workflow at install, since the engine takes those actions with no viewer to hold it.
 
-`${app_permission:<key>}` names a permission by id, which only those first three places take, and
+`${app_permission:<key>}` names a permission by id, which only an entity grant's `principal`, those next five
+places, a field's `recommendedReaders` and a rule's or a mover's `holds_permission` take, and
 `${app_permission.key:<key>}` by key, which only a visibility rule takes. A rule reads the viewer's permissions only
 as `holdsPermission` writes it, with the package's own key or a platform permission's slug (`entity.read`)
 as the needle: `some`, `all` or `none` over the list, an indexed read, a needle read from data, a literal holding
 `__` (which could be another app's installed key) and an expression rule (`{ "expr": … }`) that reads `viewer` are
 refused, by `build`, at upload and by `lint` (`app_permission_reference_invalid`, `app_permission_rule_invalid`).
 So is any visibility rule whose read path is worked out only when it runs. A package that declares a permission or
-suggests a role needs platform `2028.02`, which `build` writes into `minPlatformVersion`.
+suggests a role, grants an entity to a permission, whose rule or mover tests `holds_permission` or `is_app_run`, or
+whose view names an `audience` or field `recommendedReaders`, needs platform `2028.02`, which `build` writes into `minPlatformVersion`.
 
 After the install, the administrator gives each permission to roles (Admin -> Roles, a role, "Installed apps'
-permissions"), or creates the suggested roles. Until then nobody starts a workflow through its permission, a permission
+permissions"), or creates the suggested roles. Until then nobody reaches records through its grants, nobody starts a
+workflow through its permission, a permission
 candidate's task goes to its fallback, and an action a permission gates shows to nobody. Say which permissions to give
 to whom in `README.md` and in the message to the admin (the release skill's `admin-message.md`). In a sandbox, a
 role in `sandbox.json` holds them through `app_permissions` (the release skill's `sandbox-json.md`).

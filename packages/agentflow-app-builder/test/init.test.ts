@@ -102,6 +102,7 @@ function expectDocs(project: string, ui: boolean, site: boolean): void {
     expect(text, doc).not.toMatch(/case[- ]desk/i);
     expect(text, doc).not.toContain("starter:");
     expect(text, doc).not.toContain("sdk/examples");
+    expect(text, doc).not.toContain("--check --values");
     expect(text, doc).not.toMatch(/\n{3,}/);
     for (const file of removed) expect(text, `${doc} names ${file}`).not.toContain(file);
     const gone = [

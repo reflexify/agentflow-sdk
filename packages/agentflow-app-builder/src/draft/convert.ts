@@ -248,9 +248,23 @@ async function checkRebuild(staging: string, files: Map<string, Buffer>): Promis
   return warnings;
 }
 
+// The workflow and agent names the package installs, which no workflow or agent of the organization may hold
+// (APP_NAME_HELD). Installed where the draft was packed, the designer-built app it came from holds them.
+export type ClaimedNames = { workflows: string[]; agents: string[] };
+
+function claimedNames(draft: Draft): ClaimedNames {
+  const named = (kind: string): string[] =>
+    draft.keys(kind).flatMap((key) => {
+      const bytes = draft.files.get(objectPath(`${kind}:${key}`));
+      const name: unknown = bytes ? JSON.parse(bytes.toString("utf8"))?.name : undefined;
+      return typeof name === "string" ? [name] : [];
+    });
+  return { workflows: named("workflow"), agents: named("agent") };
+}
+
 // Turns a draft zip from the Pack page into an SDK project in `dir`, a new or empty folder. The project is
 // kept only when building it gives every file of the draft back; otherwise nothing is written.
-export async function convertDraft(zip: Uint8Array, dir: string): Promise<{ dir: string; files: number; warnings: string[] }> {
+export async function convertDraft(zip: Uint8Array, dir: string): Promise<{ dir: string; files: number; names: ClaimedNames; warnings: string[] }> {
   const files = lfText(readDraft(zip));
   const draft = new Draft(files);
   const project = projectOf(draft);
@@ -282,7 +296,7 @@ export async function convertDraft(zip: Uint8Array, dir: string): Promise<{ dir:
     const count = listFiles(staging).length;
     if (existing) fs.rmdirSync(target);
     fs.renameSync(staging, target);
-    return { dir: target, files: count, warnings: [...warnings, ...stub] };
+    return { dir: target, files: count, names: claimedNames(draft), warnings: [...warnings, ...stub] };
   } catch (error) {
     fs.rmSync(staging, { recursive: true, force: true });
     throw error;

@@ -33,6 +33,9 @@ export declare function serverSpec(spec: SandboxSpec): SandboxSpec;
 /** Whether a role in the file gives itself an installed app's permission, which
  *  a deploy applies once the app is installed. */
 export declare const declaresRoleAppPermissions: (spec: SandboxSpec) => boolean;
+/** Each role that gives itself an installed app's permission, by name, with the permissions sorted: what AgentFlow
+ *  stores when it makes the sandbox and gives each later deploy, whatever the file says by then. */
+export declare function roleAppPermissionsOf(spec: SandboxSpec): Record<string, string[]>;
 export declare const specDigest: (spec: SandboxSpec) => string;
 export declare const LOOPBACK_MESSAGING = "loopback_messaging";
 export declare function connectionKinds(spec: SandboxSpec): Map<string, string>;

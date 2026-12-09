@@ -9,7 +9,7 @@ import { buildApp } from "./app.js";
 import { emptyUiWarnings, requireFresh, requireSameValues, requireUiEntry } from "./package-checks.js";
 import { deploySandbox } from "./sandbox/deploy.js";
 import { CliError, SealError } from "./errors.js";
-import { convertDraft } from "./draft/convert.js";
+import { convertDraft, type ClaimedNames } from "./draft/convert.js";
 import { initProject } from "./init.js";
 import { findKey, keygen, readKeyFile } from "./seal/keys.js";
 import { causeFirst, isRecord, OFFLINE_CHECKS, Platform, problemLine } from "./platform.js";
@@ -53,7 +53,7 @@ export const ERROR_CODES = [
   "DEPLOY_NOT_CONFIGURED", "DEPLOY_UNREACHABLE", "SEAL_MISSING", "DEPLOY_FAILED", "SANDBOX_SPEC_MISSING", "SANDBOX_SPEC_INVALID", "SANDBOX_SECRET_MISSING",
   "SANDBOX_STATE_TRACKED", "SANDBOX_STATE_MISSING", "SANDBOX_STATE_INVALID", "SANDBOX_OPEN_FAILED", "DEPLOY_STALLED", "DEPLOY_NOT_APPROVABLE",
   "SANDBOX_GONE", "SANDBOX_ELSEWHERE", "SANDBOX_HOLDS_PACKAGE", "SANDBOX_SPEC_CHANGED", "SANDBOX_KEY_MISMATCH", "SANDBOX_FIELD_SECURITY_UNSUPPORTED", "SANDBOX_KEY_UNSUPPORTED",
-  "SANDBOX_EXTEND_UNSUPPORTED", "SANDBOX_NOT_LIVE", "SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED",
+  "SANDBOX_EXTEND_UNSUPPORTED", "SANDBOX_NOT_LIVE", "SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED", "SANDBOX_ROLE_APP_PERMISSIONS_CHANGED",
   "TYPES_STALE", "INTERNAL",
 ] as const;
 
@@ -62,7 +62,8 @@ export const USAGE = `Usage: agentflow-app <command> [options]
 Commands:
   init <dir> --prefix <prefix> [--key <key>] [--no-ui] [--no-site]
                                       start an app in <dir> from the starter; the key defaults to the folder's name
-  init <dir> --from <draft.zip>       start an app in <dir> from a draft downloaded from Admin → Apps → Pack
+  init <dir> --from <draft.zip>       start an app in <dir> from a draft downloaded from Admin → Apps → Pack; it takes
+                                      no other flag, since the draft holds the package id and its module
   build [--check]                     write package/ from the app's config; --check only compares
   build --check --values              compare as JSON values, member order aside, as when rewriting a converted workflow
   keygen --key-id <id> [--out <file>] make a signing key (default keys/<id>.pem) and print where it is
@@ -234,11 +235,25 @@ const warned = (warnings: string[]): { note?: string } =>
 
 const readIfFile = (file: string): Buffer | undefined => (fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : undefined);
 
+// Why each of init's own flags has no place beside --from.
+const FROM_DRAFT_REFUSES: Record<string, string> = {
+  prefix: "the draft holds the package id",
+  key: "the draft holds the package id",
+  "no-ui": "the draft holds its module, if any: remove it after converting (the from-draft skill, \"The prebuilt UI module\")",
+  "no-site": "a converted project has no site",
+};
+
+// The names the install claims, so they can be checked against the organization's before the first deploy.
+function namesLine({ workflows, agents }: ClaimedNames): string[] {
+  const list = (names: string[]) => names.map((name) => JSON.stringify(name)).join(", ");
+  const kinds = [...(workflows.length ? [`workflows ${list(workflows)}`] : []), ...(agents.length ? [`agents ${list(agents)}`] : [])];
+  if (!kinds.length) return [];
+  return [`names: ${kinds.join("; ")}. The install is refused (APP_NAME_HELD) while a workflow or agent of the organization has one of them, whatever the case and archived ones included: rename one of the two first`];
+}
+
 const initFromDraft = async (from: string, values: Values, io: Io, positionals: string[]): Promise<Outcome> => {
-  const taken = ["prefix", "key", "no-ui", "no-site"].filter((flag) => values[flag] !== undefined);
-  if (taken.length) {
-    usage(`init --from takes no ${taken.map((f) => `--${f}`).join(", ")}: the draft holds the package id, and its project has no site`);
-  }
+  const taken = Object.keys(FROM_DRAFT_REFUSES).filter((flag) => values[flag] !== undefined);
+  if (taken.length) usage(`init --from takes no ${taken.map((f) => `--${f}`).join(", ")}: ${[...new Set(taken.map((f) => FROM_DRAFT_REFUSES[f]))].join("; ")}`);
   const [dir] = positionals;
   if (dir === undefined) usage("init --from needs a folder: agentflow-app init <dir> --from <draft.zip>");
   const file = path.resolve(io.cwd, from);
@@ -253,7 +268,7 @@ const initFromDraft = async (from: string, values: Values, io: Io, positionals: 
   return {
     data: warnings.length ? { ...data, warnings } : data,
     ...warned(warnings),
-    text: [`created ${made.dir} from ${file} (${made.files} files)`, `next: cd ${dir} && pnpm install && pnpm build && pnpm check`],
+    text: [`created ${made.dir} from ${file} (${made.files} files)`, ...namesLine(made.names), `next: cd ${dir} && pnpm install && pnpm build && pnpm check`],
   };
 };
 

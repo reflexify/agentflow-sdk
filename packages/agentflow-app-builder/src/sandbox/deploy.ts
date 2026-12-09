@@ -25,7 +25,8 @@ import {
 import { liveness, madeElsewhere, requireGone, unseen } from "./liveness.js";
 import { requireParametersFit } from "./parameters.js";
 import {
-  declaresRoleAppPermissions, fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, serverSpec, specDigest, type FieldSecuritySpec,
+  declaresRoleAppPermissions, fieldSecurityOf, fieldSecurityProblem, readSpec, requireValidSpec, roleAppPermissionsOf, serverSpec, specDigest,
+  type FieldSecuritySpec,
   type SandboxSpec,
 } from "./spec.js";
 import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, updateState, type SandboxState } from "./state.js";
@@ -66,6 +67,31 @@ async function installedOnServer(platform: Platform, state: SandboxState, packag
 }
 
 const specChanged = (state: SandboxState, spec: SandboxSpec): boolean => state.spec_sha256 !== undefined && state.spec_sha256 !== specDigest(spec);
+
+// AgentFlow gives a sandbox's roles the app permissions it stored when it made the sandbox, so an upgrade cannot
+// carry a changed declaration: refused before anything is uploaded, rather than giving the old one in silence. A state
+// file an older CLI wrote holds no declaration to compare, so a changed file that declares one is refused too.
+function refuseChangedRoleAppPermissions(state: SandboxState, spec: SandboxSpec): void {
+  const now = roleAppPermissionsOf(spec);
+  const named = `sandbox ${state.name} (${state.id})`;
+  const replace = "deploy --sandbox --replace deletes it and makes a new one from sandbox.json";
+  if (state.role_app_permissions !== undefined) {
+    if (canonicalJson(state.role_app_permissions) === canonicalJson(now)) return;
+    throw new CliError(
+      "SANDBOX_ROLE_APP_PERMISSIONS_CHANGED",
+      `sandbox.json changed the app permissions its roles hold after ${named} was made, and AgentFlow gives a sandbox's roles only those it recorded then: ${replace}`,
+      [STATE_FILE, "sandbox.json"],
+    );
+  }
+  // A state file written before the builder recorded them cannot say whether
+  // they changed, only that sandbox.json did.
+  if (!specChanged(state, spec) || Object.keys(now).length === 0) return;
+  throw new CliError(
+    "SANDBOX_ROLE_APP_PERMISSIONS_CHANGED",
+    `${STATE_FILE} predates the record of the app permissions a sandbox's roles were made with, and sandbox.json changed after ${named} was made, so they may have changed too; AgentFlow gives a sandbox's roles only those it recorded then, so a changed role_app_permissions needs a new sandbox: ${replace}`,
+    [STATE_FILE, "sandbox.json"],
+  );
+}
 
 async function reusableRecorded(
   platform: Platform,
@@ -287,6 +313,7 @@ async function upgradeSandbox(values: Values, io: Io, say: Say): Promise<Outcome
   if (!live.live) {
     throw new CliError("SANDBOX_GONE", `the recorded sandbox ${state.id} is ${live.word}: deploy --sandbox without --upgrade makes a new one`, [STATE_FILE]);
   }
+  if (spec) refuseChangedRoleAppPermissions(state, spec);
   if (spec && specChanged(state, spec)) {
     say(
       io.stderr,

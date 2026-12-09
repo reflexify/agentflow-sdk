@@ -1458,6 +1458,29 @@ may start, a page `{ items: [{ id, key, name, version_id }], next_cursor, prev_c
 archived one and, through an app's token, one the app's ceiling does not let it start. Offer a start button only
 when the workflow's id (`getAppObjects(host.api).id('workflow:<key>')`) is in the list.
 
+**Which of the app's permissions the person holds: `GET /caller`.** `host.api.GET('/caller')` answers `permissions`:
+the person's platform permissions (`entity.read`) and the installed keys of the app permissions their roles carry
+(inside AgentFlow every app's, through the app's own token on its site this app's only), so look for your own key. An
+installed key is the package id with `/` and `-` written `_`, then `__`, then the permission's key, the same on every
+organization: `acme/case-desk`'s `case_approve` is `acme_case_desk__case_approve`. Read it once when the module
+mounts, and use it to choose what to draw, such as a screen only the permission's holders work in: a `module`
+launcher entry is listed to the app's whole audience, so the module tells a person who does not hold it that the
+screen is not theirs. It decides the drawing only. Grants, rules and start access decide what the person may do, and
+AgentFlow judges every call against them.
+
+**Who may make each move: the stage model.** A record's `rules.transitions` says only whether a move is the
+person's (`{ kind: 'movers' }` names no one). The entity's definition carries the model:
+`browser_config.stage_model` on `GET /entities/{entity_id}`, typed `components['schemas']['StageModel']`,
+`{ status_field, transitions: [{ from, to, required_fields, condition?, movers?, engine_only? }] }`. A move's
+`movers` are tests, and passing any one is enough: `{ kind: 'is_holder' }` (the work's holder), `'in_field'`
+(`field`), `'in_parent_field'` (`field`, `parent_field`), `'is_owner'`, `'in_group'` (`group_id`),
+`'is_elevated_run'`, `'holds_permission'` (`permission_id`) and `'is_app_run'` (`installation_id`). No `movers`
+means anyone who may update the record; `engine_only` means only a workflow makes the move. Through the app's token
+a move whose every mover the app cannot tell apart (a field it may not read) is left out. A `holds_permission` mover
+names the permission by id, and a module cannot turn that id into the permission's key or name today:
+`GET /app/objects` lists no `app_permission`. Say "holders of one of the app's permissions" there, and for the
+person looking, read whether the move is theirs from the record's `rules.transitions`.
+
 **These answers are advice.** They are taken when the screen asks, without a lock, and AgentFlow judges every write
 again. A true flag means the control is worth offering, not that the write will succeed: the record may lie outside
 the person's reach, a rule on the entity may refuse it, a status move may not be theirs to make, or a secured field

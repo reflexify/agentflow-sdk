@@ -254,6 +254,54 @@ turns it on ("Triggers", below). A UI module can queue records the same way: it 
 the person, and the trigger does the rest. To start the work when a record is made, as "Decide a loan" in the worked
 example below does, trigger on `created` instead.
 
+#### Who may start the hand-off
+
+Anyone who may write the value starts the service principal's work. In the example, every person whose group holds
+`update` on invoices can set `ai_status` to `queued`, through the action, the API or the record page. A start grant to
+a permission on `queue_ai_check` (`restrictedTo({ permissions })`) hides the button from people who do not hold it,
+but on its own it protects nothing, since they still write `ai_status` directly. It decides who makes the change only
+once a rule refuses that direct write and exempts the app's runs (the second way below): `is_app_run` holds for a run
+of the app's workflow whoever started it, so then everyone who may start `queue_ai_check` makes the change through it.
+When only some people may make the change, use one of these:
+
+- **Refuse the request to everyone else, with no exemption.** Keep the request in a field the service principal
+  never writes, and refuse a change to it from anyone who does not hold the permission. In the example,
+  `queue_ai_check` writes a date-time field `ai_requested_at` with `NOW` in place of `ai_status`, the trigger's filter
+  is `{ in: ["ai_requested_at", { var: "event.changed" }] }`, and `ai_check` writes its result to its own fields,
+  `ai_verdict` and `ai_checked_at` (`NOW`). Each press is a new time, so a holder can ask again after a check
+  (`rules-and-stages.md`, "Keeping a field to a permission's holders"):
+
+  ```json config
+  { "key": "check_by_approvers", "message": "Only an invoice approver asks for the AI check", "field": "ai_requested_at",
+    "condition": { "join": "and", "leaves": [
+      { "kind": "write", "write": { "op": "changed", "field": "ai_requested_at" } },
+      { "kind": "write", "write": { "op": "actor", "negate": true,
+        "test": { "kind": "holds_permission", "permission_id": "${app_permission:invoice_approve}" } } } ] } }
+  ```
+
+  `queue_ai_check` runs as the person who started it, so a holder's run passes and anyone else's is refused, as is
+  their direct write. `ai_check` never changes `ai_requested_at`, so it needs no exemption. Give `queue_ai_check` the
+  start grant as well, so the button shows only to the people whose press works.
+- **Exempt the app's runs, and let only holders start the workflow.** Where `ai_check` must write the field that
+  starts it (`ai_status: done` in the example), the rule needs a second negated leaf,
+  `{ "kind": "write", "write": { "op": "actor", "negate": true, "test": { "kind": "is_app_run" } } }`. That
+  exemption passes a non-holder's run of `queue_ai_check` as readily as the service principal's, so the rule alone
+  stops only direct writes. What protects is the pair: the rule, and a start access on `queue_ai_check` that names
+  only the permission, `restrictedTo({ permissions: ["invoice_approve"] })` with no group. Every other workflow of
+  the app that writes `ai_status` and that people start needs the same start access, and one that a request record
+  starts needs a create rule on the request entity (`is_new` and not `holds_permission`). A role that carries
+  `workflow.start.any` starts any workflow, so its holders get through too.
+- **Ask a holder.** Let anyone queue, and have the service principal's workflow ask: a Human step whose candidate is
+  `permissionCandidate("invoice_approve", [fallback])` opens a task only the permission's holders may claim, and the
+  change is the step's bound write into the invoice, or the steps after its decision. A bound write uses the run's
+  rights with the person who submitted as its actor, so that person needs no grant of their own. Two limits: while
+  nobody holds the permission, the fallback decides, and it is a person or a group (a `user_ref` or `group_ref`
+  parameter), never a field of the record; and someone who may assign the task can give it to a person who does not
+  hold the permission.
+
+A rule on a group (`in_group` with a group parameter for the people who may queue) works the same way where no
+permission fits. A package cannot add an engine-only move, so these are the ways.
+
 ### Start forms: `inputSchema`
 
 **From `inputSchema`, AgentFlow draws only the folder fields.** A workflow started with `start({ params: true })`
@@ -477,6 +525,12 @@ A step whose only candidates are dynamic (the initiator, a field of the record, 
 nobody, so give each such candidate a static `fallback`, as the example above does with a group parameter.
 Without one the build passes, `lint` reports `workflow_invalid`, and the install is refused with
 `human.assignee_fallback_required`.
+
+A fallback, a permission candidate's too, is a person or a group and never a rule: in a package, a `user_ref` or
+`group_ref` parameter. `build` refuses a rule there, a field of the record included, as AgentFlow's publish does
+(`human.assignee_fallback_not_static`). Candidates are a union: each is asked, and its fallback only while that
+candidate reaches nobody. So "the record's officer, but only while nobody holds the permission" cannot be written
+today: list the officer as a candidate of its own, and the holders and the officer are asked together.
 
 **A person named in a field of the record** is a rule whose source is `fieldUser`:
 
@@ -1896,7 +1950,7 @@ decision("rendered", "Rendered?", [
 
 Unique node and edge ids; every edge joins two nodes of the graph; an End has no outbound edge; a plain
 step has exactly one; a Signature step with a decline route owns the route's edge and has exactly one more, the
-signed path; a Decision or Human step owns exactly the edges its branches or actions name (a Human
+signed path; a Decision or Human step owns exactly the edges its branches or actions name, each edge named once, so two actions that lead to the same step take an edge each (a Human
 step's `endWhen` branch, `signing` decline route and deadline's timeout branch included; an edge an action owns may not also be the route's,
 and an `{ action }` route adds no edge);
 a Fork owns exactly its arms' edges, one per arm, each to a step of its own; everything is reachable from `start`;

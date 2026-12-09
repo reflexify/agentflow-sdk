@@ -37,18 +37,18 @@ describe("launcherWarnings", () => {
   });
   it("names the entry and the icon, and suggests the nearest name where it is obvious", () => {
     expect(launcherWarnings({ entries: [entry("folder-kanban")] })).toEqual([
-      "launcher entry teams: icon folder-kanban is not one of AgentFlow's icons and draws a dot; did you mean folder?",
+      "launcher entry teams: icon folder-kanban is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean folder?",
     ]);
     expect(launcherWarnings({ entries: [entry("user"), entry("shopping-cart", "b"), entry("credit-card", "c")] })).toEqual([
-      "launcher entry teams: icon user is not one of AgentFlow's icons and draws a dot; did you mean users?",
-      "launcher entry b: icon shopping-cart is not one of AgentFlow's icons and draws a dot; did you mean cart?",
-      "launcher entry c: icon credit-card is not one of AgentFlow's icons and draws a dot; did you mean card?",
+      "launcher entry teams: icon user is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean users?",
+      "launcher entry b: icon shopping-cart is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean cart?",
+      "launcher entry c: icon credit-card is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean card?",
     ]);
   });
   it("suggests only a name close enough to be useful: bolt is not bot", () => {
     expect(nearest("bolt", LAUNCHER_ICONS)).toBeUndefined();
     expect(launcherWarnings({ entries: [entry("bolt")] })).toEqual([
-      "launcher entry teams: icon bolt is not one of AgentFlow's icons and draws a dot (the names are in the authoring reference, dashboards-and-launcher.md)",
+      "launcher entry teams: icon bolt is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it (the names are in the authoring reference, dashboards-and-launcher.md)",
     ]);
     expect(nearest("flog", LAUNCHER_ICONS)).toBeUndefined();
     expect(nearest("pinn", LAUNCHER_ICONS)).toBe("pin");
@@ -57,7 +57,7 @@ describe("launcherWarnings", () => {
   });
   it("gives no suggestion when nothing is near", () => {
     expect(launcherWarnings({ entries: [entry("sparkles")] })).toEqual([
-      "launcher entry teams: icon sparkles is not one of AgentFlow's icons and draws a dot (the names are in the authoring reference, dashboards-and-launcher.md)",
+      "launcher entry teams: icon sparkles is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it (the names are in the authoring reference, dashboards-and-launcher.md)",
     ]);
   });
 });
@@ -74,12 +74,12 @@ describe("build and init --from warn about an unknown launcher icon", () => {
   it("build writes the package, exits 0 and warns on stderr", async () => {
     const out = await run(withIcon("folder-kanban"), ["build"]);
     expect(out.code).toBe(0);
-    expect(out.stderr).toBe("warning: launcher entry notes: icon folder-kanban is not one of AgentFlow's icons and draws a dot; did you mean folder?\n");
+    expect(out.stderr).toBe("warning: launcher entry notes: icon folder-kanban is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean folder?\n");
     expect(out.stdout).toMatch(/wrote \d+ package files/);
   });
   it("build --json carries the warnings, and a clean build has no such member", async () => {
     const warned = JSON.parse((await run(withIcon("folder-kanban"), ["build", "--json"])).stdout);
-    expect(warned.warnings).toEqual(["launcher entry notes: icon folder-kanban is not one of AgentFlow's icons and draws a dot; did you mean folder?"]);
+    expect(warned.warnings).toEqual(["launcher entry notes: icon folder-kanban is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean folder?"]);
     const clean = await run(withIcon("folder"), ["build", "--json"]);
     expect(clean.stderr).toBe("");
     expect(JSON.parse(clean.stdout)).not.toHaveProperty("warnings");
@@ -88,7 +88,7 @@ describe("build and init --from warn about an unknown launcher icon", () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "launcher-icons-"));
     const zip = fs.readFileSync(path.join(here, "fixtures/drafts/tracker.zip"));
     const made = await convertDraft(zip, path.join(cwd, "app"));
-    expect(made.warnings[0]).toBe("launcher entry teams: icon folder-kanban is not one of AgentFlow's icons and draws a dot; did you mean folder?");
+    expect(made.warnings[0]).toBe("launcher entry teams: icon folder-kanban is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it; did you mean folder?");
     expect(made.warnings).toHaveLength(2);
     const out = await run(cwd, ["init", "second", "--from", path.join(here, "fixtures/drafts/tracker.zip")]);
     expect(out.code).toBe(0);

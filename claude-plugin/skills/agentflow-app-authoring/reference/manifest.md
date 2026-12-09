@@ -6,17 +6,17 @@ members into `package/manifest.json` in the platform's order, and adds three of 
 ## The members
 
 Required: `configVersion`, `formatVersion`, `id`, `version`, `name`, `summary`, `publisher`, `license`,
-`dataHandling`, `changelog`, `contentLocale`, `minPlatformVersion`, `requires`, `parameters`, `audience`,
-`ceiling`, `egress`, `tests`. Optional: `exports`, `suggestedRoles` (`access.md`, "App permissions"), `ui`, `launcher`,
-`notifications` and `assistant`.
+`dataHandling`, `changelog`, `contentLocale`, `minPlatformVersion`, `requires`, `parameters`, `ceiling`, `egress`,
+`tests`, and `audience`, `audiencePermissions` or both (below). Optional: `exports`, `suggestedRoles` (`access.md`,
+"App permissions"), `ui`, `launcher`, `notifications` and `assistant`.
 
 - A missing member is refused: `package-manifest.json#/egress: missing`.
 - Three members are generated: `features`, `objects`, `grants`. Writing one is refused with
   `a member the builder does not take from here`.
 - The builder checks that the members are there and that each sentinel in them resolves. It does not check
   what they hold: copy the shapes below.
-- This file is not translated, except `launcher`, `exports` and the `connection` of an `egress` entry. Write
-  sentinels directly: `"@param:app_users"`.
+- This file is not translated, except `launcher`, `exports`, `suggestedRoles`, `audiencePermissions` and the
+  `connection` of an `egress` entry. Write sentinels directly: `"@param:app_users"`.
 
 The case desk's manifest, whole (`config/package-manifest.json` in the starter):
 
@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.21.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.22.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -116,6 +116,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | the channel thread's new names: a Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's `output.channel_thread_id` or `output.channel`, a `message.*` trigger's `properties.channel_thread_id`; the thread a new one continues, `trigger.continues_channel_thread_id` (`trigger.events[i].` too) or a `message.*` trigger's `properties.continues_channel_thread_id` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | a `connection_ref` parameter with `"multiple": true` (a set of connections) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | a `connected_app` trigger on `message.thread_closed` (a conversation's close) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an app permission (`config/app_permissions/<key>.json`) or `suggestedRoles`, and so anything that names one (a Human step's permission candidate, a start access); an entity grant to a permission, `audiencePermissions`, a view's `audience`, a field's `recommendedReaders`, a rule or stage move testing `holds_permission` or `is_app_run` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -125,7 +126,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   (`2027.09`), an Auto Number step's `floor` and an `update_each` step's `expect.each` (`2027.10`), a run-outcome trigger
   (`2027.11`), and following a run (`2028.01`). Every other row shares its month with
   deployments that lack the feature. That includes `2028.02`, which an agent's document scope, the channel thread's
-  new names and connection sets share: a deployment whose build has the document scope alone reports `2028.02`, takes
+  new names, connection sets and app permissions (with each member above that names one) share: a deployment whose build has the document scope alone reports `2028.02`, takes
   a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
   `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has
   the rename, or the sets. Such a deployment reports the same month, so it takes the package and then
@@ -181,6 +182,10 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
     step yourself: list `entity.delete` for a group whose grants delete, and list a group only when its members
     sign in. A group with no grant still belongs here when its members sign in. **Do not list the automation group**: nobody in it signs in. The principal's role (`entity.read`, `entity.list`, `entity.write`
     as its steps need) goes in the principal parameter's `help`.
+    A suggested role may carry any permission listed here beside the package's own (`access.md`, "App
+    permissions"). A grant to one of the package's permissions needs no entry: a suggested role may carry what its
+    operations need anyway, and setup compares those grants with the holders' roles itself ("Grants to the package's
+    own permissions").
 - **`parameters`**: a list of `{ "key", "type", "required", "label", "help" }`, and for a `number`, `text` or
   `enum` parameter also `default`, and `options` (a list of strings) for an `enum` (below).
 - **`audience`**: `"@param:<group parameter>"`, the one group of people the app is for. It decides three things and
@@ -212,11 +217,35 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
     staff). Then every other role group's `help` must say its members are in that one too: a person in only
     the other group does not see the app.
 
-  **An app for the whole organization.** The audience is still one group: a packaged app cannot be open to
-  everyone. Make the audience parameter's `help` say "a group that holds everyone in the organization who uses
+  **An app for the whole organization.** The audience is still one group, or the holders of a permission
+  (`audiencePermissions`, below): a packaged app cannot be open to everyone. Make the audience parameter's `help` say "a group that holds everyone in the organization who uses
   the app (all staff)". Give the records to `{ "kind": "everyone" }` grants (`access.md`). Someone outside that
   group still holds the Everyone grant and reaches the records in AgentFlow's own pages, but sees no app entry
   and no module.
+- **`audiencePermissions`**: the package's own permissions whose holders are in the audience, beside the group
+  `audience` names: `["${app_permission:case_approve}"]` (`access.md`, "App permissions"). A person is in it when one
+  of their roles, their own or one given to a group they are in, carries a permission listed; only the permissions
+  listed count, never every permission of the app, so one given only so someone is asked at a Human step does not
+  open the app. It decides the same three things `audience` does and grants nothing. **Prefer it to a group
+  parameter** for a new app: who opens the app is then decided where roles are edited, beside what the roles let
+  them do, and the admin who installs it chooses no group. The catch is day one: nobody holds a permission on a fresh
+  install, so an app whose only audience is its permissions opens to nobody until a role admin gives a role that
+  carries one. Setup lists that (`no_permission_holder` on the item "Who may open the app") without blocking the
+  install, and a `suggestedRoles` entry that carries the permission is the admin's one-step fix: always suggest one.
+  Keep `audience` beside it when someone must use the app before roles are given. One to 64 entries, none twice,
+  none of a permission the package ships `deprecated`; `build` refuses the rest at `/audiencePermissions/<i>`, and
+  raises `minPlatformVersion` to `2028.02`.
+
+  **Moving an installed app off `app_users` takes one release.** Drop `audience` and the `app_users` parameter, add
+  `audiencePermissions` (and a suggested role that carries it), and ship. AgentFlow does not cut the group off: the
+  upgrade's plan says the group is *carried* and how many hold the permission today, and the installation keeps the
+  group in its audience beside the holders. The installed app's page lists it, and needs attention, until an
+  administrator gives the role and drops the carried group there; nothing drops it on its own. A later release that
+  names a group `audience` again makes the group an ordinary audience. Do not split the move into two releases (add
+  the permission, then drop the group): the second release would cut the group off at once, before anyone checked
+  that roles were given. Do not keep `requires.permissions` entries for a group parameter you dropped. Move the
+  group's entity grants to the permission in the same release: AgentFlow carries them the same way (`access.md`,
+  "Moving an installed app off a group parameter").
 - **`egress`**: the hosts the package reaches, each `{ "host", "purpose" }`. `[]` for none. A
   package that reads an ERP, or sends and receives email, through a connection the admin chooses cannot name the
   host, so an entry may instead be

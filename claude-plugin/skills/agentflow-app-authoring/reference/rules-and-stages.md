@@ -63,6 +63,16 @@ Used in an `actor` leaf and as a stage model's `movers`. `kind` is one of:
 | `in_parent_field` | is in a people field of the record's parent | `field`, `parent_field` |
 | `in_group` | is in a group | `group_id`: a `${param:…}` of type `group_ref` |
 | `is_elevated_run` | is a run with elevated rights; a trigger-started workflow's service principal does not pass it | |
+| `holds_permission` | holds one of the package's permissions through a role (a person or a service principal) | `permission_id`: `${app_permission:<key>}`, a permission the package declares and does not deprecate |
+| `is_app_run` | is a run of one of the app's own workflows, on a version the app installed, whoever started it | nothing else: it means this app |
+
+`holds_permission` and `is_app_run` need `minPlatformVersion` `2028.02`, which `build` sets.
+`holds_permission` names only the package's own permissions: `build` refuses another app's, a key, a uuid or a
+parameter at `…/permission_id`. `is_app_run` takes no `installation_id`: AgentFlow writes the installation's id when
+it installs the package, so the test means this installation and no other. It is about the workflow, not who runs
+it: a person's run of the app's workflow passes it as the service principal's does. It never passes a direct write,
+the app's run account's included, nor a run of a version the organization published of the app's workflow, and while
+the app is detached its runs do not pass it.
 
 **An actor test reads the record as it was stored before the write**, never the values being written, so a
 payload cannot vouch for itself: writing yourself into `am` does not make you pass `in_field` on `am`. On a create
@@ -70,10 +80,76 @@ there is no stored record, so `is_owner`, `is_holder`, `in_field` and `in_parent
 who creates an order is its `am`" is not a rule: give `am` a `creator` default and leave it out of the create
 form, which keeps only the keys it binds (`entities.md`, "The create form").
 
-A workflow a trigger starts runs as a service principal, which passes only `in_group`. To let its writes through
-a rule, put its service principal in an automation group and negate `in_group` on that group. A workflow people
+A workflow a trigger starts runs as a service principal, which passes `in_group`, `holds_permission` only through
+roles an administrator gives it, and `is_app_run`. To let its writes through a rule, negate `is_app_run`, or put its
+service principal in an automation group and negate `in_group` on that group. A workflow people
 start runs as the person who started it (`INITIATOR`), and its writes are judged on that person like any
-of theirs: see `workflows.md`, "Who a workflow runs as".
+of theirs, except that they pass `is_app_run`, which the person's direct writes do not: see `workflows.md`, "Who a
+workflow runs as".
+
+### Keeping a field to a permission's holders
+
+A grant decides who may update the record at all; `holds_permission` narrows one field, or one move, to the holders
+of a permission the package declares (`access.md`, "App permissions"). The test only refuses: it never lets anyone
+write who has no grant.
+
+**Pattern 1: no exemption on the protected field.** The rule refuses a change by anyone who does not hold the
+permission, the app's own runs included:
+
+```json config
+{ "key": "autopilot_by_managers", "message": "Only an intent manager turns autopilot on or off", "field": "autopilot_enabled",
+  "condition": { "join": "and", "leaves": [
+    { "kind": "write", "write": { "op": "changed", "field": "autopilot_enabled" } },
+    { "kind": "write", "write": { "op": "actor", "negate": true,
+      "test": { "kind": "holds_permission", "permission_id": "${app_permission:manage_intents}" } } } ] } }
+```
+
+A workflow a holder starts runs as the holder (`INITIATOR`), who passes, and anyone else's run of it is refused; no
+triggered workflow can write the field, since its service principal holds no permission. The app's other automation
+writes the other fields freely. Use this whenever a person makes the change, through a form, a record action or a
+workflow they start.
+
+**Pattern 2: guard the request, then exempt the app's runs.** When a triggered workflow must make the change (a
+request record starts it, and it writes the protected field on another record), add `is_app_run` to the field's
+rule, and refuse the request record to anyone who does not hold the permission with a create rule on the request
+entity:
+
+```json config
+{ "key": "request_by_managers", "message": "Only an intent manager asks for a change of autopilot",
+  "condition": { "join": "and", "leaves": [
+    { "kind": "write", "write": { "op": "is_new" } },
+    { "kind": "write", "write": { "op": "actor", "negate": true,
+      "test": { "kind": "holds_permission", "permission_id": "${app_permission:manage_intents}" } } } ] } }
+```
+
+```json config
+{ "key": "autopilot_by_managers", "message": "Only an intent manager turns autopilot on or off", "field": "autopilot_enabled",
+  "condition": { "join": "and", "leaves": [
+    { "kind": "write", "write": { "op": "changed", "field": "autopilot_enabled" } },
+    { "kind": "write", "write": { "op": "actor", "negate": true,
+      "test": { "kind": "holds_permission", "permission_id": "${app_permission:manage_intents}" } } },
+    { "kind": "write", "write": { "op": "actor", "negate": true, "test": { "kind": "is_app_run" } } } ] } }
+```
+
+**An exemption alone does not stop a hand-off.** `is_app_run` lets through every write the app's workflows make,
+whoever started them. Without the create rule, a person who does not hold the permission creates the request and the
+app's run makes the change for them. And a workflow of the app that people start and that writes the field passes
+for a non-holder too, so its start access must name only the permission (`restrictedTo({ permissions:
+["manage_intents"] })`, with no group); a role that carries `workflow.start.any` still starts it. Exempt the app's
+runs only where every workflow that writes the field is started by a holder in one of these two ways; otherwise use
+pattern 1.
+
+A move kept to holders, with the app's own runs let through for the same reason and on the same terms:
+
+```json config
+{ "from": "pending", "to": "void",
+  "movers": [{ "kind": "holds_permission", "permission_id": "${app_permission:invoice_void}" }, { "kind": "is_app_run" }] }
+```
+
+An upgrade keeps the tests naming the same permission and installation. A release that drops a permission, or ships
+it `deprecated: true`, must drop every test of it from its rules and moves, or `build` and AgentFlow refuse the
+package. The permission then stays in the organization, retired, and a rule the organization wrote over it keeps
+working.
 
 ### Worked examples
 
@@ -285,6 +361,22 @@ A team that its managers or the admin group may close:
 - Write one transition per pair of values a person may move between, both ways where both are allowed.
 - Add the admin group as a mover wherever admins move records: they get no bypass.
 - `is_holder` as a mover needs `work.assignable` (`is_holder needs work.assignable`).
+
+**A stage only the app's workflow leaves.** When the only mover out of a stage is `is_app_run` and a trigger starts
+the workflow that makes the move, a record that reaches the stage while the trigger is off stays there. The trigger
+reacts only to changes made after it is on, writing the status a record already has is no change, and nobody else may
+make the move. Nothing fails and nothing shows in needs attention. Every trigger arrives off (`workflows.md`,
+"Triggers"), and an upgrade that hands a stage to a new trigger's workflow strands the records already in it the same
+way. Give the package a way out of the stage:
+
+- a transition back that the record's people may make (`submitted` to `draft`, so their next submit fires the
+  trigger);
+- an admin group among the movers;
+- or a record action whose own workflow, which no trigger starts, makes the move: it is an app run, so it passes
+  `is_app_run`. The triggered workflow itself cannot be that action's, since a start is refused while its trigger is on.
+
+Then tell the admin to turn the triggers on before anyone uses the app, and before such an upgrade, to move the records
+out of the stage while the old model still lets them (the release skill's `admin-message.md`, "The first records").
 
 ## Which refusal a write meets first
 

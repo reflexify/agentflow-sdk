@@ -10,7 +10,7 @@ import { appCreatesThreadRecords } from "./conversation.js";
 import { appPermission } from "./app-permissions.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
-export { APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
+export { APP_ACTOR_TESTS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 export const INITIATOR = { policy: "initiator" };
 export const NOBODY = { mode: "restricted", group_ids: [] };
 export const servicePrincipal = (paramKey) => ({
@@ -522,14 +522,18 @@ export function call(id, name, workflow, subjectSource, inputs = [], settings) {
     return node(id, name, "call_workflow", p, settings);
 }
 // The deployment cuts `timeoutSecs` to its ceiling (CODE_RUNNER_BUDGET_SECS, 20 by default), so a larger number
-// builds. Zero would build too, and the platform would read it as no limit asked and give the ceiling.
+// builds. The platform reads 0 as no limit asked and gives the ceiling, as it does an absent one; AgentFlow's designer
+// never writes 0, so a 0 here is a mistake, and a converted draft that holds one keeps its step as node().
 export function code(id, name, file, inputs, outputSchema, options = {}) {
     const where = `code step ${id}`;
     const base = "/parameters";
     checkOptions(where, base, options, ["timeoutSecs"], [["timeout", "write timeoutSecs, a whole number of seconds"]]);
     const { timeoutSecs = 10 } = options;
     if (!Number.isSafeInteger(timeoutSecs) || timeoutSecs < 1) {
-        refuse(where, at(base, "timeoutSecs"), `timeoutSecs is a positive whole number of seconds, not ${shown(timeoutSecs)}`);
+        const zero = timeoutSecs === 0
+            ? ": AgentFlow reads 0 as the deployment's ceiling, so write the seconds the code needs, or keep a step that holds 0 (a converted draft's) as node(id, name, \"code\", { ... })"
+            : "";
+        refuse(where, at(base, "timeoutSecs"), `timeoutSecs is a positive whole number of seconds, not ${shown(timeoutSecs)}${zero}`);
     }
     return node(id, name, "code", {
         language: "javascript",
@@ -1431,6 +1435,20 @@ function varPaths(value, out = []) {
     }
     return out;
 }
+// A candidate's fallback is asked when the candidate reaches nobody, so it must name someone: publish refuses a rule
+// there (human.assignee_fallback_not_static), a permission candidate's fallback included.
+function checkFallbacks(where, pointer, candidates) {
+    if (!Array.isArray(candidates))
+        return;
+    candidates.forEach((candidate, c) => {
+        const fallback = isObject(candidate) && Array.isArray(candidate.fallback) ? candidate.fallback : [];
+        fallback.forEach((backup, f) => {
+            if (!isObject(backup) || !["dynamic", "unit", "permission"].includes(backup.kind))
+                return;
+            refuse(where, `${pointer}/${c}/fallback/${f}`, `a fallback is a person or a group, never a rule (a ${backup.kind} candidate here), which AgentFlow refuses as human.assignee_fallback_not_static: give a user or group parameter, { kind: "group", id: "\${param:<key>}" }. To ask that rule's people as well, make it a candidate of its own, which is asked beside the others and not only when they reach nobody`);
+        });
+    });
+}
 // What publish refuses of a Human step's end condition that the graph alone shows: a step inside a loop's body (its
 // run is about the item, not the record), and a read of anything but a top-level field of the run's record. Unlike a
 // Decision's, the condition may use any JSONLogic operator: AgentFlow's designer shows it read only.
@@ -1782,6 +1800,7 @@ export function checkGraph(where, g, inBody = false, outer, pointer = "/graph", 
         }
         if (n.node_type === "human") {
             checkEndWhen(where, n, inBody);
+            checkFallbacks(rootWhere, `${pointer}/nodes/${i}/parameters/assignment/candidates`, n.parameters.assignment?.candidates);
             const then = n.parameters.endWhen?.then;
             const acted = n.parameters.actions.flatMap((a) => a.edgeIds);
             const declined = routedEdges(n.parameters.signing?.onDecline);
@@ -1816,6 +1835,10 @@ export function checkGraph(where, g, inBody = false, outer, pointer = "/graph", 
             checkGraph(`${where}.${n.id}.body`, n.parameters.body, true, around, `${pointer}/nodes/${i}/parameters/body`, rootWhere);
         }
         if (owned) {
+            const twice = owned.find((e, at) => owned.indexOf(e) !== at);
+            if (twice !== undefined) {
+                throw new Error(`${where}: ${n.id} names edge ${twice} in more than one action or branch: give each its own edge (several edges may lead to the same step)`);
+            }
             const same = owned.length === mine.size && owned.every((e) => mine.has(e));
             if (!same)
                 throw new Error(`${where}: ${n.id} owns ${owned} but has ${[...mine]}`);

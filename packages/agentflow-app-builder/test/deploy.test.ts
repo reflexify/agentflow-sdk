@@ -572,7 +572,7 @@ describe("deploy", () => {
   it("points every command that needs a deployment at the checks that need none, when none is configured", async () => {
     const app = await sealedApp();
     fs.writeFileSync(path.join(app, "sandbox.json"), JSON.stringify({ people: [{ handle: "admin", name: "Admin", roles: ["admin"] }] }));
-    const instead = 'with no deployment to ask, agentflow-app build --check, types --check (with a UI module) and sandbox check (with a sandbox.json) still run offline (the release skill\'s "Without a deployment"';
+    const instead = 'with no deployment to ask, agentflow-app build --check, types --check (with a committed src/generated/app.ts) and sandbox check (with a sandbox.json) still run offline (the release skill\'s "Without a deployment"';
     for (const argv of [["deploy"], ["status"], ["deploy", "--sandbox"], ["sandbox", "create"], ["publish"], ["withdraw", "rfx/mini@1.0.0", "--reason", "x"]]) {
       const out = await runCli(app, argv, { env: {} });
       expect(out.code, argv.join(" ")).toBe(1);

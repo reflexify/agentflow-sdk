@@ -162,8 +162,12 @@ member the builder translates, so its object targets are written as references.
 
 **An app is one row in AgentFlow's sidebar**, under an "Apps" caption, with the app's tile and name. **Its entries
 are tabs**, in the order you declare them, in a bar AgentFlow draws above each of the app's pages, after the app's
-name. **The row opens the first entry**, so order them with that in mind: put first the page people should land on
-when they open the app (their work, or the app's start screen), and the rest in the order they would look for them.
+name. **The row opens the first entry the person is offered**, so order them with that in mind: put first the page
+people should land on when they open the app (their work, or the app's start screen), and the rest in the order they
+would look for them. Each person is offered only the entries they may open: an `object` entry for a dashboard they
+cannot see, an entity they may not list or a view whose `audience` leaves them out is not their tab, and their row
+opens the next one. A `module` entry is offered to the whole audience, so a module screen meant for some of them
+checks who is looking itself (the `agentflow-ui-module` skill's `records-api.md`, "What the person may do").
 An app with one place to go has no bar: its row is all of it. A `launch_url` adds a last tab, "Open site", which opens
 the site in a new tab; an app whose only place is its site has a row that opens it.
 
@@ -192,7 +196,8 @@ app modules on.
 
 (The case desk has one module entry, `cases`.)
 
-- **`entries`**: at most 12. Each has `key`, `label`, `icon` and `target`. The first is where the app's row opens.
+- **`entries`**: at most 12. Each has `key`, `label`, `icon` and `target`. The first the person is offered is where
+  the app's row opens.
 - **`key`**: `^[a-z](?:[a-z0-9]|_(?!_)){0,39}$`: letters, digits and single underscores, no hyphen; unique
   among the entries.
 - **`label`**: a string, or a map from language tag to string, each 1 to 40 characters. It is the tab's name, and
@@ -240,5 +245,6 @@ calls `host.assistant.open`, `5` for one that works a Human step's task page wit
 - `package/ui` is built output, and git ignores it. `pnpm check` compares package/ui with the module when package/ui
   exists, so a module change not yet built is `PACKAGE_STALE` until `pnpm build`; without the folder it says nothing of it.
 - Without a module, remove `ui` and every `module` launcher entry. `agentflow-app init --no-ui` makes such a
-  project.
+  project; to take the module out of a project made with one, follow the release skill's `template-copy.md`,
+  "Taking the module out".
 - The module's screens, styles, tests and review: the `agentflow-ui-module` skill.

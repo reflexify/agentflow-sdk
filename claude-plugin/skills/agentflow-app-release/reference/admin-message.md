@@ -28,7 +28,7 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
      developer> its public key and, when it offers website sign-in, its identity secret, which AgentFlow shows once.
    - Names: the app creates the workflows <workflow names> and the agents <agent names>. An organization holds one
      workflow and one agent per name, whatever the case and even archived ones. If one of those names is taken, the
-     setup page lists "APP_STEP_FAILED ... DUPLICATE" and cannot be approved: rename the old one if it is live; if it is archived, tell me and I will rename mine.
+     setup page shows that workflow or agent as Blocked, naming who holds the name, and cannot be approved: rename the old one if it is live; if it is archived, tell me and I will rename mine.
    - <If the manifest requires `user`:> The setup page lists a row "Entity user". It is the built-in Users entity,
      already chosen: leave it as it is.
 
@@ -48,7 +48,8 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    FOREACH_FAN_OUT_MAX, on the API and on every worker, to at least <the largest batch> (the default is 1,000, the
    most is 50,000). Until then a launch of a larger batch is refused.
 
-4. The release: <package id>, version <version>, digest <digest from `seal`>, signed by <signer>.
+4. The release: <package id>, version <version>, digest <digest from `seal`>, signed by <signer>. It needs AgentFlow
+   platform <minPlatformVersion from package/manifest.json> or later.
 
 5. The check after the install, which is yours (my key is not a person and cannot do it): as a <role of the people
    who start it>, start one <record>; as a <role of the deciders>, decide its task; and tell me what the record shows.
@@ -61,16 +62,22 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
 - **The triggers.** A trigger always ships off (`lint`'s `trigger_enabled`). `deploy --sandbox` arms every trigger
   itself, so a sandbox test that is green says nothing about this step: on a real install nothing starts until an admin
   turns them on. Say it every time, and again for a trigger an upgrade adds (an upgrade never changes what is armed).
-- **The names.** A plan that finds a workflow or agent name already taken fails with `APP_STEP_FAILED` and
-  `DUPLICATE` and cannot be approved; the setup page shows the package's object key and not the name that clashes,
-  and neither a sandbox (it starts empty) nor `lint` can know the organization's names (`refusals.md`). Fill the
-  names in from the `name` of each workflow and agent in `config/`, so the admin can look before approving.
+- **The names.** A plan that finds a new workflow's or agent's name already taken blocks that object
+  (`APP_NAME_HELD`, its row **Blocked** with a fix naming the holder) and cannot be approved; a release that renames
+  an installed one onto a taken name fails it with `APP_STEP_FAILED` and `DUPLICATE` instead. Neither a sandbox (it
+  starts empty) nor `lint` can know the organization's names (`refusals.md`). Fill the names in from the `name` of
+  each workflow and agent in `config/` (a converted draft's are the line `init --from` printed, `names:`), so the
+  admin can look before approving. A converted draft usually goes back to the organization it came from, whose
+  designer-built workflows hold those names unless they were renamed: ask before the first deploy.
 - **The `Entity user` row.** A package that references the built-in Users entity requires `user`, and setup lists
   it as a row with an optional picker. The admin need not choose anything (`manifest.md` in the authoring
   skill); say so, because a row named after an entity the admin never made reads as a question.
 - **The first records.** A trigger starts runs only for changes made after it is on (a `created` trigger, records made after it), and a key cannot read whether
   it is on (`after-deploy.md`). Asking the admin to say when they turned it on, and making your first records after
-  that, is the only way to tell a trigger that is off from one that is slow.
+  that, is the only way to tell a trigger that is off from one that is slow. A record that reaches a stage only the
+  app's workflow leaves while that workflow's trigger is off stays in it, and so do the records already in such a stage
+  when an upgrade adds the trigger (`rules-and-stages.md` in the authoring skill, "A stage only the app's workflow
+  leaves"): name that stage in the message, and for an upgrade, ask the admin to move its records on before approving.
 - **The check after the install.** Starting a record as a person and deciding its task need a person's sign-in; a
   key is refused with `USER_IDENTITY_REQUIRED` (`after-deploy.md`). So the check in the real organization is the
   admin's, or someone's they name. The team tests the flow itself, as people, in a sandbox.
@@ -80,6 +87,13 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
 - **The permissions.** An app's permissions install held by no role, and neither the package nor a key can give one
   (`access.md` in the authoring skill, "App permissions"). A sandbox's roles hold them through `sandbox.json`'s
   `app_permissions`, so a green sandbox test says nothing about this step: name each permission and who needs it.
+  A permission the package grants an entity to also needs its holders to have the platform permissions those grants
+  use (`entity.read`, `entity.write`) through a role; say which, or point to the suggested role that carries them.
+  An upgrade that moved a group's grants to a permission keeps the group's access, carried, until the admin drops it:
+  ask them to give the roles first. The plan's review and needs attention list the carried grants, but the installed
+  app's page does not show them yet, so name the routes: `GET /admin/app-installations/{id}/carried` lists them and
+  `DELETE /admin/app-installations/{id}/carried/entity_grant/{grant_id}` drops one. They stay through a detach and a
+  reattach; only undoing the install removes them.
 - **The agent's documents.** A package's agent carries no knowledge documents (`lint`'s `agent_profile_knowledge`),
   so an Agent step's `knowledge` block recalls nothing until the organization adds documents to the installed agent
   and publishes it. An upgrade keeps what they published. `sandbox.json` cannot add documents either.
@@ -90,6 +104,14 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
   their first large batch.
 - **The release.** The admin reads the package id, version and digest on the setup page and can compare them with
   yours. The digest is what `seal` printed (and `deploy --json` prints in `package.digest`).
+- **The AgentFlow it needs** is a platform month, never a release number: AgentFlow states what it runs as a month
+  and nothing maps a month to a release name, so give the month. It is `minPlatformVersion` in `package/manifest.json`,
+  which `pnpm build` raises above `config/`'s for a feature that needs a later one and prints why
+  (`minPlatformVersion: 2028.02, raised from 2026.10 for …`). The `minPlatformVersion` in the SDK's changelog is
+  the SDK's floor, the lowest month any package it builds names, not your package's. A deployment's own month is
+  `platform_version` from `GET /platform`, which `lint` prints in its last line (`no problems (AgentFlow 2028.02)`):
+  a package installs where that is the same month or later, and is refused `PLATFORM_TOO_OLD` elsewhere. A month is a
+  label, not a date, and two builds of one month can differ (`manifest.md` in the authoring skill).
 
 ## When the link does not open
 

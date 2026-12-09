@@ -3,7 +3,7 @@ import { type Grant } from "./entity.js";
 import { type Connections, type EntitySource } from "./invariants.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
-export { APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
+export { APP_ACTOR_TESTS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 export interface WorkflowSource {
     key: string;
     name: string;

@@ -109,6 +109,10 @@ function suggestedRolesSource(roles) {
         ? { ...role, permissions: unsentinel(role.permissions, M, at(at("/suggestedRoles", i), "permissions")) }
         : role);
 }
+// The audience's permissions are written `${app_permission:…}`, as a suggested role's are.
+function audiencePermissionsSource(permissions) {
+    return Array.isArray(permissions) ? unsentinel(permissions, M, "/audiencePermissions") : permissions;
+}
 // The inverse of `manifestSource` and `launcherOf`: the builder copies every member but the launcher's
 // object targets as it is, and derives exports, features, objects and grants.
 export function manifestConfig(draft) {
@@ -137,7 +141,9 @@ export function manifestConfig(draft) {
                     ? egressSource(manifest.egress)
                     : key === "suggestedRoles"
                         ? suggestedRolesSource(manifest.suggestedRoles)
-                        : manifest[key];
+                        : key === "audiencePermissions"
+                            ? audiencePermissionsSource(manifest.audiencePermissions)
+                            : manifest[key];
     }
     return config;
 }

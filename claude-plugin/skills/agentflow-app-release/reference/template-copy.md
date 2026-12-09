@@ -121,3 +121,22 @@ scratch folder, and compare (the `diff -rq` above, with that scratch project as 
   `tsconfig.json` and `tsconfig.node.json`, and delete `pnpm-lock.yaml` or re-run `pnpm install`. Check
   first that nothing of yours imports from the site (`src/App.tsx`, `src/text.ts`, `src/route.ts`); the starter's module under
   `src/module/` does not.
+
+## Taking the module out
+
+A project made with the module whose release has none (yet) loses the module's files, the same way: run `init` with
+`--no-ui` (and `--no-site` if the project has no site) in a scratch folder, and compare. Then, in your project:
+
+- Delete `src/module/`, `src/generated/app.ts`, `test/module/`, `module.html` and `vite.module.config.ts`.
+- In `config/package-manifest.json` remove `ui` and every launcher entry whose `target` is a `module`; in
+  `agentflow.app.mjs` remove `ui` if you added one (`build` warns about a `ui` there that the manifest does not declare).
+- In `package.json`, take the scratch project's dependencies and scripts: without the site that removes React
+  (`react`, `react-dom`), the SDK and the kit (`@reflexify/agentflow-sdk`, `@reflexify/agentflow-elements`), the dev
+  dependencies that build and test the module (`vite` and its React plugin, `jsdom`, Testing Library, React's
+  types), and the `demo` script. The `test` script drops `agentflow-app types --check` (there is no generated file to compare), and
+  with no test file left it is `agentflow-app build --check` alone, since `vitest run` fails when it finds no test.
+  Keep `vitest` and `vitest.config.ts` if you keep tests of your own.
+- Then `pnpm install`, `pnpm build` and `pnpm test`.
+
+A later release that brings the module back takes these files from a scratch `init` without `--no-ui`, then follows "A
+project that keeps its module" above.

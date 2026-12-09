@@ -7,13 +7,11 @@ description: "Use when moving an app built in AgentFlow's designers into code: c
 
 The guide page for readers without an agent is `<AGENTFLOW_URL>/guides/en/xay-dung-ung-dung/tu-trinh-thiet-ke` (Vietnamese `<AGENTFLOW_URL>/guides/xay-dung-ung-dung/tu-trinh-thiet-ke`). `<AGENTFLOW_URL>` is the address your team opens AgentFlow at.
 
-An app made in AgentFlow's designers can be packed into a **draft**: a zip of the package's files, not
-signed. `agentflow-app init --from` turns that draft into an SDK project whose `config/` builds the same
-package. You then rewrite the converted workflows with the builder's helpers, one at a time, proving after
-each one that the package has not changed.
+An app made in AgentFlow's designers can be packed into a **draft**: a zip of the package's files, not signed.
+`agentflow-app init --from` turns that draft into an SDK project whose `config/` builds the same package. You then rewrite
+the converted workflows with the builder's helpers, one at a time, proving after each one that the package has not changed.
 
-What goes in `config/` is the `agentflow-app-authoring` skill; building and sealing is
-`agentflow-app-release`.
+What goes in `config/` is the `agentflow-app-authoring` skill; building and sealing is `agentflow-app-release`.
 
 ## 1. Download the draft
 
@@ -38,7 +36,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -47,10 +45,13 @@ cd my-app && pnpm install && pnpm build && pnpm check
 has run, the builder is in `node_modules`: `pnpm exec agentflow-app init ../my-app --from ./draft.zip` does the same.
 
 - The folder must be new or empty (`INIT_DIR_NOT_EMPTY` otherwise).
-- `--from` takes no `--prefix`, `--key`, `--no-ui` or `--no-site`: the draft holds the package id, and a
-  converted project has no standalone site. Passing one is a usage error (exit 2).
+- `--from` takes no `--prefix`, `--key`, `--no-ui` or `--no-site` (a usage error, exit 2): the draft holds the package
+  id and its module (section 6 takes a module out), and a converted project has no standalone site.
 - **It checks itself.** It builds the converted project and compares the result with the draft, and writes the folder only if
   every file comes back the same. That proves a rebuild, not an install: `lint` and the install plan still judge it.
+- **It is a new app.** Installed where the draft came from, it adds its own entities, workflows and forms beside the
+  designer-built ones, under its installed keys, and moves no record into them; its auto-numbers start again at 1. A workflow or agent whose name the
+  organization already uses, archived ones included, is refused (`APP_NAME_HELD`), and the designer-built ones hold them unless renamed: `init --from` prints them (`names:`) for your README and the admin (`admin-message.md` in the `agentflow-app-release` skill). Rename one of the two first; an archived workflow keeps its name for good, so rename yours. Both apps may take the same connection, and each one's triggers then start runs for the same events: turn the designer-built ones off when the new app takes over.
 - It prints `created /abs/my-app from /abs/draft.zip (91 files)` and the next commands. The count is every file now in
   the new folder (the config, `agentflow.app.mjs`, the built `package/`, the module's `ui/` files and the starter's
   project files), not the draft's own entries, so it is larger than the zip's list. Your number differs.
@@ -82,22 +83,23 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | a memory type, a memory relationship | `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
 | a dashboard | `config/dashboards/<key>.json` |
 | a document template | `config/document_templates/<key>.json` |
-| an app permission | `config/app_permissions/<key>.json`; the manifest's `suggestedRoles` name it `${app_permission:<key>}` |
+| an app permission | `config/app_permissions/<key>.json`; the manifest's `suggestedRoles` and `audiencePermissions`, and an entity grant's `principal` (`{ "kind": "app_permission" }`), name it `${app_permission:<key>}`; a suggested role keeps its platform permissions |
 | the UI module, if any | `ui/built/`, byte for byte, with `ui/README.md` saying it is built output |
 
-Beside them: `agentflow.app.mjs`, which imports every module, lists `ORDER` and `entityOrder`, and adds
-`ui: { prebuilt: "ui/built" }` when there is a module; the built `package/`; and the project files from the
+Beside them: `agentflow.app.mjs`, which imports every module, lists `ORDER`, `entityOrder` and a workflow's
+`exposedSteps`, and adds `ui: { prebuilt: "ui/built" }` when there is a module; the built `package/`; and the project files from the
 starter (`package.json`, `pnpm-workspace.yaml`, `.gitignore`, `.gitattributes`, `README.md`, `AGENTS.md`, `CLAUDE.md`).
-`.gitattributes` is the starter's, `* text=auto eol=lf`: it keeps a Windows checkout LF. `seal` hashes the module's
-files as bytes, so a CRLF checkout of `ui/built/` seals the same version to another digest than an LF one. Commit it
-with the rest.
+`.gitattributes` is the starter's, `* text=auto eol=lf`: it keeps a Windows checkout LF. `seal` hashes the module's files as
+bytes, so a CRLF checkout of `ui/built/` seals the same version to another digest than an LF one. Commit it with the rest.
+There is no `sandbox.json`: write one before `sandbox check` or `deploy --sandbox` (`sandbox-json.md` in the `agentflow-app-release` skill).
 
 - Every `@obj:…` and `@param:…` in the draft comes back as a reference, `${entity:task}` or `${param:x}`.
 - An Email step's and a `connected_app` trigger's connection come back as `connection: "${param:<key>}"`, with no provider. If the draft's `egress` lists an email provider's host, `lint` warns `email_egress_not_by_connection`: replace it with `{ "connection": "${param:<key>}", "purpose": "…" }` in `config/package-manifest.json`.
 - Each `.mjs` module is the graph as it was packed: `export const workflows = { … };` holding plain JSON. It is valid builder input, ready to be rewritten.
-- The draft lists the manifest's objects and grants sorted by key, so the converted project keeps that
-  order: `entityOrder` and the grants come out sorted, and `ORDER` is sorted with each workflow after the
-  workflows it calls. That is expected.
+- The draft lists the manifest's objects and grants sorted by key, so `entityOrder` and the grants come out sorted,
+  and `ORDER` is sorted with each workflow after the workflows it calls. The build lists `objects` in its own order
+  (an entity's fields as the entity has them), which a diff of the two `manifest.json` files shows; both comparisons
+  here match objects and grants by key. That is expected.
 
 ## 4. When the conversion is refused
 
@@ -106,13 +108,11 @@ with the rest.
 - **`DRAFT_UNSUPPORTED`**: the draft holds something the builder cannot write. The message names the draft
   file and the place, `<file>#<pointer>: <reason>`. For example:
   `objects/entity/case.json#/access: the entity has no access member; the builder writes access as "everyone" or "restricted": …`. The builder does
-  not write a `relationship` or a `client`; non-empty `exports` or `features`; a create form with a layout
-  other than a plain vertical one; a document template with an image; or a sentinel it
-  never writes in that place.
-  Change the app in the designers so that it no longer uses the form named (here, give the entity an access
-  mode, `everyone` or `restricted`), pack it again, and convert again. The designers are an org admin's: ask
-  the admin who packed the draft. Do not patch the zip yourself, since the converted app would then not be the
-  admin's app.
+  not write a `relationship` or a `client`; non-empty `exports` or `features`; a create form with a layout other
+  than a plain vertical one; a document template with an image; or a sentinel it never writes in that place.
+  Change the app in the designers so that it no longer uses the form named (here, give the entity an access mode,
+  `everyone` or `restricted`), pack it again, and convert again. The designers are an org admin's: ask the admin
+  who packed the draft. Do not patch the zip yourself, since the converted app would then not be the admin's app.
 - **`DRAFT_REBUILD_DIFFERS`**: the converted project builds, but not into the same package; the message
   lists where it differs, as `manifest.json#/grants` (a few members, then "and N more"). Nothing was written. Report it to the AgentFlow team with that list; do not
   try to convert by hand.
@@ -128,21 +128,20 @@ The converted modules work, but they are hard to read and to change. Rewrite the
 **Then, for one module:**
 
 1. Open `config/build/workflows/<key>.mjs`.
-2. Replace the JSON with helper calls (the table below). Keep every step id, step name, edge id, value and
-   order exactly as they are.
+2. Replace the JSON with helper calls (the table below). Keep every step id, step name, edge id, value and order exactly as they are.
 3. Run `pnpm exec agentflow-app build --check --values`. It builds the config in memory and compares the result
    with `package/` as JSON values, writing nothing. The builder writes members in the order your source gives
    them, so the bytes change while the values must not.
 4. `package/ holds the values the config builds`: run `pnpm build` and `pnpm check` (it prints `package/ matches
    the config`), commit `config/` and `package/` together, and go on to the next module. `PACKAGE_DIFFERS`: the
-   message names each member that differs, as `objects/workflow/<key>.json#/nodes/2/name`; fix the source and go
-   back to step 3. If you ran `pnpm build` before it passed, `git checkout -- package` brings back what you
+   message names the members that differ, as `objects/workflow/<key>.json#/nodes/2/name`, five then "and N more";
+   fix those and go back to step 3, which names the rest. If you ran `pnpm build` before it passed, `git checkout -- package` brings back what you
    compare against.
 
 **A rewrite needs no new version.** The package's digest hashes each JSON file outside `ui/` (the manifest and
 `objects/`) in its canonical form, so member order is not part of it: the rewritten package has the digest the converted one had, and AgentFlow takes it as the
 same content. Sealed with the same key, `pnpm seal` prints `unchanged:` for a version you already sealed, and leaves
-that archive as it is. A rewrite that changes a value is another package: `--values` refuses it before it gets that far.
+that archive as it is; the proof is step 3's `--values`, so you need not seal the converted package first. A rewrite that changes a value is another package: `--values` refuses it before it gets that far.
 
 | Converted JSON | Helper |
 |---|---|
@@ -170,7 +169,7 @@ that archive as it is. A rewrite that changes a value is another package: `--val
 | an `extract_text` step | `extractText(id, name, source, { mode, format, onOversize })`, each option only when the JSON has it; `mode` left out is written as `single` |
 | a `webhook` step whose parameters are its `webhook` config and nothing else, the config holding only `url`, `method`, `headers`, `bodyMode` with `body` or `bodyTemplate`, and `auth` | `webhook(id, name, { url, method, headers, body, auth })`: `body` is the text, or `{ key: ref(value) }` for a `variable` row, `tpl` for a `literal` row and `lit` for a `literal_json` row; `auth` names the parameter in `secretId` as `secret`. Keep any other config as JSON |
 | `"edges": [{ "id", "from", "to" }]` | `edges([id, from, to], …)` |
-| a `code` step with `"language": "javascript"`, a `"timeoutSecs"` and empty `settings`; a `call_workflow` step | `code(id, name, "code/<file>.js", [[name, binding], …], outputSchema)`, the file `init --from` wrote, with `{ timeoutSecs }` last when the JSON's is a whole number other than 10 (a `0` asked for the deployment's ceiling, which `build` refuses: write the ceiling, 20 by default, since leaving the option out writes 10); `call(id, name, workflowId, subjectSource, [[target, binding], …], settings)`, `subjectSource` and `settings` only when the JSON has them; each binding is `ref`, `tpl` or `lit` as the input's `kind` says |
+| a `code` step with `"language": "javascript"`, a `"timeoutSecs"` and empty `settings`; a `call_workflow` step | `code(id, name, "code/<file>.js", [[name, binding], …], outputSchema)`, the file `init --from` wrote, with `{ timeoutSecs }` last when the JSON's is a whole number other than 10 (a `0`, the deployment's ceiling, has no helper: `code()` refuses it and any other number is another package, so keep that step as `node(...)`); `call(id, name, workflowId, subjectSource, [[target, binding], …], settings)`, `subjectSource` and `settings` only when the JSON has them; each binding is `ref`, `tpl` or `lit` as the input's `kind` says |
 | any other step | `node(id, name, nodeType, parameters, settings)`, with `parameters` less its `id` and `label` |
 
 `graph(name, nodes, edges)` writes `start: "start"` and lists every End step as `end`, so it fits a graph whose start step's
@@ -178,12 +177,11 @@ id is `start`. Its `name` labels the graph in your config only: the package take
 `output_schema`. When a helper cannot say what the JSON says, keep that part as JSON: the comparison is what counts.
 
 **Keep a whole module as converted when** its start step's id is not `start` (a draft's may be `s`: the helpers
-cannot write another, and the comparison names the id as changed); or the workflow has no `name` or
-`description` (`workflow()` always writes both, so the comparison names them as added; AgentFlow names
-such a workflow by its key, which is what the converted JSON gives it); or its start step carries members `start()`
-does not write; or any other step or member has no helper. A module left as JSON is valid builder input and builds
-the same package. You may still replace a single step inside it with `node(...)` once the comparison passes for
-that edit.
+cannot write another, and the comparison names the id as changed); or the workflow has no `name` or `description`
+(`workflow()` always writes both, so the comparison names them as added; AgentFlow names such a workflow by its
+key, which is what the converted JSON gives it); or its start step carries members `start()` does not write; or
+any other step or member has no helper. A module left as JSON is valid builder input and builds the same package.
+You may still replace a single step inside it with `node(...)` once the comparison passes for that edit.
 
 ### Before and after: "Stamp completion"
 
@@ -258,18 +256,18 @@ rename the files: update the imports in `agentflow.app.mjs`, and the comparison 
 
 ### A Human step's task page
 
-The designers never set a Human step's `page`: they show one read-only and keep it on save, so a converted step has none unless the pack
+**A converted task's title.** A step's `taskName` or `taskDescription` that reads a record's value (`{{ subject.record.number }}`) shows those values in the designer-built workflow, but in an installed app's run the task shows the step's name and no description instead (the authoring skill's `workflows.md`, "The task's title and description"), and nothing warns: name the step for what the person decides, and let the page or the record show the values. The designers never set a Human step's `page`: they show one read-only and keep it on save, so a converted step has none unless the pack
 carried one. A page comes from the package's config (the authoring skill's `workflows.md`, "A page for the step"), and the packer keeps a step's `page` only when the packed package has `ui`. Add it after section 5's
 comparison passes, because a `page` changes the package and the builder raises `minPlatformVersion` to `2027.02`: put
 `page: { path: "/…/{{ record_id }}", mode: "redirect" }` on the step in code, and raise `version`. The page needs a module with source and
-`ui.contract: 5` (section 6; the `agentflow-ui-module` skill's `task-pages.md`), which a prebuilt module cannot give.
+`ui.contract: 5` (section 6; the `agentflow-ui-module` skill's `task-pages.md`), which a prebuilt module cannot give. Nothing
+checks that the module draws the page: `build`, `seal` and `lint` take a `page` on any module, so open it in a sandbox (a `sandbox.json` first, above). The page finds the record the task is about in `state.step.subject` (the `agentflow-ui-module` skill's `task-pages.md`).
 
 ## 6. The prebuilt UI module
 
-A draft carries its UI module only as built files, so the project copies `ui/built/` into `package/ui` on
-every build (`ui: { prebuilt: "ui/built" }` in `agentflow.app.mjs`). It is not source: do not edit it.
-`ui/built/` ships exactly as the draft carried it. Open it before you seal, and check that each `module`
-launcher entry has a screen behind it.
+A draft carries its UI module only as built files, so the project copies `ui/built/` into `package/ui` on every build
+(`ui: { prebuilt: "ui/built" }` in `agentflow.app.mjs`). It is not source: do not edit it. `ui/built/` ships exactly
+as the draft carried it. Open it before you seal, and check that each `module` launcher entry has a screen behind it.
 
 **A draft's module can be an empty stub.** A draft made without a screen carries a module such as
 `function mount() { return () => {}; } export { mount };` (56 bytes, in the module's built file under `ui/built/`): it builds, `pnpm check`
@@ -285,8 +283,10 @@ To change the module, replace it with source:
 
 1. Write the module's source in the project, with a Vite config that builds it as one ES entry named
    `index.js` ending in `export { mount };`. The starter's `src/module/` and `vite.module.config.ts` are a
-   working example: make a project with `agentflow-app init` to copy them from, with their dependencies.
-2. `pnpm add -D vite`, and the module's own dependencies.
+   working example: make a project with `agentflow-app init` to copy them from.
+2. Add every entry of that project's `dependencies` and `devDependencies` yours lacks, written as there (React,
+   the SDK and the kit, Vite and its React plugin, and what the tests use), and its scripts: the `agentflow-ui-module`
+   skill's step 1, "Check that the project has a module", lists the files and scripts.
 3. In `agentflow.app.mjs`, remove `ui: { prebuilt: "ui/built" }` (the build then uses
    `vite.module.config.ts`), or write `ui: { viteConfig: "<your config>" }`.
 4. Delete `ui/built/` and `ui/README.md`, then `pnpm build`.

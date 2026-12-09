@@ -10,7 +10,7 @@
     "test:sandbox": "vitest run --config vitest.sandbox.config.ts"
   },
   "devDependencies": {
-    "@reflexify/agentflow-app-builder": "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder",
+    "@reflexify/agentflow-app-builder": "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder",
     "vitest": "^5.0.1"
   }
 }

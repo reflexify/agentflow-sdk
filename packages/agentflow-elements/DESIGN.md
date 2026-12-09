@@ -444,7 +444,8 @@ the real layout, shown after 150 ms (`opacity: 0; animation: appear 0s 150ms bot
 an alert icon in a 44 px round tile in the danger tone, a 16 px title, the server's reason (or a plain fallback) at
 14 px, the actions (Try again as `af-button primary sm`, Reload page as `af-button sm`) and, when a trace helps support,
 a native `<details>` of technical details whose trace sits in an `af-scroll-area`, as text and never markup. The
-starter's `src/module/CasesScreen.tsx` has all three states, drawn with its own CSS, which is older than the classes.
+starter's `src/module/CasesScreen.tsx` has all three states, drawn with its own CSS, which is older than the classes:
+take what each state shows from it, and draw yours with `af-empty`, `af-skeleton` and `af-error` as above.
 
 **A list paged by cursor takes `af-pager`.** The SDK's `cursorList` keeps the state of a list the server pages with a
 cursor: the cursors behind Previous, the next cursor, `busy` and `error`, with a stale call aborted and a late answer

@@ -10,7 +10,7 @@ export type ServerEvent = {
     id: string | undefined;
 };
 export type KeyVar = "AGENTFLOW_TOKEN" | "AGENTFLOW_SANDBOX_KEY";
-export declare const OFFLINE_CHECKS = "with no deployment to ask, agentflow-app build --check, types --check (with a UI module) and sandbox check (with a sandbox.json) still run offline (the release skill's \"Without a deployment\" says what stays unchecked)";
+export declare const OFFLINE_CHECKS = "with no deployment to ask, agentflow-app build --check, types --check (with a committed src/generated/app.ts) and sandbox check (with a sandbox.json) still run offline (the release skill's \"Without a deployment\" says what stays unchecked)";
 export declare const isRecord: (value: unknown) => value is Record<string, unknown>;
 export declare function problemLine(problem: unknown): string;
 export declare function planFindingLine(finding: unknown): string;

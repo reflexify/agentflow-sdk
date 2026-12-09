@@ -45,7 +45,7 @@ GitHub) and are not installed into `node_modules`: clone it at the tag the `@ref
   `pnpm check` compares package/ui with the module when package/ui exists (git ignores that folder; `pnpm build`
   writes it).
 <!-- /starter:ui -->
-- `pnpm test`: the Vitest tests, if the project has any, then the check.
+- `pnpm test`: the Vitest tests, then the check. A project with no tests has no Vitest, and its `pnpm test` is the check alone until you add them.
 <!-- starter:typescript -->
 - `pnpm typecheck`: TypeScript over the project's `.ts` and `.tsx` files.
 - `pnpm exec agentflow-app types`: TypeScript for the package's objects (`LogicalKey`, `EntityFields`,
@@ -93,6 +93,12 @@ Every `agentflow-app` command takes `--json` for one JSON value on stdout. A ref
   admin to turn it on after the install).
 <!-- /starter:example -->
 - After every change under `config/`, run `pnpm build` and fix what it refuses: it names the file and the place.
+<!-- starter:draft -->
+- Except while you rewrite a converted workflow with the `@reflexify/agentflow-app-builder/workflow` helpers: run
+  `pnpm exec agentflow-app build --check --values` first, which compares the rewrite with the committed `package/`, and
+  `pnpm build` only once it passes, since the build overwrites what it compares against (the `agentflow-from-draft`
+  skill, "Rewrite one workflow with the helpers").
+<!-- /starter:draft -->
 <!-- starter:ui+typescript -->
 - In the module: one stylesheet in the shadow root, no listeners on `document`, sizes by container queries, every id
   read from `GET /app/objects`, and every API address the browser opens itself (a download, an image) made with

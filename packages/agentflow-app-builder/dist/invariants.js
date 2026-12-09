@@ -5,6 +5,7 @@ const KEY = /^[a-z](?:[a-z0-9]|_(?!_)){0,39}$/;
 const CLOCK_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 const PARAM = /^\$\{param:([a-z][a-z0-9_-]*)\}$/;
 const ENTITY = /^\$\{entity:([a-z][a-z0-9_-]*)\}$/;
+const OWN_PERMISSION = /^\$\{app_permission:([a-z][a-z0-9_-]*)\}$/;
 const STREAM = /^[a-z][a-z0-9_]{0,63}$/;
 const SOURCE_PATH = /^\^?[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*$/;
 const SOURCE_PART = /^(?:\^?[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*)?$/;
@@ -302,6 +303,9 @@ class Invariants {
             this.fail(at(pointer, "kind"), oneOf(kindsOf("actor")));
         if (kind === "is_holder" && !this.assignable)
             this.fail(at(pointer, "kind"), "is_holder needs work.assignable");
+        if (kind === "is_app_run" && "installation_id" in value) {
+            this.fail(at(pointer, "installation_id"), "a package's is_app_run means its own installation, so it names none: write { \"kind\": \"is_app_run\" }");
+        }
         onlyMembers(value, CONFIG_MEMBERS[`actor.${kind}`], this.where, pointer);
         if (kind === "in_field") {
             const fieldAt = at(pointer, "field");
@@ -317,6 +321,9 @@ class Invariants {
         }
         else if (kind === "in_group")
             this.parameter(value.group_id, "group_ref", at(pointer, "group_id"));
+        else if (kind === "holds_permission" && (typeof value.permission_id !== "string" || !OWN_PERMISSION.test(value.permission_id))) {
+            this.fail(at(pointer, "permission_id"), "must be one of the package's permissions, written ${app_permission:<key>}: a package's rule or move tests only its own, never another package's or the organization's");
+        }
     }
     leaf(value, pointer) {
         if (!isObject(value))

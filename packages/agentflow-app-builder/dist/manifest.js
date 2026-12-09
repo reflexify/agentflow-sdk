@@ -63,6 +63,10 @@ export function manifestSource(configDir) {
         if (!ADDED_MEMBERS.has(key) && !OPTIONAL_MEMBERS.has(key) && !(key in source))
             refuse(where, at("", key), "missing");
     }
+    // An installed app with no audience opens to nobody, and no admin can open it: it needs a group, permissions or both.
+    if (!("audience" in source) && !("audiencePermissions" in source)) {
+        refuse(where, at("", "audience"), "missing: name a group parameter, or list the package's permissions whose holders may open the app in audiencePermissions");
+    }
     if ("ui" in source)
         checkUiMember(source.ui);
     checkMultiple(source.parameters);

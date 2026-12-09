@@ -35,6 +35,9 @@ export const typesCommand = async (values, io) => {
     // A Windows checkout with core.autocrlf writes CRLF; the file is the same text either way.
     const current = readIfThere(file)?.replace(/\r\n/g, "\n");
     if (values["check"]) {
+        if (current === undefined) {
+            throw new CliError("TYPES_STALE", `${shown} does not exist: run pnpm exec agentflow-app types to write it, or leave types --check out of a project whose code does not import it`, [shown]);
+        }
         if (current !== text) {
             throw new CliError("TYPES_STALE", `${shown} is not what package/ generates: run pnpm exec agentflow-app types`, [shown]);
         }

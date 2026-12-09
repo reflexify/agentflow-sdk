@@ -33,6 +33,13 @@ const taskId = /^\/review\/([^/?#]+)/.exec(path)?.[1];
   wants it sooner watches `host.realtime`.
 - **`host.tasks` is left out** by the app's own site and by an AgentFlow built before contract 5 (below).
 
+**The record the task is about** is `state.step.subject`, `{ entity_id, record_id, label? }`, once the handle is `ready`
+(`state.record` is the Workflow task's own record). Read it through `host.api` as for any record (`records-api.md`).
+It is `null` for a step about no record, and when the app may not read the subject's entity. An installed app's run
+stores no `label`, so draw the record's own fields. A read of the record that answers `403` or `404` means the person
+may not read it: say so, and keep the actions, since the task can still be worked. The SDK's `examples/task-page` draws
+no subject.
+
 ## The wrapper and `consumeTask`
 
 `<agentflow-task record="…">` (`@reflexify/agentflow-elements`, beside the API elements and not in the kit) hands one task to

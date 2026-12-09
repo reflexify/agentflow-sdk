@@ -41,7 +41,7 @@ scratch project with a module, beside yours, with the builder your project alrea
 versions match your release:
 
 ```bash
-pnpm exec agentflow-app init ../ui-starter --prefix acme --no-site   # your own prefix
+pnpm exec agentflow-app init ../ui-starter --prefix acme --key my-app --no-site   # your own prefix and key
 ```
 
 1. Copy from the scratch project into yours: `src/module/`, `test/module/`, `module.html`, `vite.module.config.ts`, and
@@ -68,8 +68,8 @@ starter's ranges, and the scripts as in step 3:
 
 ```bash
 pnpm add "react@^19.3.0" "react-dom@^19.3.0"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-elements"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-sdk"
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-elements"
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-sdk"
 pnpm add -D "vite@^8.3.1" "@vitejs/plugin-react@^6.1.1" "jsdom@^30.1.1" "@testing-library/react@^16.3.3" \
   "@types/react@^19.3.0" "@types/react-dom@^19.3.0"
 pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only those the project lacks
@@ -231,7 +231,7 @@ export function mount(root: ShadowRoot | Element, host: AppHost): () => void {
 
 ### 10. Build
 
-Run `pnpm build` (`agentflow-app build`). It prints `ui: built` when the module built. A refusal:
+Run `pnpm build` (`agentflow-app build`). It prints `ui: built` when the module built. A module bundles React and the kit, so `package/ui/` and the sealed archive run to a few megabytes (about 2.5 MB for a list and a task page), well inside `seal`'s limits of 5,000,000 bytes a file and 20,000,000 an archive (`SEAL_LIMIT_EXCEEDED`). A refusal:
 
 | Code | Fix |
 |---|---|

@@ -72,7 +72,7 @@ describe('starter.json', () => {
   }
 
   it.each(['README.md', 'AGENTS.md', 'RUNBOOK.md'])('fences %s in balanced blocks, each named for a group `init` knows', (doc) => {
-    const known = ['ui', 'site', 'only', 'typescript', 'example'];
+    const known = ['ui', 'site', 'only', 'typescript', 'example', 'draft'];
     let open: string | undefined;
     const used = new Set<string>();
     for (const line of readFileSync(join(root, doc), 'utf8').split('\n')) {

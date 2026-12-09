@@ -7,7 +7,7 @@ const ENTITY_MEMBERS = [
     "name", "description", "icon", "accent", "access", "fields", "natural_key", "display_field", "create_form",
     "conversation", "rules", "stage_model", "work", "document", "comments", "requires_unit_classification",
 ];
-const VIEW_MEMBERS = ["name", "description", "type", "config", "columns", "filters", "sort"];
+const VIEW_MEMBERS = ["name", "description", "type", "config", "columns", "filters", "sort", "audience"];
 const METRIC_MEMBERS = CONFIG_MEMBERS.metric.filter((member) => member !== "key");
 const FORM_MEMBERS = ["name", "description", "schema_json", "ui_schema_json", "bound_entity_id"];
 const GRANT_MEMBERS = ["key", "to", "entity", "operations", "record_scopes"];
@@ -26,9 +26,13 @@ function entityKeyOf(value, where, pointer) {
     }
     return m[2];
 }
+const PERMISSION = /^@obj:app_permission:([a-z][a-z0-9_]*)$/;
 function principalOf(to, where, pointer) {
     if (to === "everyone")
         return { kind: "everyone" };
+    const permission = typeof to === "string" ? PERMISSION.exec(to)?.[1] : undefined;
+    if (permission)
+        return { kind: "app_permission", id: `\${app_permission:${permission}}` };
     return { kind: "group", id: parameter(to, where, pointer) };
 }
 // The inverse of `entityGrants`: one operation entry per operation the grant names, in the builder's order.

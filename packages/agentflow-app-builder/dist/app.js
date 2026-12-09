@@ -46,6 +46,13 @@ export function defineApp(app) {
     checkApp(app);
     return app;
 }
+// A `ui` in the app file builds nothing once the manifest declares none, so it is left over from a removed module.
+function unusedUiWarnings(app, manifestDeclaresUi) {
+    if (!app.ui || manifestDeclaresUi)
+        return [];
+    const named = "prebuilt" in app.ui ? `prebuilt: "${app.ui.prebuilt}"` : `viteConfig: "${app.ui.viteConfig}"`;
+    return [`${APP_FILE} names a UI module (ui: { ${named} }), and package-manifest.json declares no ui, so the build writes none: remove ui from ${APP_FILE}, or declare the manifest's ui`];
+}
 export async function loadApp(dir) {
     const appDir = path.resolve(dir);
     const file = path.join(appDir, APP_FILE);
@@ -71,7 +78,7 @@ export async function loadApp(dir) {
     if (app.entityOrder)
         options.entityOrder = app.entityOrder;
     const source = manifestSource(configDir);
-    return { app, options, manifestDeclaresUi: "ui" in source, warnings: [...launcherWarnings(source.launcher), ...uiContractWarnings(source), ...toolWarnings(source.id, app.sections), ...actionInputWarnings(app.sections), ...runOutcomeWarnings(app.sections.triggers, new Set(Object.values(app.sections.workflows).map((w) => w.key)))] };
+    return { app, options, manifestDeclaresUi: "ui" in source, warnings: [...unusedUiWarnings(app, "ui" in source), ...launcherWarnings(source.launcher), ...uiContractWarnings(source), ...toolWarnings(source.id, app.sections), ...actionInputWarnings(app.sections), ...runOutcomeWarnings(app.sections.triggers, new Set(Object.values(app.sections.workflows).map((w) => w.key)))] };
 }
 export async function buildApp(dir, opts = {}) {
     const appDir = path.resolve(dir);

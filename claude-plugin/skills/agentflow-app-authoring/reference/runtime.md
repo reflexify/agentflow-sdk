@@ -143,8 +143,12 @@ the run has ended. Your app's token counts only the children of workflows its ce
 `code(...)` writes the step with `timeoutSecs: 10`, so the code may run 10 seconds. Ask for another number with its
 last argument, `code(id, name, file, inputs, outputSchema, { timeoutSecs: 20 })`. The step gets at most the
 deployment's ceiling: 20 seconds by default, `CODE_RUNNER_BUDGET_SECS`. A larger value builds and is cut to the
-ceiling, and an app cannot raise it. `build` refuses a `timeoutSecs` that is not a positive whole number of seconds.
-A Code node written by hand with `node(id, name, "code", { ... })` and no `timeoutSecs` gets the ceiling.
+ceiling, and an app cannot raise it. `code()` refuses a `timeoutSecs` that is not a positive whole number of seconds.
+A Code node written by hand with `node(id, name, "code", { ... })` passes its `timeoutSecs` through unchecked: left
+out or `0`, the step gets the ceiling: the install publishes a `0` as written and the run reads it as no limit asked
+(a negative or a fraction fails the install, the field being a whole number). AgentFlow's designer never writes `0`, so a `0` comes from a
+workflow written through the API; a converted draft that holds one keeps that step as `node(...)` (the
+`agentflow-from-draft` skill), since any number would be another package.
 
 The clock covers running the program, not starting the sandbox or uploading it. Past it the step fails with
 `CODE_EXECUTION_TIMEOUT`. AgentFlow treats that failure as transient, so the run tries the step again, 3 attempts in

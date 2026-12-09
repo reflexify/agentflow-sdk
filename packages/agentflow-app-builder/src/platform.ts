@@ -21,7 +21,7 @@ const CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
 
 // What a command that needs a deployment adds to a DEPLOY_NOT_CONFIGURED about a missing address or key: the checks that
 // need none, each where its file exists.
-export const OFFLINE_CHECKS = `with no deployment to ask, agentflow-app build --check, types --check (with a UI module) and sandbox check (with a sandbox.json) still run offline (the release skill's "Without a deployment" says what stays unchecked)`;
+export const OFFLINE_CHECKS = `with no deployment to ask, agentflow-app build --check, types --check (with a committed src/generated/app.ts) and sandbox check (with a sandbox.json) still run offline (the release skill's "Without a deployment" says what stays unchecked)`;
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

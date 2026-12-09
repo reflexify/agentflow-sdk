@@ -32,6 +32,7 @@ const where = "entities/task.json";
 const grantsOf = (grants: object[]) => entityGrants(task({ access: { mode: "restricted", grants } }), "task", where, fields);
 const everyone = (operations: object[]) => ({ principal: { kind: "everyone" }, operations });
 const group = (operations: object[]) => ({ principal: { kind: "group", id: "${param:staff_group_id}" }, operations });
+const permission = (operations: object[]) => ({ principal: { kind: "app_permission", id: "${app_permission:approve}" }, operations });
 
 describe("entityGrants", () => {
   it("emits one Everyone grant with record scopes per operation", () => {
@@ -85,10 +86,42 @@ describe("entityGrants", () => {
     expect(g([everyone([{ operation: "read", record_scopes: [{ kind: "team" }] }])])).toThrow("one of field, parent_field, work");
     expect(g([everyone([{ operation: "peek", scope: "own" }])])).toThrow("one of read, list, create, update, delete, assign");
     expect(g([{ principal: { kind: "service", id: "${param:runner}" }, operations: [{ operation: "read", scope: "own" }] }]))
-      .toThrow("a package grants to a group or everyone only");
+      .toThrow("a package grants to a group, everyone or one of its own permissions only");
     expect(g([{ ...everyone([{ operation: "read", scope: "own" }]), design: true }])).toThrow("never carries design authority");
     expect(g([{ ...everyone([{ operation: "read", scope: "own" }]), design: false }])).not.toThrow();
     expect(g([group([{ operation: "read", record_scopes: [{ kind: "work" }] }])])).not.toThrow();
+  });
+
+  it("emits a grant to one of the package's permissions, record scopes and all, keyed by the permission", () => {
+    const own = { kind: "field", field: "collaborators" };
+    const declared = new Map([["app_permission:approve", false]]);
+    const file = task({ access: { mode: "restricted", grants: [permission([{ operation: "update", scope: "organization" }, { operation: "read", record_scopes: [own, { kind: "work" }] }])] } });
+    expect(entityGrants(file, "task", where, fields, undefined, declared)).toEqual([
+      { key: "task_approve", to: "@obj:app_permission:approve", entity: "@obj:entity:task", operations: { update: "organization" }, record_scopes: { read: [own, { kind: "work" }] } },
+    ]);
+  });
+
+  it("refuses a permission grant AgentFlow's verification refuses", () => {
+    const read = [{ operation: "read", scope: "organization" }];
+    const declared = new Map([["app_permission:approve", false], ["app_permission:retired", true]]);
+    const of = (...grants: object[]) => () => entityGrants(task({ access: { mode: "restricted", grants } }), "task", where, fields, new Map([["approve_group_id", "group_ref"]]), declared);
+    const named = (id: string) => ({ principal: { kind: "app_permission", id }, operations: read });
+    const idAt = "entities/task.json#/access/grants/0/principal/id";
+    const cases: [string, () => unknown, string][] = [
+      ["a group parameter", of(named("${param:approve_group_id}")), `${idAt}: a permission grant names one of the package's own permissions, written \${app_permission:<key>}`],
+      ["a permission by key", of(named("${app_permission.key:approve}")), `${idAt}: a permission grant names one of the package's own permissions`],
+      ["a platform permission", of(named("entity.read")), `${idAt}: a permission grant names one of the package's own permissions`],
+      ["an undeclared permission", of(named("${app_permission:pay}")), `${idAt}: app_permission:pay is not a permission of the package`],
+      ["a deprecated permission", of(named("${app_permission:retired}")), `${idAt}: app_permission:retired ships deprecated, so no grant may go to it`],
+      ["a second grant to one permission", of(permission(read), permission(read)), "entities/task.json#/access/grants/1: a second grant formed from entity task and permission approve"],
+      [
+        "a group grant formed into the same key",
+        of({ principal: { kind: "group", id: "${param:approve_group_id}" }, operations: read }, permission(read)),
+        "entities/task.json#/access/grants/1: grant task_approve, formed from entity task and permission approve, is also formed from entity task and parameter approve_group_id: change the entity key or the permission key",
+      ],
+      ["design authority", of({ ...permission(read), design: true }), "never carries design authority"],
+    ];
+    for (const [label, run, refusal] of cases) expect(run, label).toThrow(refusal);
   });
 
   it("refuses a group grant whose parameter is not a declared group_ref", () => {
@@ -119,6 +152,9 @@ describe("entityGrants", () => {
         "formed from entity purchase_requisition_line_item and parameter procurement_reviewers_group_id, and AgentFlow " +
         "takes a grant key of at most 40: shorten the entity key or the parameter key"],
       ["a group grant of exactly 40", onEntity("purchase_requisition_line_item", groupOf("reviewers_group_id")), null],
+      ["a permission grant of 46", onEntity("purchase_requisition_line_item", { principal: { kind: "app_permission", id: "${app_permission:invoice_approve}" }, operations: read }),
+        "grant purchase_requisition_line_item_invoice_approve is 46 characters, formed from entity purchase_requisition_line_item " +
+        "and permission invoice_approve, and AgentFlow takes a grant key of at most 40: shorten the entity key or the permission key"],
       ["an Everyone grant of 43", onEntity("purchase_requisition_line_item_one", everyone(read)),
         "grant purchase_requisition_line_item_one_everyone is 43 characters, formed from entity " +
         "purchase_requisition_line_item_one and everyone, and AgentFlow takes a grant key of at most 40: shorten the entity key"],

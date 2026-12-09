@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.21.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.22.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.21.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -106,8 +106,8 @@ After `init`: `cd <dir> && pnpm install && pnpm build`.
 - **A refusal** prints `<CODE>: <message>` on stderr. With `--json`, every outcome prints exactly one JSON
   value on stdout instead: the command's result, or `{ "error": { "code", "message", "files"? } }`. `files`
   lists the files the refusal is about.
-- **Results under `--json`:** `init` gives `{ "dir", "id" }` (`init --from` gives `{ "dir", "files" }`);
-  `build` gives `{ "files", "ui" }`, where `ui` is `built`, `copied` or `none`; both add `"warnings"` (a list of lines) only when there are some: a launcher entry whose `icon` is not one of AgentFlow's 40 icon names is a warning, not a refusal (the platform installs it and draws a dot), and so are a UI module that is an empty stub (a `mount` that draws nothing, such as a draft made without a screen carries) and an entity action whose workflow's `inputSchema` requires a parameter that has no `default`, is not a list of files, and that the action's `input_map` gives no value (a `default` binding gives none, nor do `selection` and `parent.id` on a row-only action; AgentFlow's button never asks for it), each printed as `warning: …` on stderr; `build --check` (with or without `--values`) gives
+- **Results under `--json`:** `init` gives `{ "dir", "id" }` (`init --from` gives `{ "dir", "files", "names" }`, `names` holding the `workflows` and `agents` names the install claims);
+  `build` gives `{ "files", "ui" }`, where `ui` is `built`, `copied` or `none`; both add `"warnings"` (a list of lines) only when there are some: a launcher entry whose `icon` is not one of AgentFlow's 40 icon names is a warning, not a refusal (the platform installs it, draws no entry icon today, and an older one draws a dot), and so are a UI module that is an empty stub (a `mount` that draws nothing, such as a draft made without a screen carries) and an entity action whose workflow's `inputSchema` requires a parameter that has no `default`, is not a list of files, and that the action's `input_map` gives no value (a `default` binding gives none, nor do `selection` and `parent.id` on a row-only action; AgentFlow's button never asks for it), each printed as `warning: …` on stderr; `build --check` (with or without `--values`) gives
   `{ "stale", "missing", "extra" }`; `keygen` gives `{ "file", "key_id" }`; `seal` gives
   `{ "file", "package_id", "version", "digest", "signer", "unchanged" }`, where `unchanged` is `true` when the
   `.afpkg` was there already, sealing the same package with the same key, and `seal` left it alone, and adds `"warnings"` for an empty-stub UI module, which it still seals; `lint` gives AgentFlow's answer,
@@ -164,6 +164,7 @@ After `init`: `cd <dir> && pnpm install && pnpm build`.
 | `SANDBOX_SPEC_INVALID` | `sandbox`, `deploy --sandbox` | `sandbox.json` fails the offline check; the message is `sandbox.json: <field>: <message>`, in AgentFlow's wording. A parameter a sandbox cannot hold is refused at `install.parameters.<key>` (or a dependency's `install.decisions.parameters.<id>.<key>`), a dependency file that cannot be read as a sealed package at `dependencies[i]`, and a field, an agent or a holder `field_security` names that the package, the installed app or the recorded sandbox does not have at `field_security.…`. |
 | `SANDBOX_FIELD_SECURITY_UNSUPPORTED` | `deploy --sandbox` | `sandbox.json` has `field_security` and the AgentFlow has no published field access operations, or a profile names an agent and it cannot list an installed app's agents. The app stays installed, its triggers not armed. |
 | `SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED` | `deploy --sandbox` | a role in `sandbox.json` has `app_permissions`, and the AgentFlow cannot give sandbox roles an app's permissions. The app stays installed, its triggers not armed. |
+| `SANDBOX_ROLE_APP_PERMISSIONS_CHANGED` | `deploy --sandbox --upgrade` | The roles' `app_permissions` in `sandbox.json` differ from those the sandbox was made with, which are the only ones AgentFlow gives its roles, or `.agentflow/sandbox.json` predates that record and `sandbox.json` changed while declaring some, so they may differ. Nothing was uploaded: `deploy --sandbox --replace` makes a new sandbox from the file. |
 | `SANDBOX_SECRET_MISSING` | `sandbox create`, `deploy --sandbox` | The environment variable a connection's `secret_env` names is unset or empty. |
 | `SANDBOX_STATE_TRACKED` | `sandbox`, `deploy --sandbox` | Git tracks something under `.agentflow/`. |
 | `SANDBOX_STATE_MISSING` | `sandbox` | There is no `.agentflow/sandbox.json` where the action needs one. |
@@ -316,7 +317,7 @@ The rules:
 - The two reserved entities are written by id: Users `ffffffff-0000-0000-0000-000000000001` becomes
   `@req:entity:user`, Units `ffffffff-0000-0000-0000-000000000003` becomes `@req:entity:org_unit`. A field's
   `target_entity_id` takes `${entity:key}` or one of those two ids.
-- `package-manifest.json` is not translated, except its `launcher` and `suggestedRoles` members (see below). Write sentinels in
+- `package-manifest.json` is not translated, except its `launcher`, `suggestedRoles` and `audiencePermissions` members (see below). Write sentinels in
   the other members directly (`"@param:support_group_id"`).
 
 ## `package-manifest.json`
@@ -325,7 +326,7 @@ The members of the platform's manifest, and `configVersion` (above). The builder
 
 `configVersion`, `formatVersion`, `id`, `version`, `name`, `summary`, `publisher`, `license`, `dataHandling`, `changelog`,
 `contentLocale`, `minPlatformVersion`, `requires`, `parameters`, `audience`, `ceiling`, `egress`,
-`tests`, and optionally `ui`, `launcher`, `assistant` and `suggestedRoles` (see App permissions).
+`tests`, and optionally `ui`, `launcher`, `assistant`, `suggestedRoles` and `audiencePermissions` (see App permissions).
 
 All are required except `ui`, `launcher` and `assistant`. A member that is missing is refused (`package-manifest.json#/egress: missing`).
 `ui`, `launcher` and `assistant` are left out of the output unless you give them. A package that ships a UI module
@@ -565,9 +566,11 @@ no mode, is refused (`entities/note.json#/access/mode: one of everyone, restrict
 would default a missing mode to Everyone. The starter, the case desk, uses `restricted`. A grant has
 `principal`, `design` and `operations`:
 
-- `principal` is `{ "kind": "group", "id": "${param:…}" }` or `{ "kind": "everyone" }`. Nothing else may be
-  granted to: not a service principal, not a user. A group grant's `id` must be a `${param:key}` that the manifest declares with type `group_ref`. An
-  Everyone grant has no `id`, and an entity may have only one.
+- `principal` is `{ "kind": "group", "id": "${param:…}" }`, `{ "kind": "app_permission", "id": "${app_permission:…}" }`
+  or `{ "kind": "everyone" }`. Nothing else may be granted to: not a service principal, not a user. A group grant's
+  `id` must be a `${param:key}` that the manifest declares with type `group_ref`. A permission grant's `id` must be
+  one of the package's own permissions (App permissions, below), declared and not `deprecated`. An Everyone grant has
+  no `id`, and an entity may have only one. Two grants of an entity may not form one key.
 - `design` may be absent or `false`. A package grant never carries design authority.
 - `operations` is a non-empty array of `{ "operation", "scope"?, "record_scopes"? }`. `operation` is one of
   `read`, `list`, `create`, `update`, `delete`, `assign`, each at most once per grant. An entry needs
@@ -600,9 +603,10 @@ would default a missing mode to Everyone. The starter, the case desk, uses `rest
 ```
 
 Each grant becomes an entry of the manifest's `grants`, keyed `<entity>_<recipient>`: the parameter's key
-without a trailing `_group_id` (`staff_group_id` gives `task_staff`), or `everyone`. AgentFlow takes a grant key of
-at most 40 characters, lower-case letters, digits and single `_`, so the build refuses a longer key, naming the
-entity and the parameter it was formed from.
+without a trailing `_group_id` (`staff_group_id` gives `task_staff`), the permission's key (`task_manage`), or
+`everyone`. A permission grant's `to` is `@obj:app_permission:<key>`. AgentFlow takes a grant key of at most 40
+characters, lower-case letters, digits and single `_`, so the build refuses a longer key, naming the entity and the
+parameter or permission it was formed from.
 
 ### Rules
 
@@ -623,8 +627,11 @@ the rest are optional.
   `is_update`, `changed` (`field`), `changed_any` (`fields`), `was` (`rule`, a field test with no hop),
   `actor` (`test`, and `negate`: a boolean, only on `actor`).
 - An actor `test` has a `kind`: `is_owner`, `is_elevated_run`, `is_holder` (needs `work.assignable`),
-  `in_field` (`field`, a people field), `in_parent_field` (`field`, `parent_field`) or `in_group`
-  (`group_id`, a `${param:…}` of type `group_ref`).
+  `in_field` (`field`, a people field), `in_parent_field` (`field`, `parent_field`), `in_group`
+  (`group_id`, a `${param:…}` of type `group_ref`), `holds_permission` (`permission_id`, one of the package's
+  own permissions written `${app_permission:<key>}`, not a deprecated one) or `is_app_run` (no other member: a
+  write by a run of one of the app's own workflows, whoever started it). Either of the last two raises `minPlatformVersion` to
+  `APP_ACTOR_TESTS_PLATFORM` (`2028.02`).
 
 ```json
 "rules": [{
@@ -633,6 +640,16 @@ the rest are optional.
     { "kind": "write", "write": { "op": "is_update" } },
     { "kind": "write", "write": { "op": "actor", "negate": true,
       "test": { "kind": "in_group", "group_id": "${param:automation_group}" } } } ] }
+}]
+```
+
+```json
+"rules": [{
+  "key": "autopilot_by_holders", "message": "Only an intent manager turns autopilot on or off",
+  "condition": { "join": "and", "leaves": [
+    { "kind": "write", "write": { "op": "changed", "field": "autopilot_enabled" } },
+    { "kind": "write", "write": { "op": "actor", "negate": true,
+      "test": { "kind": "holds_permission", "permission_id": "${app_permission:manage_intents}" } } } ] }
 }]
 ```
 
@@ -739,12 +756,29 @@ and single `_`, starting with a letter, up to 40 characters), its `label` (1 to 
   "description": { "en": "Approve or reject an invoice sent for approval." } }
 ```
 
-Nobody holds a permission when the app is installed. A package uses one in four places:
+Nobody holds a permission when the app is installed. A package uses one in eight places:
 
+- **Who may read and change records.** An entity grant whose `principal` is
+  `{ "kind": "app_permission", "id": "${app_permission:invoice_approve}" }` (Access and grants) reaches everyone whose
+  roles carry the permission, with the scopes and record scopes a group grant takes.
 - **Suggested roles.** The manifest's `suggestedRoles` lists bundles the administrator may create as a role, or add
   to one: `[{ "key": "approver", "label": { "en": "Invoice approver" }, "permissions": ["${app_permission:invoice_approve}"] }]`.
-  Each role has a key of its own, a label, and one to 64 of the package's permissions, none twice; at most 32 roles.
-  The member is written only when you give it.
+  Each role has a key of its own, a label, and one to 64 entries, none twice; at most 32 roles. At least one entry is
+  one of the package's permissions. The others may be platform permissions the role's holders need, such as
+  `"entity.write"`: one the manifest's `requires.permissions` lists, or one an entity grant to one of the package's
+  permissions needs (`entity.read` for `read`, `entity.list` for `list`, `entity.write` for `create`, `update` and
+  `assign`, `entity.delete` for `delete`). The member is written only when you give it.
+- **Who may open the app.** The manifest's `audiencePermissions` lists the package's permissions whose holders are in
+  the app's audience, beside the group `audience` names: `["${app_permission:invoice_approve}"]`. Only the permissions
+  listed count. One to 64, none twice, none `deprecated`; the member is written only when you give it. An app whose
+  only audience is its permissions opens to nobody until a role admin gives a role that carries one. To move an
+  installed app off its group, drop `audience` and its parameter and add `audiencePermissions` in one release:
+  AgentFlow keeps the group the installation had until an administrator drops it on the installed app's page.
+- **Who is offered a view.** A view's `audience` in `config/entities/<entity>.json`,
+  `["${app_permission:invoice_approve}"]`, offers it only to the listed permissions' holders. One to 64, none twice,
+  none `deprecated`. The organization may change it after the install, and an upgrade keeps its change.
+- **Who should read a secured field.** A field with `recommendedSecured: true` may name `recommendedReaders`, the
+  same kind of list: advice setup shows on the securing warning. `build` refuses it on any other field.
 - **Who may start a workflow.** `restrictedTo({ groups: ["accountants"], permissions: ["invoice_approve"] })` writes a
   start access whose `permission_ids` become start grants to the permission, keyed `start_<workflow>_p`,
   `start_<workflow>_p2` and on, beside the group grants' `start_<workflow>`, `start_<workflow>_2`.
@@ -759,13 +793,16 @@ Nobody holds a permission when the app is installed. A package uses one in four 
   `visible_when`. Combine it with other checks through `and` and `or`.
 
 `build` refuses what AgentFlow's verification and upload refuse: `${app_permission:<key>}` anywhere but those first
-three places, `${app_permission.key:<key>}` outside a visibility rule, and a visibility rule that reads the viewer's
+seven places, `${app_permission.key:<key>}` outside a visibility rule, and a visibility rule that reads the viewer's
 permissions in any other form (an operator over the list, an indexed read, the list as the needle, a needle read from
 data, a literal holding `__`, which could be another app's installed key, or an expression rule that reads `viewer`).
 A literal needle must be a platform permission's slug, such as `entity.records.read`. Any visibility rule that reads a
 path worked out only when it runs, or the whole of its data, is refused too, since what it reads of the viewer cannot
 be told. A package that declares a permission or `suggestedRoles` has its `minPlatformVersion` raised to
-`APP_PERMISSIONS_PLATFORM` (`2028.02`). Typed keys leave permissions out.
+`APP_PERMISSIONS_PLATFORM` (`2028.02`), one with `audiencePermissions` to `APP_AUDIENCE_PERMISSIONS_PLATFORM`, one
+with a view's `audience` or a field's `recommendedReaders` to `VIEW_AUDIENCE_PLATFORM` or
+`RECOMMENDED_READERS_PLATFORM`, and one with an entity grant to a permission to `PERMISSION_GRANTS_PLATFORM`, all the
+same month. Typed keys leave permissions out.
 
 ## Agents and skills
 
@@ -1371,7 +1408,8 @@ builds the same package, so you can continue as code.
     `config/skills/<key>.SKILL.md`, `config/dashboards/<key>.json` and `config/document_templates/<key>.json`;
     memory types and relationships become `config/memory_types/<key>.json` and
     `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory); app permissions
-    become `config/app_permissions/<key>.json`, and `suggestedRoles` names them `${app_permission:<key>}`;
+    become `config/app_permissions/<key>.json`, and `suggestedRoles` and `audiencePermissions` name them
+    `${app_permission:<key>}`;
   - each workflow, trigger and entity action becomes one module under `config/build/workflows/`,
     `triggers/` and `actions/`, exporting the graph as it was packed (valid builder input, ready to be
     rewritten with the `./workflow` helpers, checked with `build --check --values`); a Code step's source goes to

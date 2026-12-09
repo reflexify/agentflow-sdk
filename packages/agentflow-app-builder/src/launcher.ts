@@ -29,14 +29,14 @@ export function launcherOf(source: unknown, hasUi: boolean): Record<string, unkn
   return out;
 }
 
-// One line per launcher entry whose icon AgentFlow would draw as a dot. The build still succeeds: the platform
-// installs such an entry.
+// One line per launcher entry whose icon is not one of AgentFlow's names. The build still succeeds: the platform
+// installs such an entry, draws no entry icon in this version, and draws a dot for it in an older one.
 export function launcherWarnings(source: unknown): string[] {
   if (!isObject(source) || !Array.isArray(source.entries)) return [];
   return source.entries.flatMap((entry: unknown): string[] => {
     if (!isObject(entry) || typeof entry.icon !== "string" || LAUNCHER_ICONS.includes(entry.icon)) return [];
     const near = nearest(entry.icon, LAUNCHER_ICONS);
-    const head = `launcher entry ${String(entry.key)}: icon ${entry.icon} is not one of AgentFlow's icons and draws a dot`;
+    const head = `launcher entry ${String(entry.key)}: icon ${entry.icon} is not one of AgentFlow's icons: AgentFlow draws no entry icon today, and an older one draws a dot for it`;
     return [near ? `${head}; did you mean ${near}?` : `${head} (the names are in the authoring reference, dashboards-and-launcher.md)`];
   });
 }

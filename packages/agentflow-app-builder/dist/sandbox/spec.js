@@ -86,8 +86,10 @@ const BUILT_IN_ROLES = ["admin", "designer", "viewer"];
 const FORBIDDEN_PERMISSIONS = ["sandbox.create", "deployment.admin", "retention.delete"];
 const MAX_PER_LIST = 100;
 const KEY = /^[a-z][a-z0-9_]{0,31}$/;
-/** A package's permission as a sandbox role names it: the package id, then its key. */
-const APP_PERMISSION_REF = /^[a-z][a-z0-9]*\/[a-z][a-z0-9-]*:[a-z][a-z0-9_]*$/;
+/** A package's permission as a sandbox role names it: the package id, then its key, each as the server parses them
+ *  (a 2–16 character prefix, a package key of up to 40 with single hyphens and none last, a permission key of up to 40
+ *  with single underscores). */
+const APP_PERMISSION_REF = /^[a-z][a-z0-9]{1,15}\/(?=[a-z0-9-]{1,40}:)[a-z][a-z0-9]*(?:-[a-z0-9]+)*:(?=[a-z0-9_]{1,40}$)[a-z](?:[a-z0-9]|_(?!_))*$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const LISTS = ["roles", "groups", "units", "principals", "connections", "sla_policies", "escalation_policies", "people"];
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -954,6 +956,17 @@ export function serverSpec(spec) {
 /** Whether a role in the file gives itself an installed app's permission, which
  *  a deploy applies once the app is installed. */
 export const declaresRoleAppPermissions = (spec) => Array.isArray(spec.roles) && spec.roles.some((role) => isObject(role) && strings(role.app_permissions).length > 0);
+/** Each role that gives itself an installed app's permission, by name, with the permissions sorted: what AgentFlow
+ *  stores when it makes the sandbox and gives each later deploy, whatever the file says by then. */
+export function roleAppPermissionsOf(spec) {
+    const declared = {};
+    for (const role of Array.isArray(spec.roles) ? spec.roles : []) {
+        const given = isObject(role) ? [...new Set(strings(role.app_permissions))].sort() : [];
+        if (given.length > 0 && typeof role.name === "string")
+            declared[role.name] = given;
+    }
+    return declared;
+}
 export const specDigest = (spec) => createHash("sha256").update(canonicalJson(serverSpec(spec))).digest("hex");
 export const LOOPBACK_MESSAGING = "loopback_messaging";
 function kindOf(connection) {

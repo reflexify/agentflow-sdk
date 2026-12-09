@@ -73,8 +73,9 @@ and what to write instead.
 - **`grant purchase_requisition_procurement_reviewers is 42 characters, formed from entity purchase_requisition and parameter procurement_reviewers_group_id`.**
   Cause: AgentFlow takes a grant key of at most 40 lower-case letters, digits and single `_`, and refuses the whole
   manifest over a longer one. You never write the key: the build forms it, `<entity>_<recipient>` for an entity's
-  grant (`access.md`) and `start_<workflow>` for a workflow's start grant (`start_<workflow>_2` for its second group).
-  Instead: shorten the key the message names: the entity's, the group parameter's or the workflow's.
+  grant (`access.md`; the recipient is the group parameter's key or the permission's) and `start_<workflow>` for a
+  workflow's start grant (`start_<workflow>_2` for its second group).
+  Instead: shorten the key the message names: the entity's, the group parameter's, the permission's or the workflow's.
 - **`entities/case.json#/access/mode: one of everyone, restricted`.**
   Cause: `access.mode` left out. The installer would have defaulted it to Everyone.
   Instead: always write `"mode": "restricted"` (or `everyone`, deliberately).
@@ -98,6 +99,21 @@ and what to write instead.
 - **A label or category that other rules depend on is edited, and records using it stop saving.**
   Cause: other rules compare against its meaning.
   Instead: fix that field after create with a rule, as above.
+- **People without the app's permission still change a record the permission was meant to protect.**
+  Cause: a start grant to a permission decides who may start the workflow, not who may write the record. The
+  workflow runs as its initiator, who needs the entity grant, so everyone the grant reaches can make the same write
+  through the API or the record page; and a hand-off through a record trigger starts for whoever may write the value.
+  Instead: refuse the change to everyone who does not hold the permission with a rule that tests `holds_permission`
+  and no exemption, or ask the permission's holders at a Human step in the service principal's workflow
+  (`workflows.md`, "Who may start the hand-off").
+- **A rule keeps a field to a permission's holders, and people without it still get the change made.**
+  Cause: the rule also exempts the app's own runs (`is_app_run`), which passes every write the app's workflows make,
+  whoever started them: a triggered workflow writes the field when a record anyone may create asks for it, and a
+  workflow of the app that a non-holder may start writes it for them.
+  Instead: drop the exemption when a holder's own workflow makes the change (it runs as the holder, who passes); or
+  keep it and keep every path to the field to holders: a create rule on the request entity, `is_new` and not
+  `holds_permission`, and a start access naming only the permission on each workflow people start that writes the
+  field (`rules-and-stages.md`, "Keeping a field to a permission's holders").
 
 ## Rules
 
@@ -108,12 +124,13 @@ and what to write instead.
   Cause: a field leaf reads the value being written.
   Instead: use a `was` leaf for "the stored value is …" (`frozen_is_frozen` in `rules-and-stages.md`).
 - **A rule or a stage move refuses the app's own workflow.**
-  Cause: a workflow a trigger starts runs as a service principal, which passes only `in_group`, not
-  `is_elevated_run`. A workflow people start runs as the person who started it, so a rule that refuses that
-  person refuses the workflow.
-  Instead: put the service principal in an automation group, and negate `in_group` on it in the rule, or list
-  it as a mover. For a move only one group may make, let a trigger start the workflow that records it
-  (`workflows.md`, the worked example).
+  Cause: a workflow a trigger starts runs as a service principal, which passes `in_group` and `is_app_run`, not
+  `is_elevated_run`, and holds no permission until an administrator gives its roles one. A workflow people start
+  runs as the person who started it, so a rule that refuses that person refuses the workflow, unless it exempts
+  `is_app_run`, which that run passes.
+  Instead: negate `is_app_run` in the rule, or list it as a mover; or put the service principal in an automation
+  group and negate `in_group` on it. For a move only one group may make, let a trigger start the workflow that
+  records it (`workflows.md`, the worked example). Mind what an exemption lets through (above).
 - **The automation group cannot be set up with only the service principal in it.**
   Cause: the group is also assigned work, or is the audience or an agent's access list, where setup counts only
   people; or the deployment is older than the rule that counts the principal, and counts only people everywhere.
@@ -511,7 +528,9 @@ and what to write instead.
 - **A module entry is listed to someone who can read no record.**
   Cause: a module entry is listed to everyone in the app's audience; what they may open inside it is the
   module's business.
-  Instead: have the module handle a person with no access.
+  Instead: have the module handle a person with no access. For a screen only a permission's holders work in, the
+  module reads `GET /caller`'s `permissions` for the permission's installed key (the `agentflow-ui-module` skill's
+  `records-api.md`, "What the person may do").
 
 ## What `build` does not check
 

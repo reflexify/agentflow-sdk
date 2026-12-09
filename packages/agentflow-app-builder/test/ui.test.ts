@@ -96,8 +96,13 @@ describe("buildApp with a UI module", () => {
     const dir = copyApp();
     fs.mkdirSync(path.join(dir, "package/ui"), { recursive: true });
     fs.writeFileSync(path.join(dir, "package/ui/index.js"), "");
-    expect((await buildApp(dir)).ui).toBe("none");
+    expect(await buildApp(dir)).toMatchObject({ ui: "none", warnings: [] });
     expect(fs.existsSync(path.join(dir, "package/ui"))).toBe(false);
+    writeApp(dir, `export default { sections: ${sections}, ui: { prebuilt: "ui/built" } };\n`);
+    expect(await buildApp(dir)).toMatchObject({
+      ui: "none",
+      warnings: ['agentflow.app.mjs names a UI module (ui: { prebuilt: "ui/built" }), and package-manifest.json declares no ui, so the build writes none: remove ui from agentflow.app.mjs, or declare the manifest\'s ui'],
+    });
   });
 
   it("refuses when the manifest declares a module and vite is not installed, whatever NODE_PATH holds", async () => {

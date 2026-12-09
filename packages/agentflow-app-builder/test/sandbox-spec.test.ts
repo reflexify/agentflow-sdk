@@ -65,6 +65,30 @@ describe("checkSpec", () => {
   });
 
   it.each([
+    ["a one-letter prefix", "a/case-desk:case_approve"],
+    ["a prefix of 17 characters", `${"a".repeat(17)}/case-desk:case_approve`],
+    ["a hyphen in the prefix", "ac-me/case-desk:case_approve"],
+    ["a doubled hyphen", "acme/case--desk:case_approve"],
+    ["a hyphen last", "acme/case-desk-:case_approve"],
+    ["a package key of 41 characters", `acme/${"a".repeat(41)}:case_approve`],
+    ["a doubled underscore", "acme/case-desk:case__approve"],
+    ["a permission key of 41 characters", `acme/case-desk:${"a".repeat(41)}`],
+  ])("refuses an app permission with %s, as the server's parse does", (_what, ref) => {
+    const spec: any = base();
+    spec.roles[0].app_permissions = [ref];
+    expect(checkSpec(spec)).toEqual({
+      field: "roles[0].app_permissions",
+      message: `\`${ref}\` must be {package}:{permission key}, as acme/case-desk:case_approve`,
+    });
+  });
+
+  it("accepts an app permission at each limit the server parses", () => {
+    const spec: any = base();
+    spec.roles[0].app_permissions = [`${"a".repeat(16)}/${"b".repeat(40)}:${"c".repeat(40)}`, "rfx/a-b-c:case_1_", "ab/x:y"];
+    expect(checkSpec(spec)).toBeNull();
+  });
+
+  it.each([
     ["an unknown member", (s: any) => { s.extra = 1; }, "extra", "unknown field `extra`"],
     ["no people", (s: any) => { delete s.people; }, "spec", "missing field `people`"],
     ["a handle with a capital", (s: any) => { s.people[1].handle = "Agent"; }, "people[1].handle", "`Agent` must match [a-z][a-z0-9_]{0,31}"],

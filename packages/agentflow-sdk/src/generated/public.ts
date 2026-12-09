@@ -2867,6 +2867,16 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "is_elevated_run";
+        } | {
+            /** @enum {string} */
+            kind: "holds_permission";
+            /** Format: uuid */
+            permission_id: string;
+        } | {
+            /** Format: uuid */
+            installation_id: string;
+            /** @enum {string} */
+            kind: "is_app_run";
         };
         AgentActivity: {
             agent: components["schemas"]["AgentActivityAgent"];
@@ -19687,8 +19697,8 @@ export interface operations {
                 /** @description Comma-separated group ids — drop users in ANY of them. */
                 not_group_id?: string;
                 /**
-                 * @description Comma-separated role ids — keep only users holding ANY of them.
-                 *     Requires `deployment.admin`.
+                 * @description Comma-separated role ids — keep only users holding ANY of them, given
+                 *     to them or through a group. Requires `deployment.admin`.
                  */
                 role_id?: string;
                 /**

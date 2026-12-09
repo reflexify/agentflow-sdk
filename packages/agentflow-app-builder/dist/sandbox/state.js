@@ -91,6 +91,10 @@ export function readState(cwd) {
         throw stateInvalid("installation is neither null nor an object");
     if (parsed.spec_sha256 !== undefined && !isString(parsed.spec_sha256))
         throw stateInvalid("spec_sha256 is not a string");
+    const given = parsed.role_app_permissions;
+    if (given !== undefined && !(isRec(given) && Object.values(given).every((keys) => Array.isArray(keys) && keys.every(isString)))) {
+        throw stateInvalid("role_app_permissions is not a map of permission lists");
+    }
     return parsed;
 }
 export function requireState(cwd) {

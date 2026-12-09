@@ -721,6 +721,42 @@ describe("deploy --sandbox --upgrade", () => {
     expect(out.stdout).toContain(`upgraded rfx/mini 0.9.0 to 1.0.0 in sandbox app (${SANDBOX})\n`);
   });
 
+  it("refuses, before any upload, an upgrade whose sandbox.json changed the app permissions its roles hold", async () => {
+    const app = await sealedApp();
+    const roles = (...given: string[]) => [{ name: "Approvers", app_permissions: given }];
+    const write = (spec: object) => fs.writeFileSync(path.join(app, "sandbox.json"), JSON.stringify(spec));
+    const server = await stub(routes());
+    write({ ...SPEC, roles: roles("rfx/mini:case_approve", "rfx/mini:case_close") });
+    expect((await runCli(app, ["sandbox", "create"], { env: envWith(server.url) })).code).toBe(0);
+    expect(STATE(app).role_app_permissions).toEqual({ Approvers: ["rfx/mini:case_approve", "rfx/mini:case_close"] });
+    const uploads = () => server.seen.filter((r) => r.method !== "GET").length;
+
+    // Another order and another group change nothing AgentFlow gives the roles.
+    write({ ...SPEC, groups: [...SPEC.groups, { key: "leads", name: "Leads" }], roles: roles("rfx/mini:case_close", "rfx/mini:case_approve") });
+    const kept = await upgrade(app, server.url);
+    expect(kept.stderr).not.toContain("SANDBOX_ROLE_APP_PERMISSIONS_CHANGED");
+
+    for (const changed of [roles("rfx/mini:case_approve"), []]) {
+      write({ ...SPEC, roles: changed });
+      server.seen.length = 0;
+      const out = await upgrade(app, server.url);
+      expect(out.code).toBe(1);
+      expect(out.stderr).toMatch(/^SANDBOX_ROLE_APP_PERMISSIONS_CHANGED: .*deploy --sandbox --replace/m);
+      expect(uploads()).toBe(0);
+    }
+
+    // A state file an older CLI wrote records none: a changed file that declares any is refused.
+    const older = { ...STATE(app) };
+    delete older.role_app_permissions;
+    writeState(app, older);
+    write({ ...SPEC, roles: roles("rfx/mini:case_approve", "rfx/mini:case_close"), groups: [...SPEC.groups, { key: "leads", name: "Leads" }] });
+    server.seen.length = 0;
+    const olderOut = await upgrade(app, server.url);
+    expect(olderOut.stderr).toMatch(/^SANDBOX_ROLE_APP_PERMISSIONS_CHANGED: \.agentflow\/sandbox\.json predates the record .* may have changed too.*needs a new sandbox/m);
+    expect(olderOut.stderr).not.toContain("sandbox.json changed the app permissions");
+    expect(uploads()).toBe(0);
+  });
+
   it("sends no recorded answer for a dependency the upgrade does not write, asking a plan with no answers first", async () => {
     const app = await sealedApp();
     const planned = { setup: FIRST_PLAN.plan.setup, document: { installations: [{ package_id: "rfx/mini", clients: [] }] } };

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentObject, skillObject } from "./assets.js";
-import { APP_PERMISSIONS_PLATFORM, appPermissionObject, checkPermissionReferences, holdsAppPermissions, suggestedRolesOf } from "./app-permissions.js";
+import { APP_ACTOR_TESTS_PLATFORM, APP_AUDIENCE_PERMISSIONS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermissionObject, audiencePermissionsOf, carriedPlatformPermissions, checkPermissionReferences, holdsAppActorTest, holdsAppPermissions, holdsPermissionGrant, holdsRecommendedReaders, holdsViewAudience, PERMISSION_GRANTS_PLATFORM, RECOMMENDED_READERS_PLATFORM, suggestedRolesOf, VIEW_AUDIENCE_PLATFORM, } from "./app-permissions.js";
 import { dashboardObject } from "./dashboard.js";
 import { documentTemplateObject } from "./document-template.js";
 import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles } from "./core.js";
@@ -305,8 +305,9 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     const sources = new Map(entities.map((key) => [key, entitySource(configDir, key)]));
     for (const key of permissions)
         objects.push(appPermissionObject(configDir, key));
+    const declared = new Map(objects.filter(([key]) => kindOf(key) === "app_permission").map(([key, body]) => [key, isObject(body) && body.deprecated === true]));
     for (const key of entities) {
-        const entity = entityObjects(configDir, key, entities, params, sources, connections, packages);
+        const entity = entityObjects(configDir, key, entities, params, sources, connections, packages, declared);
         checkModulePage(sources.get(key), "ui" in source, `entities/${key}.json`);
         objects.push(...entity.objects);
         grants.push(...entity.grants);
@@ -437,9 +438,18 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     ],
                     [metrics.size > 0, METRICS_PLATFORM, "an entity metric"],
                     [holdsAppPermissions(objects, source.suggestedRoles), APP_PERMISSIONS_PLATFORM, "an app permission or suggestedRoles"],
+                    [holdsAppActorTest(objects), APP_ACTOR_TESTS_PLATFORM, "a rule or a stage move that tests holds_permission or is_app_run"],
+                    ["audiencePermissions" in source, APP_AUDIENCE_PERMISSIONS_PLATFORM, "audiencePermissions"],
+                    [holdsViewAudience(objects), VIEW_AUDIENCE_PLATFORM, "a view's audience"],
+                    [holdsRecommendedReaders(objects), RECOMMENDED_READERS_PLATFORM, "a field's recommendedReaders"],
+                    [holdsPermissionGrant(grants), PERMISSION_GRANTS_PLATFORM, "an entity grant to an app permission"],
                 ].flatMap(([used, month, cause]) => (used ? [[month, cause]] : [])), onRaise);
             case "suggestedRoles":
-                return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)));
+                return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)), carriedPlatformPermissions(source.requires, grants));
+            case "audiencePermissions":
+                return audiencePermissionsOf(source.audiencePermissions, new Map(objects
+                    .filter(([key]) => kindOf(key) === "app_permission")
+                    .map(([key, body]) => [key, isObject(body) && body.deprecated === true])));
             case "launcher":
                 return launcherOf(source.launcher, "ui" in source);
             case "notifications":

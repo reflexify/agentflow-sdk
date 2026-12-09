@@ -34,6 +34,7 @@ export type SandboxState = {
         decisions: unknown;
     };
     spec_sha256?: string;
+    role_app_permissions?: Record<string, string[]>;
     installation: null | {
         id: string;
         deployment_id: string;

@@ -29,6 +29,9 @@ export type SandboxState = {
   };
   install: { parameters: Record<string, unknown>; decisions: unknown };
   spec_sha256?: string;
+  // The roles' app permissions sandbox.json gave when the sandbox was made, which AgentFlow stored and gives at every
+  // deploy. Absent in a file an older CLI wrote.
+  role_app_permissions?: Record<string, string[]>;
   installation: null | {
     id: string;
     deployment_id: string;
@@ -134,6 +137,10 @@ export function readState(cwd: string): SandboxState | null {
   if (!Object.hasOwn(parsed.people as Rec, parsed.owner as string)) throw stateInvalid("owner is not one of people");
   if (parsed.installation !== null && !isRec(parsed.installation)) throw stateInvalid("installation is neither null nor an object");
   if (parsed.spec_sha256 !== undefined && !isString(parsed.spec_sha256)) throw stateInvalid("spec_sha256 is not a string");
+  const given = parsed.role_app_permissions;
+  if (given !== undefined && !(isRec(given) && Object.values(given).every((keys) => Array.isArray(keys) && keys.every(isString)))) {
+    throw stateInvalid("role_app_permissions is not a map of permission lists");
+  }
   return parsed as SandboxState;
 }
 

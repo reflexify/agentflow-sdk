@@ -292,6 +292,9 @@ export function fieldBody(entityKey, field, where, pointer) {
         refuse(where, stated("recommendedSecured"), "true or false");
     if ("queriedByApp" in rest && typeof rest.queriedByApp !== "boolean")
         refuse(where, stated("queriedByApp"), "true or false");
+    if ("recommendedReaders" in rest && rest.recommendedSecured !== true) {
+        refuse(where, stated("recommendedReaders"), "advice for a field the package recommends securing: add recommendedSecured: true");
+    }
     if ("on_target_delete" in rest && !ON_TARGET_DELETE.includes(rest.on_target_delete)) {
         refuse(where, stated("on_target_delete"), `one of ${ON_TARGET_DELETE.join(", ")}`);
     }
@@ -345,8 +348,36 @@ export function fieldBody(entityKey, field, where, pointer) {
     }
     if (isObject(rest.constraints))
         checkConstraints(rest, rest.constraints, where, stated("constraints"));
-    return [`entity_field:${entityKey}/${key}`, translate(rest, where, pointer, { target_entity_id: targetEntity })];
+    return [
+        `entity_field:${entityKey}/${key}`,
+        translate(rest, where, pointer, {
+            target_entity_id: targetEntity,
+            recommendedReaders: (item, at, here) => permissionList(item, at, here, "recommendedReaders"),
+        }),
+    ];
 }
+// A view's audience or a field's recommendedReaders: one to 64 of the package's permissions, each written
+// ${app_permission:<key>}, none twice. Whether the package declares each, and ships it live, is checkPermissionReferences'.
+function permissionList(value, where, pointer, what) {
+    if (!Array.isArray(value) || value.length === 0) {
+        refuse(where, pointer, `${what} lists at least one of the package's permissions, each \${app_permission:<key>}`);
+    }
+    if (value.length > PERMISSION_LIST_MAX)
+        refuse(where, pointer, `${what} names at most ${PERMISSION_LIST_MAX} permissions`);
+    const named = value.map((item, i) => {
+        const out = translate(item, where, at(pointer, i));
+        if (typeof out !== "string" || !out.startsWith("@obj:app_permission:")) {
+            refuse(where, at(pointer, i), "must be one of the package's permissions, written ${app_permission:<key>}");
+        }
+        return out;
+    });
+    named.forEach((item, i) => {
+        if (named.indexOf(item) !== i)
+            refuse(where, at(pointer, i), `${item.slice("@obj:".length)} is listed twice`);
+    });
+    return named;
+}
+const PERMISSION_LIST_MAX = 64;
 // `sources` maps each entity of the package to its file, which a filter through a reference is checked against.
 function checkPresets(config, surface, pointer) {
     if (!Array.isArray(config.presets))
@@ -402,6 +433,8 @@ export function viewBody(entityKey, view, file, where, pointer, sources = new Ma
     if ("sort" in view && !isObject(view.sort))
         refuse(where, stated("sort"), "must be an object");
     body.sort = "sort" in view ? translate(view.sort, where, stated("sort")) : { key: "updated_at", dir: "desc" };
+    if ("audience" in view)
+        body.audience = permissionList(view.audience, where, stated("audience"), "the view's audience");
     return [`entity_view:${entityKey}/${view.key}`, body];
 }
 // A metric's object is its entry less the key, which names it. The platform's schema closes the members and requires a
@@ -482,10 +515,14 @@ function checkFormBindings(schema, known, fieldOf, entityKey, where, pointer) {
 const UNIT_PARAMETER = /^\$\{param:([a-z][a-z0-9_-]*)\}$/;
 // A scope relative to a person's unit or anchored at one, which only an entity classified by unit can honour.
 const namesAUnit = (scope) => scope === "placement" || scope === "placement_subtree" || (isObject(scope) && (scope.scope === "unit" || scope.scope === "subtree"));
-// `params` maps each manifest parameter to its type; when given, a group grant must name a group_ref.
-export function entityGrants(file, entityKey, where, entities = new Map(), params) {
+const PERMISSION_ID = "@obj:app_permission:";
+// `params` maps each manifest parameter to its type; when given, a group grant must name a group_ref. `permissions`
+// maps each permission the package declares, as app_permission:<key>, to whether it ships deprecated; when given, a
+// permission grant must name a live one.
+export function entityGrants(file, entityKey, where, entities = new Map(), params, permissions) {
     const grants = [];
     const known = new Map([...entities, [entityKey, file]]);
+    const formed = new Map();
     let everyoneAt;
     (file.access.grants ?? []).forEach((grant, i) => {
         const here = `/access/grants/${i}`;
@@ -493,8 +530,9 @@ export function entityGrants(file, entityKey, where, entities = new Map(), param
         onlyMembers(grant, CONFIG_MEMBERS.grant, where, here);
         onlyMembers(grant.principal ?? {}, CONFIG_MEMBERS.principal, where, principalAt);
         const kind = grant.principal?.kind;
-        if (kind !== "group" && kind !== "everyone")
-            refuse(where, principalAt, "a package grants to a group or everyone only");
+        if (kind !== "group" && kind !== "everyone" && kind !== "app_permission") {
+            refuse(where, principalAt, "a package grants to a group, everyone or one of its own permissions only");
+        }
         if ("design" in grant && grant.design !== false)
             refuse(where, at(here, "design"), "a package grant never carries design authority");
         let to = "everyone";
@@ -510,6 +548,23 @@ export function entityGrants(file, entityKey, where, entities = new Map(), param
             recipient = parameter.replace(/_group_id$/, "");
             origin = `entity ${entityKey} and parameter ${parameter}`;
             change = "the entity key or the parameter key";
+        }
+        else if (kind === "app_permission") {
+            const idAt = at(principalAt, "id");
+            const named = translate(grant.principal.id, where, idAt);
+            if (typeof named !== "string" || !named.startsWith(PERMISSION_ID)) {
+                refuse(where, idAt, "a permission grant names one of the package's own permissions, written ${app_permission:<key>}");
+            }
+            const logical = named.slice("@obj:".length);
+            const deprecated = permissions?.get(logical);
+            if (permissions && deprecated === undefined)
+                refuse(where, idAt, `${logical} is not a permission of the package: declare it in config/app_permissions/`);
+            if (deprecated)
+                refuse(where, idAt, `${logical} ships deprecated, so no grant may go to it: grant a live permission, or keep this one`);
+            to = named;
+            recipient = named.slice(PERMISSION_ID.length);
+            origin = `entity ${entityKey} and permission ${recipient}`;
+            change = "the entity key or the permission key";
         }
         else {
             if ("id" in grant.principal)
@@ -559,6 +614,12 @@ export function entityGrants(file, entityKey, where, entities = new Map(), param
             }
         });
         const key = grantKey(`${entityKey}_${recipient}`, origin, change, where, here);
+        const first = formed.get(key);
+        if (first === origin)
+            refuse(where, here, `a second grant formed from ${origin}: give one grant to a recipient all its operations`);
+        if (first !== undefined)
+            refuse(where, here, `grant ${key}, formed from ${origin}, is also formed from ${first}: change ${change}`);
+        formed.set(key, origin);
         const out = { key, to, entity: `@obj:entity:${entityKey}` };
         if (Object.keys(operations).length > 0)
             out.operations = operations;
@@ -617,7 +678,7 @@ function checkDisplayField(file, entityKey, where) {
         refuse(where, "/display_field", `${String(key)} allows mentions, which AgentFlow refuses on the display field: its value is shown wherever a record is named`);
     }
 }
-export function entityObjects(configDir, entityKey, entities, params = new Map(), sources = new Map(), connections = new Map(), packages = new Set()) {
+export function entityObjects(configDir, entityKey, entities, params = new Map(), sources = new Map(), connections = new Map(), packages = new Set(), permissions) {
     const where = `entities/${entityKey}.json`;
     const file = sources.get(entityKey) ?? entitySource(configDir, entityKey);
     if (!isObject(file))
@@ -724,6 +785,6 @@ export function entityObjects(configDir, entityKey, entities, params = new Map()
         body.bound_entity_id = `@obj:entity:${entityKey}`;
         objects.push([`form:${entityKey}`, body]);
     }
-    return { objects, grants: entityGrants(file, entityKey, where, sources, params) };
+    return { objects, grants: entityGrants(file, entityKey, where, sources, params, permissions) };
 }
 //# sourceMappingURL=entity.js.map

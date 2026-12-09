@@ -41,7 +41,7 @@ export function keygen(keyId: string, out: string): { file: string; keyId: strin
     writeFileSync(out, pem, { mode: 0o600, flag: "wx" });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      throw new CliError("KEY_EXISTS", `${out} already exists; keygen never overwrites a key`, [out]);
+      throw new CliError("KEY_EXISTS", `${out} already exists, and keygen never overwrites a key: seal signs with it as it is (one key seals every package of a publisher), so make no other`, [out]);
     }
     throw error;
   }

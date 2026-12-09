@@ -9,7 +9,7 @@ import { openInBrowser } from "./browser.js";
 import { requireFieldSecurityFits } from "./field-security.js";
 import { liveness, madeElsewhere } from "./liveness.js";
 import { requireParametersFit } from "./parameters.js";
-import { readSpec, requireValidSpec, secretEnvs, serverSpec, specDigest } from "./spec.js";
+import { readSpec, requireValidSpec, roleAppPermissionsOf, secretEnvs, serverSpec, specDigest } from "./spec.js";
 import { ignoreFolder, readState, refuseTracked, removeState, requireState, STATE_FILE, stateFromCreated, updateState, writeState, } from "./state.js";
 const ACTIONS = {
     check: ["json"],
@@ -109,7 +109,11 @@ export function readSecrets(spec, io) {
 export async function makeSandbox(platform, io, request) {
     ignoreFolder(io.cwd);
     const { body } = await platform.postJson("/sandboxes", request);
-    const state = { ...stateFromCreated(platform.root, body), spec_sha256: specDigest(request.spec) };
+    const state = {
+        ...stateFromCreated(platform.root, body),
+        spec_sha256: specDigest(request.spec),
+        role_app_permissions: roleAppPermissionsOf(request.spec),
+    };
     learn(io, state);
     writeState(io.cwd, state);
     return state;

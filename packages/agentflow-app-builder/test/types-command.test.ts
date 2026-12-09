@@ -53,7 +53,7 @@ describe("types", () => {
     const app = await built();
     const out = await runCli(app, ["types", "--check"]);
     expect(out.code).toBe(1);
-    expect(out.stderr).toContain("TYPES_STALE");
+    expect(out.stderr).toContain("TYPES_STALE: src/generated/app.ts does not exist: run pnpm exec agentflow-app types to write it");
     expect(fs.existsSync(generated(app))).toBe(false);
   });
 

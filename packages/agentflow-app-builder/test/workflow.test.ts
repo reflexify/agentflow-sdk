@@ -371,6 +371,27 @@ describe("helpers", () => {
     const acted = { condition: branched.condition, then: { kind: "action", actionId: "ok" } };
     expect(() => checkGraph("act", graph("Act", steps(acted), edges(["e1", "start", "r"], ["e2", "r", "a"], ["e3", "r", "b"])))).toThrow("act: r owns e2 but has e2,e3");
   });
+  it("names the edge two of a Human step's actions share", () => {
+    const shared = node("r", "Review", "human", {
+      actions: [{ id: "ok", label: "OK", edgeIds: ["e2"] }, { id: "no", label: "No", edgeIds: ["e2"] }],
+    });
+    expect(() => checkGraph("bad", graph("Bad", [start(), shared, end("a", "A")], edges(["e1", "start", "r"], ["e2", "r", "a"])))).toThrow(
+      "bad: r names edge e2 in more than one action or branch: give each its own edge (several edges may lead to the same step)",
+    );
+  });
+  it("refuses a rule as a Human step candidate's fallback, in a loop body too", () => {
+    const group = { kind: "group", id: "${param:reviewers}" };
+    const officer = { kind: "dynamic", source: { type: "fieldUser", path: "subject.record.officer" }, relation: { type: "direct" }, fallback: [group] };
+    const review = (candidates: unknown[]) => node("r", "Review", "human", { assignment: { candidates }, actions: [{ id: "ok", label: "OK", edgeIds: ["e2"] }] });
+    const flow = (candidates: unknown[]) => graph("G", [start(), review(candidates), end("a", "A")], edges(["e1", "start", "r"], ["e2", "r", "a"]));
+    expect(() => checkGraph("ok", flow([{ kind: "permission", id: "${app_permission:review}", fallback: [group] }, officer]))).not.toThrow();
+    expect(() => checkGraph("bad", flow([{ kind: "permission", id: "${app_permission:review}", fallback: [officer] }]))).toThrow(
+      "bad#/graph/nodes/1/parameters/assignment/candidates/0/fallback/0: a fallback is a person or a group, never a rule (a dynamic candidate here)",
+    );
+    const body = asBody(flow([group, { ...officer, fallback: [{ kind: "unit", unit: { mode: "inherit_trigger" } }] }]));
+    const outer = graph("Outer", [start(), node("each", "Each", "for_each", { items: "{{ input.items }}", body }), end("z", "Z")], edges(["o1", "start", "each"], ["o2", "each", "z"]));
+    expect(() => checkGraph("outer", outer)).toThrow("outer#/graph/nodes/1/parameters/body/nodes/1/parameters/assignment/candidates/1/fallback/0: a fallback is a person or a group, never a rule (a unit candidate here)");
+  });
   it("takes any operator in an end condition but refuses a read beyond the record's own fields, and one in a loop body", () => {
     const review = (condition: unknown) => node("r", "Review", "human", {
       actions: [{ id: "ok", label: "OK", edgeIds: ["e2"] }],
@@ -1453,7 +1474,7 @@ describe("a Code step's time limit", () => {
     for (const [name, options, secs] of written) expect(step(options)(), name).toBe(secs);
     const at_ = "code step c#/parameters/timeoutSecs: ";
     const refused: [string, unknown, string][] = [
-      ["zero", { timeoutSecs: 0 }, `${at_}timeoutSecs is a positive whole number of seconds, not 0`],
+      ["zero", { timeoutSecs: 0 }, `${at_}timeoutSecs is a positive whole number of seconds, not 0: AgentFlow reads 0 as the deployment's ceiling, so write the seconds the code needs, or keep a step that holds 0 (a converted draft's) as node(id, name, "code", { ... })`],
       ["negative", { timeoutSecs: -5 }, `${at_}timeoutSecs is a positive whole number of seconds, not -5`],
       ["a fraction", { timeoutSecs: 2.5 }, `${at_}timeoutSecs is a positive whole number of seconds, not 2.5`],
       ["a string", { timeoutSecs: "15" }, `${at_}timeoutSecs is a positive whole number of seconds, not "15"`],

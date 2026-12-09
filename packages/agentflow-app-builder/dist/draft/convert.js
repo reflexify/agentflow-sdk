@@ -242,6 +242,14 @@ async function checkRebuild(staging, files) {
     fs.rmSync(path.join(staging, "package", "ui"), { recursive: true, force: true });
     return warnings;
 }
+function claimedNames(draft) {
+    const named = (kind) => draft.keys(kind).flatMap((key) => {
+        const bytes = draft.files.get(objectPath(`${kind}:${key}`));
+        const name = bytes ? JSON.parse(bytes.toString("utf8"))?.name : undefined;
+        return typeof name === "string" ? [name] : [];
+    });
+    return { workflows: named("workflow"), agents: named("agent") };
+}
 // Turns a draft zip from the Pack page into an SDK project in `dir`, a new or empty folder. The project is
 // kept only when building it gives every file of the draft back; otherwise nothing is written.
 export async function convertDraft(zip, dir) {
@@ -277,7 +285,7 @@ export async function convertDraft(zip, dir) {
         if (existing)
             fs.rmdirSync(target);
         fs.renameSync(staging, target);
-        return { dir: target, files: count, warnings: [...warnings, ...stub] };
+        return { dir: target, files: count, names: claimedNames(draft), warnings: [...warnings, ...stub] };
     }
     catch (error) {
         fs.rmSync(staging, { recursive: true, force: true });

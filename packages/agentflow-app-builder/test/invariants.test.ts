@@ -98,6 +98,10 @@ describe("entityInvariants", () => {
       actor({ kind: "in_parent_field", field: "project", parent_field: "managers" }),
       { rules: [{ key: "r", name: "R", message: "m", field: "title", enabled: false, condition: { join: "or", leaves: [{ kind: "write", write: { op: "is_new" } }] } }] },
       mover({ kind: "in_group", group_id: "${param:automation_group}" }),
+      actor({ kind: "holds_permission", permission_id: "${app_permission:approve}" }),
+      actor({ kind: "is_app_run" }),
+      mover({ kind: "holds_permission", permission_id: "${app_permission:approve}" }),
+      mover({ kind: "is_app_run" }),
     ]) expect(() => run(ok), JSON.stringify(ok)).not.toThrow();
   });
 
@@ -177,7 +181,13 @@ describe("entityInvariants", () => {
     expect(refusal(actor({ kind: "in_group", group_id: "${param:runner}" }))).toThrow(`${at}/group_id: runner is not a group_ref parameter`);
     expect(refusal(actor({ kind: "in_group", group_id: "1f0c6a2e-7f5d-4a3b-9c1e-2b3d4e5f6a7b" }))).toThrow(`${at}/group_id: must be a \${param:key}`);
     expect(refusal(actor({ kind: "in_group", group_id: "${param:automation_group}", negate: true }))).toThrow(`${at}/negate: a member the builder has no rule for`);
-    expect(refusal(actor({ kind: "is_superuser" }))).toThrow(`${at}/kind: one of is_owner, is_elevated_run, is_holder, in_field, in_parent_field, in_group`);
+    expect(refusal(actor({ kind: "is_superuser" }))).toThrow(`${at}/kind: one of is_owner, is_elevated_run, is_holder, in_field, in_parent_field, in_group, holds_permission, is_app_run`);
+    const own = "must be one of the package's permissions, written ${app_permission:<key>}";
+    for (const permission_id of ["1f0c6a2e-7f5d-4a3b-9c1e-2b3d4e5f6a7b", "${app_permission.key:approve}", "rfx_other__approve", "${param:automation_group}", undefined]) {
+      expect(refusal(actor({ kind: "holds_permission", permission_id })), String(permission_id)).toThrow(`${at}/permission_id: ${own}`);
+    }
+    expect(refusal(actor({ kind: "is_app_run", installation_id: "1f0c6a2e-7f5d-4a3b-9c1e-2b3d4e5f6a7b" })))
+      .toThrow(`${at}/installation_id: a package's is_app_run means its own installation, so it names none`);
     expect(refusal({ work: assignable, ...actor({ kind: "is_holder", field: "collaborators" }) })).toThrow(`${at}/field: a member the builder has no rule for`);
   });
 

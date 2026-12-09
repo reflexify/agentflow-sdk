@@ -94,7 +94,7 @@ describe("convertDraft", { timeout: 30_000 }, () => {
 
   it("carries a draft's email connections as parameters: a trigger's account as connection, an Email step's connection as it is", async () => {
     const dir = path.join(scratch(), "app");
-    await convertDraft(fixture("tickets.zip"), dir);
+    expect((await convertDraft(fixture("tickets.zip"), dir)).names.agents).toEqual(["Support agent", "Triage agent"]);
     const sources = listFiles(path.join(dir, "config")).map((rel) => fs.readFileSync(path.join(dir, "config", rel), "utf8")).join("\n");
     expect(sources).toContain('"connection": "${param:mail_connection_id}"');
     expect(sources).not.toContain('"external_account_id"');
@@ -175,6 +175,7 @@ describe("convertDraft", { timeout: 30_000 }, () => {
     const agents = fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8");
     expect(agents).not.toContain("src/generated/app.ts");
     expect(agents).not.toContain("test/module/");
+    expect(agents).toContain("run\n  `pnpm exec agentflow-app build --check --values` first");
   });
 
   it("warns when the draft's UI module is the empty stub, and not when it is a real module", async () => {
@@ -608,6 +609,8 @@ describe("refusal messages a reader outside AgentFlow can act on", { timeout: 30
     const out = await run(cwd, ["init", "app", "--from", path.join(here, "../fixtures/drafts/tracker.zip")]);
     expect(out.code).toBe(0);
     expect(out.stdout).toContain("cd app && pnpm install && pnpm build && pnpm check");
+    // The names the install claims, which the designer-built app the draft came from holds.
+    expect(out.stdout).toContain('names: workflows "Freeze on close", "Stamp completion", "Unfreeze on reopen". The install is refused (APP_NAME_HELD)');
     const pkg = JSON.parse(fs.readFileSync(path.join(cwd, "app/package.json"), "utf8"));
     expect(pkg.scripts.check).toBe("agentflow-app build --check");
   });
@@ -621,11 +624,16 @@ async function run(cwd: string, argv: string[]): Promise<{ code: number; stdout:
 }
 
 describe("init --from", { timeout: 30_000 }, () => {
-  it.each([["--prefix", "acme"], ["--key", "x"], ["--no-ui"], ["--no-site"]])("is a usage error with %s", async (...flag) => {
+  it.each([
+    [["--prefix", "acme"], "takes no --prefix: the draft holds the package id"],
+    [["--key", "x"], "takes no --key: the draft holds the package id"],
+    [["--no-ui"], "takes no --no-ui: the draft holds its module, if any: remove it after converting"],
+    [["--no-site"], "takes no --no-site: a converted project has no site"],
+  ])("is a usage error with %s", async (flag, reason) => {
     const cwd = scratch();
     const out = await run(cwd, ["init", "app", "--from", path.join(here, "../fixtures/drafts/tracker.zip"), ...flag, "--json"]);
     expect(out.code).toBe(2);
-    expect(JSON.parse(out.stdout).error.code).toBe("USAGE");
+    expect(JSON.parse(out.stdout).error).toMatchObject({ code: "USAGE", message: expect.stringContaining(reason) });
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
@@ -636,6 +644,7 @@ describe("init --from", { timeout: 30_000 }, () => {
     const data = JSON.parse(out.stdout);
     expect(data.dir).toBe(path.join(cwd, "app"));
     expect(data.files).toBeGreaterThan(0);
+    expect(data.names).toEqual({ workflows: ["Freeze on close", "Stamp completion", "Unfreeze on reopen"], agents: [] });
     expect(fs.existsSync(path.join(cwd, "app/agentflow.app.mjs"))).toBe(true);
   });
 
