@@ -446,7 +446,8 @@ never searched, and neither is the name of the record a reference points at.
   `ffffffff-0000-0000-0000-000000000003`, each listed in the manifest's `requires.entities` (`user`, `group`,
   `org_unit`; `manifest.md`). The same ids are how a workflow step names them (`steps.md`, `getByKey`). A reference or reference list to Users or Units is a **people field**,
   which grants, rules and stage models test. One to Groups is a people field for record scopes, where a group in it
-  stands for its members (`access.md`, "How to design access"). To involve a fixed group in a grant, a rule or a
+  stands for its members (`access.md`, "How to design access"), and a routing rule's `dynamic` source, which
+  offers the work to the group it holds (`work.md`). To involve a fixed group in a grant, a rule or a
   mover, use a `group_ref` parameter. A Groups field needs an AgentFlow build from 2026-10-14 or later.
 - **`on_target_delete`**: `restrict`, `clear` or `cascade`, for what happens when the target is deleted.
   With `restrict` on an item's reference to its team, a team that has items cannot be deleted. `clear` is refused on a
@@ -1041,6 +1042,13 @@ the map:
   installing, and the stream is read through it. Give a package one parameter per connection it maps from.
 - **`stream`** is an ERP's object name (`purchase_order`, `vendor`) or a stream the connector offers (`contacts`,
   `deals`). Two entities in a package cannot read one stream through one connection.
+- **A `from` path is the platform's canonical path, never the ERP's own field name.** An ERP stream is read in the
+  provider-neutral ERP model, and the connector converts its records into it: a vendor's tax number is `tax_code`
+  whether the ERP calls it `vat` (Odoo) or something else. A vendor's main paths are `code`, `name`, `tax_code`,
+  `currency`, `email`, `phone` and `addresses` (each with `kind`, `line1`, `line2`, `city`, `region`), and every record
+  has `erp_id`, `number`, `company_erp_id`, `deleted` and `custom`. The worked map of each object is
+  `sdk/apps/erp-core/config/entities/*.json` (a vendor's, a purchase order's with its lines); `sdk lint` reports a path
+  the stream does not have as `source_path_unknown`. A path you write from the ERP's screen or API will fail there.
 - **`fields`** maps a field key of this entity to where its value comes from. `{ "from": "number" }` copies a
   path of the stream's record (dotted, `properties.<name>` for HubSpot). `values` maps an enum's source values
   to the field's options. `{ "from": "taxes", "items": { … } }` writes a list of objects into a `list` field,
@@ -1193,3 +1201,136 @@ record (`manifest.md`, "Building on another package").
   that is not an option; and a second extension of one entity.
 - **A package with an extension needs platform `2026.11`.** The builder raises `minPlatformVersion` to it, and a
   deployment before it refuses the package at upload.
+
+## A source on another package's entity: fill its records
+
+A package that requires another package's entity (a standard vendor entity) can fill **records** of it from a synced
+stream, without owning the entity: one file in `config/entity_sources/`. Three things look alike, so pick by what you
+own:
+
+| You want | Write | The entity |
+|---|---|---|
+| to own the whole entity and fill all of it from a stream | a `source` in your own entity file ("A source", above) | yours; every record is read-only to people |
+| to add fields to another package's sourced entity | an extension ("An extension", above) | the other package's, which already has a `source` |
+| to fill some records of an entity another package owns, beside the organization's own records | an entity source (this section) | the other package's; only the records the source filled are locked |
+
+```json config
+{
+  "key": "vendor",
+  "entity": "${dep:rfx/standard#entity:vendor}",
+  "mode": "records",
+  "connection": "${param:erp}",
+  "stream": "vendor",
+  "match_key": ["name"],
+  "fields": {
+    "name": { "from": "name" }
+  },
+  "on_delete": { "flag": "inactive" }
+}
+```
+
+The target is a package (rfx/standard) whose vendor entity has no `source` of its own: an entity another package
+fills whole (`rfx/erp-core`'s vendor) refuses a records source at install (`source_entity_owned`). The stream and its
+paths are the canonical ERP model's, not Odoo's (`vendor`: `name`, `tax_code`, ...; see the bullet "A `from` path" in "A source", above), which `sdk lint` reads.
+
+- **The members are closed:** `key`, `entity`, `mode`, `connection`, `stream`, `match_key`, `fields`, `lines` and
+  `on_delete`. Any other member is refused at its own pointer. `key`, `entity`, `mode`, `connection`, `stream`,
+  `fields` and `on_delete` are required; `match_key` and `lines` are optional and, when written, are never null.
+  The file is named for its `key`.
+- **`entity`** is `${dep:<package id>#entity:<key>}` of a package in `requires.packages`, and that package's `access`
+  entry for the entity must be `"write"` with every field the source touches in its `fields` (`manifest.md`,
+  "Building on another package"). Your own entity, a package you do not require, `read` access and a slot by installed
+  key are refused (`/entity`). **`mode`** is `"records"`.
+- **`connection`** is `${param:<name>}` of a `connection_ref` parameter, with `category` `crm` or `erp`, as for an
+  entity's `source`. **`stream`** names a stream of that connection and matches `^[a-z][a-z0-9_]*$`: lower-case letters,
+  digits and `_`, starting with a letter, at most 64 characters (a `key` at most 40). `sdk lint` reads it against the same catalogue as an entity's source.
+- **`fields`** maps the target's fields, as an entity's `source.fields` does: a copy `{ "from": "<path>" }`, a list, or
+  a reference to your own entity or to a required package's export, with `^` paths only inside `lines`. **Every key
+  must be a field the access entry lists**, because those are the fields the package may write. The builder cannot see
+  the target's own fields, so a mapped type the field cannot hold is judged at install, not at build.
+- **`match_key`** lists the fields that tell "the same record" in the ERP and in the organization (below). Each item
+  is a field the access entry lists and that `fields` maps, written once. It is refused (`/match_key`) when empty,
+  not a list, or written beside `lines`. A reference field makes a poor key: references resolve after matching, so it
+  matches nothing.
+- **A reference to another entity resolves through that entity's own source.** `{ "ref": "${entity:vendor}", "key": [...] }`
+  is written as the id of the record that a source of the *target* entity filled under that key, so the target needs a
+  source: a sync app that fills purchase orders also declares records sources for the vendors, items and currencies its
+  orders reference, or relies on another installed source of them (core takes the entity-mode source of the entity,
+  else this installation's own, else the first). With none, the reference is null and nothing waits. `key` must equal
+  the target stream's record key byte for byte: every ERP stream is keyed by two parts, `company_erp_id` then the
+  record's own id, so a ref lists two paths of the *referring* record: `["company_erp_id", "vendor_erp_id"]`, and
+  inside lines `["^company_erp_id", "item_erp_id"]` (`^` reads the parent). Parts are written as text, `""` is an empty
+  part (a currency or a unit belongs to every company: `["", "currency"]`), and the last part is the target's own id: a
+  reference whose last part is empty is null. A reference to an entity of another package it requires is a field of
+  your mapping like any other and is listed in `access.fields`. The worked refs are in
+  `apps/erp-core/config/entities/purchase_order.json`.
+- **An ERP enum is mapped with `values`.** `{ "from": "status", "values": { "draft": "draft", "sent": "pending" } }`
+  maps the ERP's canonical value to one of the target field's options; a value with no entry is written as is when it
+  is an option, and otherwise the record is kept and retried (`value_not_allowed`) until you ship the option or map it,
+  so list every value the stream can send. Because a source's write is judged by no stage model, any status the
+  target's stage model holds may arrive, whatever its movers say. You must know the target's options (read its entity
+  file); the builder cannot see them, and `sdk lint` reports an unmapped value as `source_enum_unmapped` only on an
+  own lines entity.
+- **Canonical line paths** of a purchase order (`lines`): `erp_line_id`, `line_no`, `kind`, `description`, `uom`,
+  `qty_ordered`, `unit_price`, `discount_percent`, `taxes`, `amount_untaxed`, `amount_total`, `qty_received`,
+  `qty_billed_posted`, `qty_billed_draft`, and the header's `amount_untaxed`, `amount_tax`, `amount_total`, `status`,
+  `raw_status`, `order_date`, `currency`. Another object's are in its file under `apps/erp-core/config/entities/`
+  (`purchase_order_line.json`, `vendor_bill_line.json`, ...): copy the `from` of the field you want, do not guess.
+- **`lines`** turns the source into a document with its lines (an order and its order lines), written as an entity
+  source's `lines` is. A lines entity of your own is yours alone: it has no `source` of its own, no other source fills
+  it, and its `parent` is a reference field that points at this source's `entity` (`${dep:…}`). A lines entity that is
+  a required package's export needs the same `write` access, with its `parent` and every mapped field listed.
+- **One source per target entity in a package.** A second file for the same `entity` is refused at the second.
+  **Several packages' sources may share one entity**; that is allowed.
+- **`on_delete`** says what happens when the ERP deletes the record: `"delete"` or `{ "flag": "<field>" }`, and
+  nothing else. The flag is a boolean field of the target that the access entry lists (the builder checks it is listed,
+  not its type). Choose by who else works on the record:
+  - `"delete"` to follow the ERP: the record goes to the trash, a person can restore it, and it comes back
+    unlinked (no longer the source's).
+    The delete runs as a person's would: a field that references the record with the default `on_target_delete:
+    restrict` refuses it and the row parks (`constraint_failed`), so a package that references the entity says
+    `clear` or `cascade`.
+  - `{ "flag": "inactive" }` when people or other apps work on the record (documents reference it) and it must not
+    disappear: the source sets the flag true, and writes it false again if the ERP brings the record back.
+  This is guidance; the builder accepts either.
+- **The target's own rules do not judge the sync.** The platform writes for the source as it does for a conversation:
+  neither the target entity's stage model nor its `rules` judge the write, so a synced document may arrive already
+  `approved` (the ERP is the authority), and a package that has rules and a stage model is a valid target. The
+  records the source filled are locked to everyone else (`409 ENTITY_SOURCE_OWNED`), paused source included; people
+  and workflows stay judged by the rules and the stage model on the organization's own records, except at a matching
+  link (below). Creating new records
+  stays open to people.
+- **The install checks the source** (`source_entity_owned`, a setup problem on the source's item). It refuses a
+  records source on an entity that already has an entity-mode `source` (yours or another package's, installed or in
+  the same plan); an entity-mode `source` on an entity that already has any other source; and a lines entity that two
+  sources would both fill. Two records sources on one entity are fine.
+- **Matching is off when it installs, and an admin turns it on for each source.** With it off the sync only creates:
+  a record it has not seen is created, and one whose natural key (a field the target keeps unique) is already held by
+  another record parks as `key_taken` with that record's id. With it on, a record the source has not seen is looked up
+  by `match_key`: one candidate is linked (**the link and its first overwrite are the source's write: no rule and no stage model of the
+  target judges them, even on an organization's own record that a rule locks**, and from then on the record is owned and
+  locked; this is why only an admin turns matching on, the link is audited as `entity_source.record_linked`, an exact
+  key on a header-only source is required, several candidates park, and in practice only masters such as vendors are
+  linked; the sync overwrites its mapped fields from then on, and the record is
+  locked), none creates a record, and several park as `match_ambiguous` with their ids. A source with `lines`
+  never matches. Tell the admin in your install notes which field is the key, and that an Odoo duplicate does not
+  merge until matching is on.
+- **Parked rows show ids only.** The parked list of a source and the app's attention entry carry the record ids the
+  failure names, never text from the ERP; the admin fixes the data and retries per source.
+- **Lifecycle.** Pausing the app keeps the records, their link and the lock. Detaching the app, undoing it, and an
+  upgrade that drops the file **unlink every record it filled and keep them**: they become ordinary records a person
+  may write, and the audit entry counts them as `unlinked_records`. Reattaching starts the source again and replays
+  what the ledger holds, linking by matching when it is on and creating otherwise. An upgrade that changes the map
+  replays the ledger to the source. **Keep the file's `key` across releases**: the same `key` keeps the source's
+  identities and its matching switch; renaming the key is a new source, which starts empty and drops the old one. The
+  stream and a lines entity's key cannot change once records exist (`APP_SOURCE_INCOMPATIBLE`), and neither can the
+  connection (`APP_SOURCE_CONNECTION_LOCKED`).
+- **Deploy order.** An older platform build does not know the kind (refused at upload or at activation), so the platform team puts
+  the API and every worker on the new build before the first upload. After an installation holds one, the platform
+  cannot roll back below that build (an older image fails to read the ledger row). A package with an entity
+  source needs no `minPlatformVersion` of its own: the builder raises nothing for it, and the month the other
+  features of your package need already covers it.
+- **The build refuses**, at the pointer verification would name: a member beyond the nine; an `entity` or a `fields`
+  key the access entry does not cover; a `match_key` item not listed or not mapped; a source with both `match_key`
+  and `lines`; an `on_delete` that is not `"delete"` or `{ "flag" }` of a listed field; a second source of one target;
+  and a lines entity of your own that is sourced elsewhere or whose `parent` does not point at the target.

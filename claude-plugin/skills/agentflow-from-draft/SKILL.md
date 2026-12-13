@@ -36,7 +36,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -73,7 +73,7 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 |---|---|
 | `manifest.json` | `config/package-manifest.json`, with `"configVersion": 1` first and without the members the builder generates (`objects`, `grants`, `features`); `exports` stays, as `[]` |
 | an entity, its fields, views and create form, and its grants | `config/entities/<key>.json`; an entity filed in a unit comes back with `requires_unit_classification: true`, and its `placement`, `placement_subtree` and anchored grant scopes as written |
-| an entity extension | none: a draft carries no extension, so a converted project has no `config/entity_extensions/` |
+| an entity extension, an entity source | none: a draft carries neither, so a converted project has no `config/entity_extensions/` or `config/entity_sources/` |
 | a workflow and its start grants | `config/build/workflows/<key>.mjs`, exporting `workflows`; a start grant to an app permission, keyed `start_<workflow>_p` or `start_<workflow>_p<n>`, comes back in its start access's `permission_ids` |
 | a trigger | `config/build/triggers/<name>.mjs`, exporting `triggers` |
 | an entity action | `config/build/actions/<entity>__<key>.mjs`, exporting `actions` |

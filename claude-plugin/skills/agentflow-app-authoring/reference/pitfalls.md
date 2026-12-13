@@ -532,6 +532,60 @@ and what to write instead.
   module reads `GET /caller`'s `permissions` for the permission's installed key (the `agentflow-ui-module` skill's
   `records-api.md`, "What the person may do").
 
+## A source on another package's entity
+
+(`entities.md`, "A source on another package's entity: fill its records"; `manifest.md`, "A source on another
+package's entity needs write access".)
+
+- **The build refuses `/entity`, or `/fields/<key>`, on a source that looks right.**
+  Cause: the `requires.packages` entry for the entity is `"read"`, or its `fields` list lacks a field the source
+  maps, matches on or flags.
+  Instead: `{ "access": "write", "fields": [every field the source uses] }`, the entity exported by the other package.
+- **`/match_key/<i>` is refused.**
+  Cause: the item is not mapped in `fields`, is not in the access entry's `fields`, or is written twice.
+  Instead: map each key field and list it; write each once.
+- **`source_path_unknown` on a `from` copied from the ERP's own field (`vat`).**
+  Cause: a path is the canonical ERP model's, and the connector converts the ERP's names into it.
+  Instead: use the canonical path (`tax_code`); see `entities.md`, "A source", the bullet on `from` paths.
+- **Records never match, or match nothing.**
+  Cause: a reference field as the `match_key` (references resolve after matching); or `match_key` beside `lines`
+  (refused at `/match_key`; a document is never matched).
+  Instead: key on a plain field (a tax code, a code: `tax_code`, not Odoo's `vat`); give a document source no `match_key`.
+- **An Odoo duplicate does not merge, and parks as `key_taken`.**
+  Cause: matching is off, as it is after install, so the sync creates and meets the record that holds the natural key.
+  Instead: write a `match_key` and tell the admin in your install notes to turn matching on for the source; a
+  parked row shows the record's id only.
+- **Expecting the target's rules or stage model to refuse a sync write.**
+  Cause: a source's writes are judged by neither the stage model nor the rules of the target (as a conversation's
+  are). A synced document may arrive already `approved`; its records are locked to everyone else
+  (`409 ENTITY_SOURCE_OWNED`), while people and workflows stay judged on the organization's own records.
+  Instead: do not rely on a rule to hold a sync write; check what the ERP sends in your own entity or workflow.
+  A package that has rules and a stage model is still a valid target.
+- **The second source on one target is refused at `/entity`.**
+  Cause: a package fills one entity once.
+  Instead: one file per target; map every field of the entity in it.
+- **`source_path_unknown` at lint on `/stream`, though the build passed.**
+  Cause: the stream name matches the pattern `^[a-z][a-z0-9_]{0,63}$` but is not in the catalogue of the connection's ERP
+  or connector.
+  Instead: name a canonical ERP object (`vendor`, `purchase_order`, `vendor_bill`) or a stream the connector offers.
+- **A lines entity of your own is refused at `/lines/parent` or `/lines/entity`.**
+  Cause: its `parent` reference points at one of your own entities, not at the source's `entity` (the dependency);
+  or the entity has a `source` of its own or is filled by another source.
+  Instead: `"target_entity_id": "${dep:<package>#entity:<key>}"`, the same entity the source fills.
+- **Deleting the file in an upgrade, or renaming its `key`, unlinks the records.**
+  Cause: the source's identities go with it; the records stay, as ordinary records anyone may write, and a
+  renamed key starts a new source that matches or creates again.
+  Instead: keep the file and its `key` across releases.
+- **An entity-mode `source` beside a records source on one entity is a setup problem (`source_entity_owned`).**
+  Cause: a whole-entity source and a records source cannot share an entity. Two records sources, of two apps, can.
+  Instead: use a records source, or another entity.
+- **The ERP deletes a record and the row parks (`constraint_failed`) under `on_delete: "delete"`.**
+  Cause: the delete runs as a person's would, and a reference to the record with the default `restrict` refuses it.
+  Instead: say `on_target_delete: clear` or `cascade` on references to the entity, or use `{ "flag": … }`.
+- **A trigger fires on the sync's own writes.**
+  Cause: a record trigger with no filter on `event.via_source` fires on every sync write, yours included.
+  Instead: filter `{ "==": [{ "var": "event.via_source" }, null] }` (`workflows.md`, "Ignoring your own sync").
+
 ## What `build` does not check
 
 `pnpm build` refuses a view `filters` entry or a preset rule whose field is not a field of the entity (or, with

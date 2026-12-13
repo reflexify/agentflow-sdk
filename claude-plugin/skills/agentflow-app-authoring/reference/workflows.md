@@ -2044,6 +2044,15 @@ module itself, with no admin step.
   names nobody. A Notify step's actor is read from it (`notifications.md`, "Who is the actor"). The values before
   the change are not there: map them (`event.event.previous.<field>`).
 
+  **Ignoring your own sync.** When an entity source (`entities.md`, "A source on another package's entity") or a
+  source writes a record, the change event carries `event.via_source`, an object (`id`, `package`, `key`), and the run
+  reads it as `trigger.via_source`; it is absent for every other writer, so a trigger that must not fire on the sync
+  filters on it: `{ "==": [{ "var": "event.via_source" }, null] }`. To ignore one package's sync only, use
+  `{ "!=": [{ "var": "event.via_source.package" }, "acme/app1-odoo"] }`. A trigger with no such filter fires on sync
+  writes too. The marker is on the record events of the mapping job's writes (the header, its lines, a reference's
+  back-fill, the clears and rollups a trash causes, deletes); a **public event or a webhook does not carry it**, and a write that is no sync's (an upsert, a restore
+  from the trash) carries none.
+
   **`group`** runs one run at a time per key instead of one run per event. `group: { by: { kind: "record" } }` keys
   by the record; `{ kind: "field", field: "<key>" }` by a field's value (a reference, plain text (not rich text),
   choice, number or auto-number field that is not secured). Events for a key that arrive while its run works wait, and when the run

@@ -1,0 +1,2827 @@
+[
+  {
+    "name": "the contract example",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "on_delete delete",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": "delete"
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "no match_key",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "two match_key fields",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code",
+        "name"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "an empty fields object",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {},
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "a reference to a dependency export",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "ref": "${dep:rfx/standard#entity:vendor}",
+          "key": [
+            "x"
+          ]
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "dependency lines",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "an unknown member",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "x": 1
+    },
+    "expect": {
+      "pointer": "/x"
+    }
+  },
+  {
+    "name": "a rules member",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "rules": []
+    },
+    "expect": {
+      "pointer": "/rules"
+    }
+  },
+  {
+    "name": "a key that is no local key",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "Vendor__X",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/key"
+    }
+  },
+  {
+    "name": "a key that is not the file's stem",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "other",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/key"
+    }
+  },
+  {
+    "name": "an own entity as target",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    }
+  },
+  {
+    "name": "an entity of a package not required",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/other#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    }
+  },
+  {
+    "name": "an entity whose access is read",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "read",
+            "fields": []
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    }
+  },
+  {
+    "name": "an entity with no access entry",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:ghost}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    }
+  },
+  {
+    "name": "mode entity",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "entity",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/mode"
+    }
+  },
+  {
+    "name": "no mode",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/mode"
+    }
+  },
+  {
+    "name": "a connection that is no parameter",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:other}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/connection"
+    }
+  },
+  {
+    "name": "a connection parameter of another kind",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:note}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/connection"
+    }
+  },
+  {
+    "name": "no connection",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/connection"
+    }
+  },
+  {
+    "name": "no stream",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/stream"
+    }
+  },
+  {
+    "name": "no fields",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields"
+    }
+  },
+  {
+    "name": "no on_delete",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/on_delete"
+    }
+  },
+  {
+    "name": "a field the access does not list",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        },
+        "email": {
+          "from": "email"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields/email"
+    }
+  },
+  {
+    "name": "a copy that reads the parent",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "^name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields/name/from"
+    }
+  },
+  {
+    "name": "a reference to nothing",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "ref": "${entity:nowhere}",
+          "key": [
+            "x"
+          ]
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields/name/ref"
+    }
+  },
+  {
+    "name": "a reference key that reads the parent",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "ref": "${dep:rfx/standard#entity:vendor}",
+          "key": [
+            "^x"
+          ]
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields/name/key"
+    }
+  },
+  {
+    "name": "an item list that reads the parent",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "^lines",
+          "items": {
+            "a": {
+              "from": "a"
+            }
+          }
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/fields/name/from"
+    }
+  },
+  {
+    "name": "match_key not mapped",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code",
+        "inactive"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/match_key/1"
+    }
+  },
+  {
+    "name": "match_key not in access",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code",
+        "email"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/match_key/1"
+    }
+  },
+  {
+    "name": "match_key field twice",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code",
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/match_key/1"
+    }
+  },
+  {
+    "name": "match_key empty",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/match_key"
+    }
+  },
+  {
+    "name": "match_key not a list",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": "tax_code",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/match_key"
+    }
+  },
+  {
+    "name": "match_key beside lines",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      },
+      "match_key": [
+        "tax_code"
+      ]
+    },
+    "expect": {
+      "pointer": "/match_key"
+    }
+  },
+  {
+    "name": "a flag the access does not list",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "gone"
+      }
+    },
+    "expect": {
+      "pointer": "/on_delete/flag"
+    }
+  },
+  {
+    "name": "a flag with another member",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive",
+        "x": 1
+      }
+    },
+    "expect": {
+      "pointer": "/on_delete/flag"
+    }
+  },
+  {
+    "name": "on_delete other string",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": "remove"
+    },
+    "expect": {
+      "pointer": "/on_delete"
+    }
+  },
+  {
+    "name": "lines of nothing",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${entity:nowhere}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/entity"
+    }
+  },
+  {
+    "name": "lines read from the parent",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "^lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/from"
+    }
+  },
+  {
+    "name": "a line reference to nothing",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "ref": "${entity:nowhere}",
+            "key": [
+              "x"
+            ]
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/fields/qty/ref"
+    }
+  },
+  {
+    "name": "lines entity with read access",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "read",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/entity"
+    }
+  },
+  {
+    "name": "a lines field the access does not list",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          },
+          "price": {
+            "from": "price"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/fields/price"
+    }
+  },
+  {
+    "name": "a lines parent the access does not list",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "qty"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/parent"
+    }
+  },
+  {
+    "name": "two sources on one target",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    },
+    "objects": {
+      "second": {
+        "key": "second",
+        "entity": "${dep:rfx/standard#entity:vendor}",
+        "mode": "records",
+        "connection": "${param:erp}",
+        "stream": "partner",
+        "match_key": [
+          "tax_code"
+        ],
+        "fields": {
+          "name": {
+            "from": "name"
+          },
+          "tax_code": {
+            "from": "vat"
+          }
+        },
+        "on_delete": {
+          "flag": "inactive"
+        }
+      }
+    }
+  },
+  {
+    "name": "two sources on two targets",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:item": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok",
+    "objects": {
+      "second": {
+        "key": "second",
+        "entity": "${dep:rfx/standard#entity:item}",
+        "mode": "records",
+        "connection": "${param:erp}",
+        "stream": "partner",
+        "match_key": [
+          "tax_code"
+        ],
+        "fields": {
+          "name": {
+            "from": "name"
+          },
+          "tax_code": {
+            "from": "vat"
+          }
+        },
+        "on_delete": {
+          "flag": "inactive"
+        }
+      }
+    }
+  },
+  {
+    "name": "a slot by installed key",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "@dep.key:rfx/standard#entity:vendor",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "pointer": "/entity"
+    }
+  },
+  {
+    "name": "an enum mapping on an unseen target field",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "state",
+          "values": {
+            "A": "approved"
+          }
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "a dependency lines entity taken twice",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity:line": {
+            "access": "write",
+            "fields": [
+              "vendor",
+              "qty"
+            ]
+          },
+          "entity:item": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": {
+        "entity": "${dep:rfx/standard#entity:line}",
+        "from": "lines",
+        "key": [
+          "id"
+        ],
+        "parent": "vendor",
+        "fields": {
+          "qty": {
+            "from": "qty"
+          }
+        }
+      }
+    },
+    "expect": {
+      "pointer": "/lines/entity"
+    },
+    "objects": {
+      "second": {
+        "key": "second",
+        "entity": "${dep:rfx/standard#entity:item}",
+        "mode": "records",
+        "connection": "${param:erp}",
+        "stream": "partner",
+        "fields": {
+          "name": {
+            "from": "name"
+          },
+          "tax_code": {
+            "from": "vat"
+          }
+        },
+        "on_delete": {
+          "flag": "inactive"
+        },
+        "lines": {
+          "entity": "${dep:rfx/standard#entity:line}",
+          "from": "lines",
+          "key": [
+            "id"
+          ],
+          "parent": "vendor",
+          "fields": {
+            "qty": {
+              "from": "qty"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "the kind named in exports",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "manifest": true
+    },
+    "exports": [
+      "entity_source:vendor"
+    ]
+  },
+  {
+    "name": "the kind named in an access key",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          },
+          "entity_source:vendor": {
+            "access": "read",
+            "fields": []
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "match_key": [
+        "tax_code"
+      ],
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      }
+    },
+    "expect": {
+      "manifest": true
+    }
+  },
+  {
+    "name": "lines that is not an object",
+    "requires": [
+      {
+        "id": "rfx/standard",
+        "range": "^1.0.0",
+        "access": {
+          "entity:vendor": {
+            "access": "write",
+            "fields": [
+              "name",
+              "tax_code",
+              "inactive"
+            ]
+          }
+        }
+      }
+    ],
+    "parameters": [
+      {
+        "key": "note",
+        "type": "text",
+        "required": true,
+        "label": "Note"
+      }
+    ],
+    "body": {
+      "key": "vendor",
+      "entity": "${dep:rfx/standard#entity:vendor}",
+      "mode": "records",
+      "connection": "${param:erp}",
+      "stream": "partner",
+      "fields": {
+        "name": {
+          "from": "name"
+        },
+        "tax_code": {
+          "from": "vat"
+        }
+      },
+      "on_delete": {
+        "flag": "inactive"
+      },
+      "lines": "x"
+    },
+    "expect": {
+      "pointer": "/lines"
+    }
+  }
+]

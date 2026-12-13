@@ -7,6 +7,21 @@ platform month a package it builds can name; a package that uses a later feature
 raises and prints), and the result of running the skills on a fresh copy of the template.
 Its `Skills dry run:` line names every skill the dry run covered, and the release check refuses a line that leaves out a skill the plugin ships.
 
+## sdk-v0.23.0
+
+configVersion: 1
+formatVersion: 1
+minPlatformVersion: 2026.10
+Skills dry run: 2026-12-11, fresh agents (sonnet) on fresh copies of the template made from this branch's SDK (a local mirror tagged sdk-v0.23.0, installed by git reference) — agentflow-app-authoring and agentflow-app-release: 2 passes (a records-mode vendor with matching; a purchase order with lines), 2 defects found and fixed; agentflow-from-draft: 2 passes (case-desk.zip, tickets.zip), init, install and build exit 0, rewritten workflows rebuild identically, 0 high, 0 medium, 6 low; agentflow-ui-module: 1 pass (a library desk, `acme/library`), build, 59 tests and typecheck pass, 0 high, 5 medium, 5 low left open (text that predates this release), browser items not checked (no browser)
+
+**A package may declare entity sources in records mode.** `config/entity_sources/<name>.json` builds into the `entity_source` kind: a connection, a stream, `mappings` from the stream's canonical source paths to the target entity's fields, `match_key` matching, `on_delete` handling (`flag` or `delete`), `lines` for child records, and `values` maps from a source's enumerated values to the target's. A reference resolves through the referenced entity's source (an entity-mode source first, else the same installation's, else the first). `sandbox check` and `build` refuse a bad connection, stream, mapping, match key, `on_delete` or `lines` claim with `source_*` codes; a null `match_key` or `lines` is refused. An entity source raises no platform month and is never exported. The authoring skill teaches the file, the canonical source paths (not the source system's own names), references, `values` and the delete choices, with an example and the pitfalls.
+
+**Dependency ranges are checked as Rust semver.** `build` reads a required package's version range the way AgentFlow does (wildcard majors, ASCII-space trimming, a missing range) and refuses one AgentFlow would refuse; the skill states the accepted forms. A required package's access level and fields are read from its entry.
+
+**A Groups field may be a routing source.** The skills teach a Groups field as the source of a workflow's routing.
+
+**Platform requirement.** A records-mode source's writes skip the target entity's record rules and stage model: the platform side ships in AgentFlow, so a package that relies on it needs a platform that has this change; `minPlatformVersion` is unchanged.
+
 ## sdk-v0.22.0
 
 configVersion: 1

@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.22.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.23.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -244,6 +244,7 @@ config/
   package-manifest.json     the manifest's own members, and configVersion
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work
   entity_extensions/<key>.json  one file per extension: fields added to an entity another package owns
+  entity_sources/<key>.json  one file per source that fills records of an entity another package owns
   memory_types/<key>.json   one file per memory type
   memory_relationships/<key>.json  one file per memory relationship
   agents/<key>.json         one file per agent
@@ -257,7 +258,7 @@ config/
 
 Workflows, triggers and entity actions are written in code (TypeScript or JavaScript modules) because a
 graph is easier to build from functions than to type as JSON. Everything else is JSON, or Markdown for a
-skill. `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` may hold only `.json` files, and
+skill. `entities/`, `entity_extensions/`, `entity_sources/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` may hold only `.json` files, and
 `skills/` only files ending in `.SKILL.md`. Dotfiles and notes (`.md` and `.txt` files) are ignored anywhere
 under `config/`, except that in `skills/` a `.md` is skill content: there only `.txt` files are notes, and a
 `.md` not named `<name>.SKILL.md` is refused like any other file
@@ -273,7 +274,7 @@ Anything else is refused rather than left out of the package unseen, naming the 
 - a file such as `config/letter.json`: `config#: letter.json is not a file the builder reads; the files are
   package-manifest.json and notes (.md, .txt)`;
 - a misnamed folder holding such a file: `config#: templates/ is not a folder the builder reads (it holds
-  templates/x.json); the folders are entities, entity_extensions, memory_types, memory_relationships, agents, skills, dashboards, document_templates, app_permissions, code and build`.
+  templates/x.json); the folders are entities, entity_extensions, entity_sources, memory_types, memory_relationships, agents, skills, dashboards, document_templates, app_permissions, code and build`.
   Names are case-sensitive on every system, so `config/Entities/` is refused too, with
   `did you mean entities/? Names are case-sensitive`;
 - one of those folder names used for a file: `config#: dashboards is a file, where the builder reads a folder`;
@@ -301,7 +302,7 @@ is replaced by the platform's sentinel for it:
 | `${app_permission:invoice_approve}` | a permission of the package, by id | `@obj:app_permission:invoice_approve` |
 | `${app_permission.key:invoice_approve}` | a permission of the package, by key, inside a visibility rule | `@obj.key:app_permission:invoice_approve` |
 
-`${dep:}` also appears in `entity_extensions/`, as a file's `extends`.
+`${dep:}` also appears in `entity_extensions/`, as a file's `extends`, and in `entity_sources/`, as a file's `entity`.
 
 The rules:
 

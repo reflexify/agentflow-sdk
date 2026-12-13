@@ -21,15 +21,20 @@ import {
 } from "./app-permissions.js";
 import { dashboardObject } from "./dashboard.js";
 import { documentTemplateObject } from "./document-template.js";
+import { checkRange } from "./dependency-range.js";
 import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles, type ObjectEntry } from "./core.js";
 import { entityObjects, entitySource, type Grant } from "./entity.js";
 import {
   checkModulePage,
   EXTENSIONS_PLATFORM,
+  entitySourceBody,
+  entitySourcesTogether,
   extensionBody,
   nameableKeysOf,
   QUERIED_BY_APP_PLATFORM,
   usesQueriedByApp,
+  type AccessEntry,
+  type EntitySourceContext,
   type PackageAccess,
 } from "./invariants.js";
 import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
@@ -172,7 +177,7 @@ export function actionInputWarnings(sections: Sections): string[] {
   });
 }
 
-export const CONFIG_FOLDERS = ["entities", "entity_extensions", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
+export const CONFIG_FOLDERS = ["entities", "entity_extensions", "entity_sources", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
 const CONFIG_FILES = ["package-manifest.json"];
 const FOLDERS = `the folders are ${CONFIG_FOLDERS.slice(0, -1).join(", ")} and ${CONFIG_FOLDERS.at(-1)}`;
 
@@ -251,7 +256,7 @@ function filesOf(configDir: string, where: string, note: (name: string) => boole
 
 const jsonStems = (
   configDir: string,
-  where: "entities" | "entity_extensions" | "memory_types" | "memory_relationships" | "agents" | "dashboards" | "document_templates" | "app_permissions",
+  where: "entities" | "entity_extensions" | "entity_sources" | "memory_types" | "memory_relationships" | "agents" | "dashboards" | "document_templates" | "app_permissions",
 ): string[] => {
   const names = filesOf(configDir, where, isNote, ".json files and notes");
   for (const name of names) if (isSkillFile(name)) refuse(where, "", `${name} is ${SKILLS_HOME}`);
@@ -282,6 +287,34 @@ function extensionObjects(configDir: string, keys: readonly string[], access: Pa
     extended.set(body.extends, key);
     return [`entity_extension:${key}`, body];
   });
+}
+
+// A required package's `access` as the builder reads it: each declared key with its level and fields. Nothing is
+// validated here (the platform verifies the form); a level other than "write" reads as "read", and fields other than
+// an array of strings as none.
+function accessOf(value: unknown): ReadonlyMap<string, AccessEntry> {
+  if (!isObject(value)) return new Map();
+  return new Map(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      {
+        access: isObject(entry) && entry.access === "write" ? "write" : "read",
+        fields: new Set(isObject(entry) && Array.isArray(entry.fields) ? entry.fields.filter((f): f is string => typeof f === "string") : []),
+      } satisfies AccessEntry,
+    ]),
+  );
+}
+
+// The entity sources of the package, each a source on an entity of a required package that the manifest's access
+// lets it write. A source is no entity: it is never among the entities, and it is never exported.
+function entitySourceObjects(configDir: string, keys: readonly string[], access: PackageAccess, ctx: EntitySourceContext): ObjectEntry[] {
+  const read = keys.map((key) => ({ stem: key, where: `entity_sources/${key}.json`, file: undefined as unknown }));
+  const objects = read.map((item): ObjectEntry => {
+    item.file = readJson(path.join(configDir, item.where));
+    return [`entity_source:${item.stem}`, entitySourceBody(item.file, item.stem, item.where, access, ctx)];
+  });
+  entitySourcesTogether(read, access, ctx);
+  return objects;
 }
 
 // The package's own entities an `exports` list names, as logical keys.
@@ -353,6 +386,7 @@ export function buildPackage(
   checkLayout(configDir);
   const entities = entityKeys(configDir, entityOrder);
   const extensions = jsonStems(configDir, "entity_extensions");
+  const entitySources = jsonStems(configDir, "entity_sources");
   const memoryTypes = jsonStems(configDir, "memory_types");
   const memoryRelationships = jsonStems(configDir, "memory_relationships");
   for (const key of memoryTypes) {
@@ -369,9 +403,14 @@ export function buildPackage(
     source.parameters.filter((p) => p.type === "connection_ref").map((p) => [p.key, { category: p.category, multiple: p.multiple === true }]),
   );
   const requiredPackages = (source.requires as { packages?: unknown } | undefined)?.packages;
+  if (Array.isArray(requiredPackages)) {
+    requiredPackages.forEach((p, i) => {
+      if (isObject(p)) checkRange(p.range, `/requires/packages/${i}/range`);
+    });
+  }
   const access: PackageAccess = new Map(
     (Array.isArray(requiredPackages) ? requiredPackages : []).flatMap((p) =>
-      typeof p?.id === "string" ? [[p.id as string, new Set(isObject(p.access) ? Object.keys(p.access) : [])] as const] : [],
+      typeof p?.id === "string" ? [[p.id as string, accessOf(p.access)] as const] : [],
     ),
   );
   const packages = new Set(access.keys());
@@ -388,6 +427,7 @@ export function buildPackage(
     grants.push(...entity.grants);
   }
   objects.push(...extensionObjects(configDir, extensions, access));
+  objects.push(...entitySourceObjects(configDir, entitySources, access, { params, connections, entities: sources, packages }));
   for (const key of memoryTypes) objects.push(memoryTypeObject(configDir, key, params));
   for (const key of memoryRelationships) objects.push(memoryRelationshipObject(configDir, key));
   const skillFiles = filesOf(configDir, "skills", isSkillNote, ".SKILL.md files and .txt notes");

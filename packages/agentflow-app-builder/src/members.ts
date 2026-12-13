@@ -43,6 +43,7 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   create_form: ["name", "description", "schema"],
 
   entity_extension: ["key", "extends", "fields", "source"],
+  entity_source: ["key", "entity", "mode", "connection", "stream", "match_key", "fields", "lines", "on_delete"],
   extension_field: ["key", "type", "label", "description", "enum_values", "recommendedSecured"],
   extension_source: ["fields"],
   enum_option: ["value", "label", "color"],

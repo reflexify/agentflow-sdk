@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.22.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.23.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -136,8 +136,9 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   newer than the deployment is `platform_too_old` at lint and `PLATFORM_TOO_OLD` at upload.
 - **`requires`**:
   - `platformCapabilities`: `[]`.
-  - `packages`: the other packages this one builds on, each `{ "id", "range", "access" }`. Leave it out when
-    there are none. See "Depending on another package" below.
+  - `packages`: the other packages this one builds on, each `{ "id", "range", "access" }`. `range` follows Rust
+    semver: comparators separated by commas, as in `">=0.2.5, <1.0.0"` (a space-separated `>=0.2.5 <1.0.0` is refused
+    at build). Leave it out when there are none. See "Depending on another package" below.
   - `entities`: the platform entities the package uses, each `{ "key", "access": "read", "fields": {} }`.
     The keys are `user`, `group` and `org_unit`. List `user` when a field refers to people, and `org_unit` when a
     field refers to units or work is assigned to units. List `group` when a field refers to Groups, and
@@ -420,8 +421,9 @@ itself will reach.
 The syntax above says how to reach another package's entities. This is how to use them. It holds for any package
 that exports entities; the parts for a sourced package and for `rfx/erp-core` follow.
 
-**Keep your own data in your own entity, pointing at the other package's record.** A dependent cannot write another
-package's records, and adds fields to one only through an extension of a sourced entity (below, and `entities.md`).
+**Keep your own data in your own entity, pointing at the other package's record.** A dependent adds fields to
+another package's record only through an extension of a sourced entity (below, and `entities.md`), and writes its
+records only with `access: write` (below), which creates and updates but never deletes.
 For data that is not in the ERP it declares its own entity with a reference to the record it is about, and holds its
 own fields there: notes, scores, approvals, anything the base package does not carry. For example, a review on each
 purchase order line:
@@ -475,15 +477,17 @@ other package's records are left alone.
   reference to it reaches the run with none of its fields, so a decision takes its default branch (`pitfalls.md`,
   "A workflow's decisions take the default branch").
 - **Writing the other package's records.** `"access": "write"` lets your package create and update records of an
-  export, and a person still needs the other package's grants to do it. Prefer your own entity unless the other
-  package means its records to be written by dependents.
+  export, never delete them: delete is never granted through `requires`. A person still needs the other package's
+  grants to do it, and the owning package's rules and stage models still apply to the write. Prefer your own entity
+  unless the other package means its records to be written by dependents.
 - **Install order.** The other package is installed first, or in the same install. Setup refuses a range it does not
   meet and an entity it does not export.
 
 **When the other package fills an entity from a synced stream** (a `source`: ERP records, CRM contacts):
 
-- Its records are written by the sync alone, so `"write"` access to it does nothing, and a plain field you added to it
-  would stay empty. A field that is filled from the ERP's custom fields is an extension (below); data that is not in
+- Its records are written by the sync alone, so `"write"` access to it does nothing for a workflow, and a plain field
+  you added to it would stay empty. To fill some of its records yourself from a stream, with an entity source, see
+  "A source on another package's entity" below. A field that is filled from the ERP's custom fields is an extension (below); data that is not in
   the ERP goes in your own entity with a reference.
 - Do not declare a second source for a stream it already maps. The platform allows it, but every record is then synced
   and stored twice and the two copies are unrelated.
@@ -523,3 +527,26 @@ connection, whose drafts are real and stay in Odoo. The release skill's `sandbox
   (in `entityOrder`, else sorted), then skills, agents, workflows (in `ORDER`), triggers, actions, dashboards.
 - `grants`: the entities' grants, then each workflow's start grants.
 - `features`: `{}`. `exports` is `[]` unless you list some.
+
+## A source on another package's entity needs write access
+
+An entity source (`entities.md`, "A source on another package's entity: fill its records") fills records of an entity
+the other package owns, so the package's `requires.packages` entry for that package must declare write access to the
+entity, with every field the source touches:
+
+```json
+{ "id": "rfx/standard", "range": "^1.0.0",
+  "access": { "entity:vendor": { "access": "write", "fields": ["name", "inactive"] } } }
+```
+
+- **`fields` lists every field the source maps** (each key of `fields`, and of `lines.fields`), **matches on**
+  (`match_key`) **or flags** (`on_delete.flag`). A key outside the list is refused at `/fields/<key>`, a `match_key`
+  item at `/match_key/<index>`, and the flag at `/on_delete/flag`.
+- **`"read"` is not enough:** an entity source whose entry is `read`, or has no entry, is refused at `/entity`. A lines
+  entity that belongs to the other package needs its own entry with `write`, listing its `parent` and every mapped field.
+- **The other package must export the entity** (`exports`, above) and have the fields. The builder has no copy of the
+  other package, so it checks your keys only against your own `fields` list; setup checks the export and the fields
+  when the admin installs. Ask the owner to export the entity, and read its entity file for the field keys.
+- **The source itself is never exported and never named in `access`:** the manifest refuses the key
+  `entity_source:<key>` in both.
+- A workflow of yours that reads these records needs the same entry to list the fields it reads; one list serves both.

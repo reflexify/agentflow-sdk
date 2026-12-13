@@ -25,7 +25,7 @@ network: in any project where `pnpm install` has run, the builder is in `node_mo
 builder from GitHub, so it needs the network:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.22.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme --no-site
 cd my-app && pnpm install && pnpm build
 ```
@@ -145,6 +145,7 @@ config/
   package-manifest.json     the manifest's own members, starting with "configVersion": 1
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work, comments, source, and whether its records are filed in a unit
   entity_extensions/<key>.json  one file per extension: fields this package adds to a required package's sourced entity, each filled from a `custom.<key>` of the ERP record
+  entity_sources/<key>.json  one file per source that fills records of a required package's entity
   agents/<key>.json         one file per agent: name, profile, access, and an optional read_limit (the entities and memory types it may read)
   memory_types/<key>.json   one file per memory type an agent learns or saves into
   memory_relationships/<key>.json  one file per memory relationship
@@ -157,7 +158,7 @@ config/
 package/                    built output: never edit it
 ```
 
-- `entities/`, `entity_extensions/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` hold only `.json` files, and `skills/` only
+- `entities/`, `entity_extensions/`, `entity_sources/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` hold only `.json` files, and `skills/` only
   `.SKILL.md` files. Any other file is refused (`entities#: notes.yaml is not a .json file`). Dotfiles and
   notes (`.md` and `.txt` files) are ignored anywhere under `config/`, except in `skills/`, where a `.md` not
   named `<name>.SKILL.md` is refused (`skills#: triage.md is not a .SKILL.md file: …`). A subfolder of notes is
@@ -228,9 +229,8 @@ The rules:
 7. **Decide where people's tasks live, and write `work`.** `work` on an entity makes each record a task people
    claim and finish; a Human step opens a task about a record inside one run. They differ in what a workflow can
    read and what can end the task: see `reference/work.md`, "A record as a task, or a Human step's task".
-7a. **Write a `source`** for an entity AgentFlow fills from a synced stream (an ERP's purchase orders, HubSpot's
-    contacts), with a `connection_ref` parameter for the connection. Its records are then read-only. See
-    `reference/entities.md`, "A source"; to add a field to another package's sourced entity, "An extension".
+7a. **Write a `source`** for an entity AgentFlow fills from a synced stream (an ERP's purchase orders, HubSpot's contacts),
+    with a `connection_ref` parameter; its records are read-only. `reference/entities.md`: "A source", "An extension", "A source on another package's entity".
 8. **Write workflows, triggers and actions** in `config/build/`, and list them in `agentflow.app.mjs`. See `reference/workflows.md`; a Notify step and the manifest's `notifications`: `reference/notifications.md`. Before you lay out a workflow's steps, read `reference/workflow-cost.md`: how many steps a run visits, and how values pass between them, decide how long it takes.
 8a. **Name an Integration step's account with a `connection_ref` parameter.** The step carries
    `connection: "${param:erp}"`, never `provider` or `externalAccountId`, which the builder refuses. Give the

@@ -84,8 +84,12 @@ The assignees:
 
 For `dynamic`:
 
-- `source`: `{ "type": "creator" }`, or `{ "type": "field", "key": "<people field>" }` (a field the entity
-  declares, not a Units field);
+- `source`: `{ "type": "creator" }`, or `{ "type": "field", "key": "<field>" }`: a field the entity declares that
+  is a reference or reference list to Users (each active person is a candidate) or to Groups (each group with an
+  active member is a group candidate, offered exactly as a `group` assignee is, so people who join it later see the
+  work too). Not a Units field, a formula or a secured field. A list gives at most 50 after duplicates are dropped;
+  past that the record stays unassigned and the `fallback` is not used. The field is read when the rule runs, so a
+  later change to it does not move work already started;
 - `relation`: `{ "type": "direct" }`, or `{ "type": "manager", "levels": 1 }` to `5` (a manager needs a single
   reference to Users);
 - `fallback`: up to 50 `user`, `group` or `unit` assignees, for when the source gives no one.

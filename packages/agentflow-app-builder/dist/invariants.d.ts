@@ -11,7 +11,12 @@ export interface ConnectionParameter {
     multiple?: boolean;
 }
 export type Connections = ReadonlyMap<string, ConnectionParameter>;
-export type PackageAccess = ReadonlyMap<string, ReadonlySet<string>>;
+export interface AccessEntry {
+    access: "read" | "write";
+    fields: ReadonlySet<string>;
+}
+export type PackageAccess = ReadonlyMap<string, ReadonlyMap<string, AccessEntry>>;
+export declare function writeAccessOf(access: PackageAccess, packageId: string, entityKey: string): AccessEntry | undefined;
 declare const USES: {
     readonly email_step: {
         readonly place: "an Email step";
@@ -65,6 +70,22 @@ export declare const EXTENSIONS_PLATFORM = "2026.11";
 export declare const QUERIED_BY_APP_PLATFORM = "2027.01";
 export declare const usesQueriedByApp: (file: EntitySource) => boolean;
 export declare function extensionBody(file: unknown, stem: string, where: string, access: PackageAccess): Json;
+export interface EntitySourceContext {
+    params: Map<string, string>;
+    connections: Connections;
+    entities: Map<string, EntitySource>;
+    packages: ReadonlySet<string>;
+}
+export declare function entitySourceBody(file: unknown, stem: string, where: string, access: PackageAccess, ctx: EntitySourceContext): Json;
+export interface EntitySourcesClaimed {
+    targets: Set<string>;
+    linesTaken: Set<string>;
+}
+export declare function entitySourcesTogether(sources: readonly {
+    stem: string;
+    file: unknown;
+    where: string;
+}[], access: PackageAccess, ctx: EntitySourceContext): void;
 export declare function checkModulePage(file: EntitySource, hasUi: boolean, where: string): void;
 export declare function grantRecordScope(file: EntitySource, entities: Map<string, EntitySource>, where: string, operation: string, scope: unknown, pointer: string): unknown;
 export {};

@@ -3141,6 +3141,7 @@ export interface components {
         AppAttentionParkedDto: {
             /** @description The failure code the record last had. */
             code: string;
+            detail?: null | components["schemas"]["AppParkedDetailDto"];
             key: string;
             /** Format: date-time */
             parked_at: string;
@@ -3549,6 +3550,19 @@ export interface components {
              * @description The installation's revision this listing was read at.
              */
             revision: number;
+        };
+        /**
+         * @description The records a parked version's failure names. Ids only, never text a
+         *     provider sent.
+         */
+        AppParkedDetailDto: {
+            /**
+             * Format: uuid
+             * @description `key_taken`: the record that already holds the key, when known.
+             */
+            record_id?: string | null;
+            /** @description `match_ambiguous`: the records the version could be linked to. */
+            record_ids?: string[];
         };
         /**
          * @description One retired object, with what the organization's own delete of it is
@@ -8180,6 +8194,12 @@ export interface components {
             create: components["schemas"]["ChildCreate"][];
             delete: boolean;
             rules?: null | components["schemas"]["RecordCapabilityRules"];
+            /**
+             * @description A records-mode source's identity names this record, whatever the
+             *     source's state: it is written only by the mapping job, and `update`
+             *     and `delete` say no for as long as that holds.
+             */
+            synced: boolean;
             update: boolean;
             work?: null | components["schemas"]["WorkViewer"];
         };

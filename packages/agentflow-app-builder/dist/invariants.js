@@ -37,6 +37,12 @@ const GOVERNING = ["rules", "stage_model", "work", "document", "create_form"];
 const DATE_UNITS = ["days", "weeks", "months", "years"];
 const CATEGORIES = ["none", "active", "waiting", "done", "cancelled"];
 const PRIORITIES = ["urgent", "high", "normal", "low"];
+// The entry of a required package's entity that declares write access, or undefined: the entity is not declared,
+// or only for reading. `entityKey` is the entity's key, or its logical key `entity:<key>`.
+export function writeAccessOf(access, packageId, entityKey) {
+    const entry = access.get(packageId)?.get(entityKey.startsWith("entity:") ? entityKey : `entity:${entityKey}`);
+    return entry?.access === "write" ? entry : undefined;
+}
 // The categories of connection each place a connection parameter is bound can be served by, and whether it takes a
 // set of connections: a trigger listens to every connection of one, and a Message step replies through its thread's
 // own connection or sends through the one of them that can.
@@ -161,6 +167,11 @@ class Invariants {
     connections;
     packages;
     assignable;
+    // Set while an entity source is checked: the references it maps read through its own connection, which no entity
+    // of the package has as its own. `owner` is that connection once the whole package is judged, and undefined while
+    // the body alone is.
+    entitySourceMode = false;
+    owner;
     constructor(file, params, entities, where, connections = new Map(), packages = new Set()) {
         this.file = file;
         this.params = params;
@@ -532,6 +543,17 @@ class Invariants {
             this.mappingShape(mapping, at(pointer, key));
         }
     }
+    // The lines of a source as the package's object schema reads them.
+    linesShape(value, linesAt) {
+        const lines = this.object(value, linesAt, CONFIG_MEMBERS.source_lines);
+        this.required(lines, ["entity", "from", "key", "parent", "fields"], linesAt);
+        this.sourceEntity(lines.entity, at(linesAt, "entity"));
+        this.sourcePath(lines.from, at(linesAt, "from"));
+        this.sourceParts(lines.key, at(linesAt, "key"));
+        this.sourceKey(lines.parent, at(linesAt, "parent"));
+        this.fieldsShape(lines.fields, at(linesAt, "fields"));
+        return lines;
+    }
     // The source as the package's object schema reads it.
     sourceShape(value, pointer) {
         const source = this.object(value, pointer, CONFIG_MEMBERS.source);
@@ -543,16 +565,8 @@ class Invariants {
             this.fail(at(pointer, "stream"), "a stream name: lower-case letters, digits and underscores, from a letter");
         }
         this.fieldsShape(source.fields, at(pointer, "fields"));
-        if ("lines" in source) {
-            const linesAt = at(pointer, "lines");
-            const lines = this.object(source.lines, linesAt, CONFIG_MEMBERS.source_lines);
-            this.required(lines, ["entity", "from", "key", "parent", "fields"], linesAt);
-            this.sourceEntity(lines.entity, at(linesAt, "entity"));
-            this.sourcePath(lines.from, at(linesAt, "from"));
-            this.sourceParts(lines.key, at(linesAt, "key"));
-            this.sourceKey(lines.parent, at(linesAt, "parent"));
-            this.fieldsShape(lines.fields, at(linesAt, "fields"));
-        }
+        if ("lines" in source)
+            this.linesShape(source.lines, at(pointer, "lines"));
         const onDeleteAt = at(pointer, "on_delete");
         if (source.on_delete !== "delete") {
             if (!isObject(source.on_delete))
@@ -639,7 +653,12 @@ class Invariants {
             if (field.required === true)
                 this.fail(pointer, `${key} is required, and a source writes a reference after its record`);
         }
-        if (target !== undefined && this.connectionOf(target) !== this.connectionOf(this.file.key)) {
+        if (this.entitySourceMode) {
+            if (target !== undefined && this.owner !== undefined && this.connectionOf(target) !== this.owner) {
+                this.fail(refAt, `${target} is not read through the same connection as the source`);
+            }
+        }
+        else if (target !== undefined && this.connectionOf(target) !== this.connectionOf(this.file.key)) {
             this.fail(refAt, `${target} is not read through the same connection as ${this.file.key}`);
         }
         if (hasParent)
@@ -806,6 +825,138 @@ class Invariants {
             if (!Object.hasOwn(mappings, key))
                 this.fail(at(fieldsAt, i), `${key} has no mapping in source.fields`);
         });
+    }
+    // The entity an entity source writes: an export of a required package whose `requires.packages` entry declares
+    // write access to it. Returns that access entry, which lists the fields the source may write.
+    entitySourceTarget(value, pointer, access) {
+        const match = typeof value === "string" ? DEP_REFERENCE.exec(value) : null;
+        if (match === null)
+            this.fail(pointer, "must be a ${dep:package#entity:key} of a required package");
+        const [, id, entity] = match;
+        if (!access.has(id))
+            this.fail(pointer, `${id} is not in the manifest's requires.packages`);
+        const declared = access.get(id).get(`entity:${entity}`);
+        if (declared === undefined)
+            this.fail(pointer, `${id} declares no access to entity:${entity} in requires.packages`);
+        return writeAccessOf(access, id, entity) ?? this.fail(pointer, `${id} declares only read access to entity:${entity}: a source needs write`);
+    }
+    // The match key is optional: no key, no matching. Documents are never matched, so a source with lines carries none.
+    // A key field is one the access lists and the source writes, or the key could never be whole.
+    entitySourceMatchKey(source, target) {
+        const value = source.match_key;
+        if (value === undefined)
+            return;
+        if (!Array.isArray(value) || value.length === 0 || source.lines !== undefined) {
+            this.fail("/match_key", "a non-empty list of fields, on a source without lines");
+        }
+        const mapped = source.fields;
+        const taken = new Set();
+        value.forEach((field, i) => {
+            const here = at("/match_key", i);
+            if (typeof field !== "string" || !target.fields.has(field))
+                this.fail(here, `${named(field)} is not a field the access to the target lists`);
+            if (!Object.hasOwn(mapped, field))
+                this.fail(here, `${field} is not mapped in fields`);
+            if (taken.has(field))
+                this.fail(here, `${field} is already in the match key`);
+            taken.add(field);
+        });
+    }
+    // The lines of an entity source: a lines entity of the package or of a required package, read from the record
+    // and not from its parent. With the whole package in view (`together`) the lines entity is also judged: an own one
+    // is backed by a reference to the target, has no source of its own and is filled once; a required package's is
+    // written as the target is, with write access and only the fields that access lists, and is filled once.
+    entitySourceLines(lines, together) {
+        const own = this.entityRef(lines.entity);
+        const dependency = this.depRef(lines.entity);
+        if (own === undefined && dependency === undefined)
+            this.fail("/lines/entity", `${named(lines.entity)} is not an entity of the package or of a required package`);
+        if (readsParent(lines.from))
+            this.fail("/lines/from", "a list of lines is read from the record, not from its parent");
+        this.sourceMappings(lines.fields, together === undefined ? undefined : own, "/lines/fields", true);
+    }
+    // What the lines of an entity source claim, judged after the source's own checks, as core judges them.
+    entitySourceClaims(lines, entity, access, together) {
+        const own = this.entityRef(lines.entity);
+        const token = lines.entity;
+        if (own !== undefined) {
+            if (isObject(this.entityFile(own)?.source) || !claim(together.linesTaken, token)) {
+                this.fail("/lines/entity", `${own} is already filled by a source, so it is no lines entity of this one`);
+            }
+            const parent = this.declared(own).get(lines.parent);
+            if (parent?.type !== "reference" || parent.target_entity_id !== entity) {
+                this.fail("/lines/parent", `${named(lines.parent)} is not a reference from ${own} to ${entity}`);
+            }
+            return;
+        }
+        const [, id, key] = DEP_REFERENCE.exec(token);
+        const listed = writeAccessOf(access, id, key);
+        if (listed === undefined)
+            this.fail("/lines/entity", `${id} declares no write access to entity:${key} in requires.packages`);
+        if (typeof lines.parent !== "string" || !listed.fields.has(lines.parent)) {
+            this.fail("/lines/parent", `${named(lines.parent)} is not a field the access to ${key} lists`);
+        }
+        for (const field of Object.keys(lines.fields)) {
+            if (!listed.fields.has(field))
+                this.fail(at("/lines/fields", field), `${field} is not a field the access to ${key} lists`);
+        }
+        if (!claim(together.linesTaken, token))
+            this.fail("/lines/entity", `${key} is already filled by another source`);
+    }
+    // What the source does when the record is gone from the other system: "delete", or set one field of the target.
+    // The flag must be a boolean field of the target, which the builder cannot see: the skill says so.
+    entitySourceOnDelete(value, target) {
+        if (value === "delete")
+            return;
+        if (!isObject(value))
+            this.fail("/on_delete", `"delete" or {"flag": a boolean field of the target}`);
+        if (!("flag" in value))
+            this.fail("/on_delete", `"delete" or {"flag": a boolean field of the target}`);
+        if (Object.keys(value).length !== 1)
+            this.fail(at("/on_delete", "flag"), "the only member of on_delete is flag");
+        if (typeof value.flag !== "string" || !target.fields.has(value.flag)) {
+            this.fail(at("/on_delete", "flag"), `${named(value.flag)} is not a field the access to the target lists`);
+        }
+    }
+    // A source on another package's entity (`config/entity_sources/<key>.json`) as the platform's package
+    // verification reads it, in the order it reads: closed members, the key, the target, the mode and then the rest.
+    // `together` is set when the whole package is judged: the check then also reads the entities the source maps.
+    entitySourceShape(value, stem, access, together) {
+        this.entitySourceMode = true;
+        const source = this.object(value, "", CONFIG_MEMBERS.entity_source);
+        this.missing(source, ["key", "entity", "mode", "connection", "stream", "fields", "on_delete"], "");
+        if (typeof source.key !== "string" || !KEY.test(source.key))
+            this.fail("/key", "not a key");
+        if (source.key !== stem)
+            this.fail("/key", `is ${source.key}, not ${stem}`);
+        const target = this.entitySourceTarget(source.entity, "/entity", access);
+        if (together !== undefined && !claim(together.targets, source.entity)) {
+            this.fail("/entity", `${source.entity} is already the target of another entity source of the package`);
+        }
+        if (source.mode !== "records")
+            this.fail("/mode", `must be "records"`);
+        this.parameter(source.connection, "connection_ref", "/connection");
+        const connection = PARAM.exec(source.connection)[1];
+        checkConnectionUse(this.connections, "source", connection, this.where, "/connection");
+        if (typeof source.stream !== "string" || !STREAM.test(source.stream)) {
+            this.fail("/stream", "a stream name: lower-case letters, digits and underscores, from a letter");
+        }
+        this.fieldsShape(source.fields, "/fields");
+        for (const key of Object.keys(source.fields)) {
+            if (!target.fields.has(key))
+                this.fail(at("/fields", key), `${key} is not a field the access to the target lists`);
+        }
+        this.entitySourceMatchKey(source, target);
+        if (together !== undefined)
+            this.owner = source.connection;
+        this.sourceMappings(source.fields, undefined, "/fields", false);
+        const lines = source.lines === undefined ? undefined : this.linesShape(source.lines, "/lines");
+        if (lines !== undefined)
+            this.entitySourceLines(lines, together);
+        this.entitySourceOnDelete(source.on_delete, target);
+        if (lines !== undefined && together !== undefined)
+            this.entitySourceClaims(lines, source.entity, access, together);
+        return source;
     }
     // The source an entity is synced from, as the platform's package verification reads it. The returned value is
     // not translated.
@@ -1215,6 +1366,31 @@ export const usesQueriedByApp = (file) => (Array.isArray(file.fields) ? file.fie
 export function extensionBody(file, stem, where, access) {
     new Invariants({ key: stem, fields: [] }, new Map(), new Map(), where).extensionShape(file, stem, access);
     return translate(file, where, "");
+}
+// An entity source body, checked as the platform's package verification checks it and translated: its target
+// comes back as a `@dep:` sentinel and its connection as a `@param:` one. `stem` is the file's name without
+// `.json`, which the source's key must be.
+export function entitySourceBody(file, stem, where, access, ctx) {
+    new Invariants({ key: "", fields: [] }, ctx.params, ctx.entities, where, ctx.connections, ctx.packages).entitySourceShape(file, stem, access);
+    return translate(file, where, "");
+}
+// Adds a claim to the set, and says whether nobody had made it before.
+const claim = (claimed, token) => {
+    const free = !claimed.has(token);
+    claimed.add(token);
+    return free;
+};
+// What the package's entity sources claim together, judged once every body is shaped and in the order of their
+// files: each source is checked again with the package's entities in view. `sources` holds each source's file stem
+// and body as the author wrote it.
+export function entitySourcesTogether(sources, access, ctx) {
+    const claimed = {
+        targets: new Set(),
+        linesTaken: new Set([...ctx.entities.values()].flatMap((entity) => isObject(entity.source) && isObject(entity.source.lines) && typeof entity.source.lines.entity === "string" ? [entity.source.lines.entity] : [])),
+    };
+    for (const { stem, file, where } of sources) {
+        new Invariants({ key: "", fields: [] }, ctx.params, ctx.entities, where, ctx.connections, ctx.packages).entitySourceShape(file, stem, access, claimed);
+    }
 }
 // Refuses an entity's work.module_page in a package without ui.
 export function checkModulePage(file, hasUi, where) {

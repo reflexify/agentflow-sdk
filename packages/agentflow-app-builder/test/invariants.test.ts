@@ -754,7 +754,11 @@ describe("a field the app queries", () => {
 // record the target holds.
 describe("an entity extension", () => {
   type Extension = Record<string, any>;
-  const access: PackageAccess = new Map([["rfx/erp-core", new Set(["entity:vendor", "entity:item"])], ["acme/other", new Set<string>()]]);
+  const read = { access: "read" as const, fields: new Set<string>() };
+  const access: PackageAccess = new Map([
+    ["rfx/erp-core", new Map([["entity:vendor", read], ["entity:item", read]])],
+    ["acme/other", new Map()],
+  ]);
   const where = "entity_extensions/vendor_risk.json";
 
   const extension = (): Extension => ({
