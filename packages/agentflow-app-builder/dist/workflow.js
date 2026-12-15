@@ -2411,6 +2411,11 @@ const OVERRIDABLE = ["budget", "maxIterations", "temperature", "reasoningEffort"
 // step that uses an agent has memory to recall (agent.memory_needs_agent).
 function checkAgentSource(node, where, parameters) {
     const p = node.parameters;
+    // The server refuses any `sources` that is not an empty array (carried.rs agent_document_scope_misplaced).
+    const misplaced = isObject(p.documentScope) && Object.hasOwn(p.documentScope, "sources") && !(Array.isArray(p.documentScope.sources) && p.documentScope.sources.length === 0);
+    if (misplaced) {
+        refuse(where, at(parameters, "documentScope"), `step ${String(node.id)} names its own documentScope, which AgentFlow's lint refuses (agent_document_scope_misplaced): the documents an agent searches are declared on the agent, in its document_scope member (agents/<key>.json), and the step uses that agent with agentRef`);
+    }
     if (p.agentRef != null) {
         for (const [member, set] of INLINE_PROFILE) {
             if (!set(p[member]))

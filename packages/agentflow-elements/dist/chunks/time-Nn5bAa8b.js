@@ -1,4 +1,4 @@
-import { r as e } from "./text-BhqjcOyG.js";
+import { r as e } from "./text-D9yh4PkG.js";
 //#region src/kit/time.ts
 var t = [
 	["year", 31536e3],

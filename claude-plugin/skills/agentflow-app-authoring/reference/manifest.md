@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.23.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.24.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -116,6 +116,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | the channel thread's new names: a Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's `output.channel_thread_id` or `output.channel`, a `message.*` trigger's `properties.channel_thread_id`; the thread a new one continues, `trigger.continues_channel_thread_id` (`trigger.events[i].` too) or a `message.*` trigger's `properties.continues_channel_thread_id` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | a `connection_ref` parameter with `"multiple": true` (a set of connections) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | a `connected_app` trigger on `message.thread_closed` (a conversation's close) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an agent's `document_scope` (a source on any entity) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | an app permission (`config/app_permissions/<key>.json`) or `suggestedRoles`, and so anything that names one (a Human step's permission candidate, a start access); an entity grant to a permission, `audiencePermissions`, a view's `audience`, a field's `recommendedReaders`, a rule or stage move testing `holds_permission` or `is_app_run` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles

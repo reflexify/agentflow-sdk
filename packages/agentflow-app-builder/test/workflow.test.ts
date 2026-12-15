@@ -1084,6 +1084,14 @@ describe("a step's connection is a parameter", () => {
       "workflow.sender.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write workflow.sender.channel_thread_id",
     );
   });
+  it("refuses an Agent step's own documentScope unless its sources are an empty list", () => {
+    const ask = (documentScope: unknown) =>
+      node("ask", "Ask", "agent", { promptTemplate: "Answer.", agentRef: { agentId: "${agent:helper}" }, documentScope });
+    for (const scope of [{ sources: [{ entity: "${entity:note}" }] }, { sources: null }, { sources: {} }]) {
+      expect(build(ask(scope)), JSON.stringify(scope)).toThrow("step ask names its own documentScope");
+    }
+    expect(build(ask({ sources: [] }))).not.toThrow();
+  });
   it("refuses an Agent step that names an agent and carries a profile of its own, or recalls memory with no agent", () => {
     const ask = (parameters: Record<string, unknown>) => node("ask", "Ask", "agent", { promptTemplate: "Answer.", ...parameters });
     const agentRef = { agentId: "${agent:helper}" };

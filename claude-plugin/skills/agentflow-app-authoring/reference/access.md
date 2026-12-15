@@ -159,10 +159,9 @@ suggest a role that carries it with the platform permissions its grants need, an
 The upgrade's plan says the group's grant is *carried*: the installation keeps the group's rows on that entity, which
 grant exactly what they did, beside the new grant, so nobody loses access when the release activates. The plan's
 review shows the carried grants before the administrator approves, and needs attention lists them until an
-administrator gives the role and drops each one; nothing drops one on its own. The installed app's page does not show
-carried grants yet: an administrator lists them through `GET /admin/app-installations/{id}/carried` (its `grants`) and
-drops one through `DELETE /admin/app-installations/{id}/carried/entity_grant/{grant_id}`. Carried grants stay through
-a detach and a reattach; only undoing the install removes them. A later release that grants the same group on that
+administrator gives the role and drops each one; nothing drops one on its own. The installed app's page shows each
+carried grant and drops it, on an installed app as on a detached one; on an installed app it also shows the permissions
+that replace the grant and how many hold them (a detached app grants none, since detach removes its permission grants). Carried grants stay through a detach and a reattach; only undoing the install removes them. A later release that grants the same group on that
 entity again makes its row an ordinary grant.
 
 - Only a group grant the release no longer declares is carried, and only on an entity where the same release grants

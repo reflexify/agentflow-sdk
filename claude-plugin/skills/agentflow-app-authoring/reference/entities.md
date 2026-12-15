@@ -20,6 +20,7 @@ Access, rules, stage models and work have their own reference files; `source` an
 | `conversation` | declares the entity a conversation (below); write `null` for any other entity |
 | `rules`, `stage_model` | see `rules-and-stages.md` |
 | `work` | see `work.md` |
+| `document` | `{ "extract_fields"?, "context_fields"? }`: each record holds one file that AgentFlow reads; see `work.md`, "`document`: one file per record, read for you" |
 | `source` | fills the entity from a synced stream; its records are then read-only (below) |
 | `requires_unit_classification` | `true` files every record in an organizational unit: the platform adds a read-only `unit` field, and a grant may scope to a person's unit (below, "Records filed in a unit"). A boolean; anything else is refused at `/requires_unit_classification` |
 

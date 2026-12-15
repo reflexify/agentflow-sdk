@@ -41,7 +41,10 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    Admin -> Roles, the role, "Installed apps' permissions" (<permission label>: <who>), or create the suggested roles
    <role labels>. Nobody holds them after the install, so until then <workflow> starts only for <group labels>, its
    <step> goes to <fallback group label>, and <action> shows to nobody.
-   <If an Agent step recalls knowledge:> Please give the agent <agent name> its documents: Admin -> Agents, <agent name>,
+   <If an agent declares chat_enabled:> People chat with <agent name> only while the organization's AI mode is on:
+   please turn it on if it is off. Until then the agent is not offered in chat.
+   <Only if an agent should read documents beyond its document_scope (one with only a scope needs none):>
+   Please give the agent <agent name> its documents: Admin -> Agents, <agent name>,
    the Knowledge tab, add <which documents>, and once each has finished indexing, Publish. Until then it answers from nothing. Publish it again after a
    document is indexed again: it reads the documents as they were when it was published.
    <If one launch may loop over more than 1,000 folders or files:> Please ask the deployment's operator to set
@@ -90,13 +93,14 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
   A permission the package grants an entity to also needs its holders to have the platform permissions those grants
   use (`entity.read`, `entity.write`) through a role; say which, or point to the suggested role that carries them.
   An upgrade that moved a group's grants to a permission keeps the group's access, carried, until the admin drops it:
-  ask them to give the roles first. The plan's review and needs attention list the carried grants, but the installed
-  app's page does not show them yet, so name the routes: `GET /admin/app-installations/{id}/carried` lists them and
-  `DELETE /admin/app-installations/{id}/carried/entity_grant/{grant_id}` drops one. They stay through a detach and a
-  reattach; only undoing the install removes them.
+  ask them to give the roles first. The plan's review and needs attention list the carried grants, and the installed
+  app's page shows them under "Carried access" and drops each one there. They stay through a detach and a reattach;
+  only undoing the install removes them.
 - **The agent's documents.** A package's agent carries no knowledge documents (`lint`'s `agent_profile_knowledge`),
-  so an Agent step's `knowledge` block recalls nothing until the organization adds documents to the installed agent
-  and publishes it. An upgrade keeps what they published. `sandbox.json` cannot add documents either.
+  so an Agent step's `knowledge` block recalls nothing from uploaded documents until the organization adds them to the
+  installed agent and publishes it. This is only for documents beyond the agent's `document_scope`: a scope that names the
+  package's entities searches those records' files with nothing added, and a step recalls from both kinds.
+  An upgrade keeps what they published. `sandbox.json` cannot add documents either.
 - **An operator's setting.** `FOREACH_FAN_OUT_MAX` belongs to whoever runs the deployment, not to the organization, and
   neither the package nor `lint` can raise it or see it. The API checks a launch against it and each worker holds the
   loop to it: raised on the API alone, a launch passes and its loop step then fails; raised on the workers alone, the

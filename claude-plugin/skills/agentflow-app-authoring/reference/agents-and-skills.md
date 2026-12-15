@@ -6,7 +6,7 @@ model asks for it, or put in every call.
 ## An agent: `config/agents/<key>.json`
 
 `key` equals the file name. The other members are carried to the `agent:<key>` object with references
-translated: `name`, `description`, `profile`, `access` and `read_limit`.
+translated: `name`, `description`, `chat_enabled`, `profile`, `access`, `read_limit` and `document_scope`.
 
 - `profile.systemPrompt`: the agent's instructions.
 - `profile.skills`: the skills it carries, each `{ "skillId": "${skill:<name>}", "activation": "on_demand" }` or
@@ -257,6 +257,79 @@ held then, so nothing is re-derived later.
   step is `human`, an Integration, SQL or Webhook step is `integration`, and every other step (a Code step among them)
   is `workflow`. Anything else is `workflow` too: a literal, a template over several steps, `input.`, `vars.`,
   `trigger.` or `subject.`.
+
+### Offering the agent in chat
+
+`"chat_enabled": true` on the agent file switches chat on when the release installs (AgentFlow publishes the agent, then
+sets its chat switch). `build` refuses a value that is not `true` or `false`; left out, the agent is not offered in chat, and
+it needs no platform month of its own.
+
+- **Who sees it:** whoever its `access` admits. The picker lists each active, chat-enabled agent the person may use, and a message to
+  one they may not use is refused as if it did not exist. Restricted access reaches only the groups named.
+- **Where staff find it:** where a conversation is started, the assistant is the default and an agent is chosen
+  before the first message: a labelled row on the landing page, the title of the docked panel while no conversation is
+  open, and a chip in Home's chat bar whose menu lists the assistant and each agent with its description. The agent
+  cannot be changed once the conversation exists. Conversations with agents need the organization's AI mode.
+- **With a `document_scope`** the chat's document tools run as the person chatting, held to their access and the agent's
+  `read_limit` ("Searching the documents of records", below).
+- **An upgrade** keeps a chat switch the organization changed; a release that changes it while the organization left it
+  alone sets it. If the release also changes the agent, the plan reports a conflict.
+
+## Searching the documents of records: `document_scope`
+
+An entity that declares `document` (`work.md`) gives each record one file read into passages. An agent whose
+`document_scope` names the entity searches those passages: `search_passages` finds them by meaning and words,
+`read_file` and `search_in_file` open a file from a result's handle. In a chat the tools run as the person chatting,
+in an Agent step as the run. An agent with no scope binds none of the three. Needs platform `2028.02`, which `build`
+raises `minPlatformVersion` to (`manifest.md`).
+
+```json
+{
+  "key": "legal_helper",
+  "name": "Legal helper",
+  "profile": { "systemPrompt": "Answer from the documents, cite the page.", "model": "${param:model}" },
+  "document_scope": {
+    "sources": [
+      { "entity": "${entity:legal_doc}", "filters": [{ "field_key": "status", "op": "eq", "values": ["effective"] }] }
+    ]
+  }
+}
+```
+
+- `sources` is a list of at most 200. A source is an `entity` and optional `filters`; no filters means every record.
+  A source is `${entity:<key>}` of the package's own entity, or a dependency entity (`${dep:...#entity:<key>}`);
+  the built-in directories (users, groups, units) are refused. There is no member for record
+  ids: ids differ per organization, so a package names records only by filters.
+- A filter is `{ field_key, op, values? }`. `op` is one of `eq`, `in`, `between`, `is_empty`; passage search runs no
+  other. On a source over the package's own entity, `build` also refuses an entity that is not in the package or declares
+  no `document`, a field the entity does not declare, and a reference or
+  reference_list field compared by anything but `eq` with one value or `in` with at least one. A source over a required or
+  dependency entity gets the operator check only: its fields and contract are not known to the package.
+- **It only narrows.** The reader must already be able to read the records: the tools are held to the agent's
+  `read_limit` (a source on an entity the limit leaves out is kept and marked on the agent's page, and finds nothing until the limit allows it) and to the person's or
+  the run's own access.
+- **Where it is written.** Only as the agent's `document_scope`. `build` refuses `profile.documentScope` on an agent and an
+  Agent step's own `documentScope`, as lint does (`agent_document_scope_misplaced`).
+- **The organization may add sources** after installing; they stay on upgrade. The package's sources are rewritten at each
+  upgrade, so an organization that edits or removes one customizes the agent and may meet a conflict when the release
+  changes the sources.
+- An Agent step's `knowledge` block recalls from the same scope (`workflows.md`, "Agent steps that recall knowledge").
+- When the index cannot answer (no search engine, index building, model down, index busy) the search tool answers `documents_unavailable`
+  rather than an empty list.
+
+Which to use for a file's text:
+
+- `document_scope`: the agent answers from the files of records of the package, across many records, with the file's
+  fields filtering which records count.
+- a `knowledge` block over uploaded knowledge documents: a package's agent carries none (`agent_profile_knowledge`), so
+  the organization uploads them after installing; the scope's passages never reach `knowledge_search`.
+- an **Extract Text step** (`steps.md`): a workflow needs one file's text at one point of a run.
+
+**Summarising the file of the record a step runs on.** An Agent step's prompt reads files itself: write
+`{{ subject.record.document_file }}` (or `{{ content(subject.record.document_file) }}`) in the `promptTemplate` and the
+model gets that file's text (`workflows.md`, "A file's text"). Use an Extract Text step on the file only when you want the
+page count, an `onOversize` cap, or one read shared by several steps (`steps.md`). The agent's document tools cannot be
+pointed at one record: `document_scope` is for searching across records.
 
 ## A skill: `config/skills/<file>.SKILL.md`
 

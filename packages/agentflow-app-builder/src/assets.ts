@@ -1,6 +1,7 @@
 import path from "node:path";
 import { at, clip, isObject, onlyMembers, readEmbeddedText, readJson, refuse, translate, type ObjectEntry } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
+import { documentScopeOf } from "./document-scope.js";
 import { memoryReferences, memorySaveOf } from "./memory.js";
 
 const FRONTMATTER_LINE = new RegExp(`^(${CONFIG_MEMBERS.skill_frontmatter!.join("|")}): (\\S.*?)\\s*$`);
@@ -18,7 +19,17 @@ export function agentObject(configDir: string, key: string): ObjectEntry {
       "an agent of the package carries no workflow tools: AgentFlow drops them at install, and the organization gives the installed agent its own. To offer the package's workflows as tools, put workflowTools on an Agent step that names no agent and carries its own systemPrompt and model",
     );
   }
-  const body = translate(rest, where, "", { memorySave: memorySaveOf }) as Record<string, unknown>;
+  if (isObject(rest.profile) && Object.hasOwn(rest.profile, "documentScope")) {
+    refuse(
+      where,
+      "/profile/documentScope",
+      "an agent of the package states the documents it searches in its own document_scope member, not in the profile: write { \"document_scope\": { \"sources\": [{ \"entity\": \"${entity:<key>}\", \"filters\": [...] }] } }",
+    );
+  }
+  if (rest.chat_enabled !== undefined && typeof rest.chat_enabled !== "boolean") {
+    refuse(where, "/chat_enabled", "must be true or false: true offers the agent in chat");
+  }
+  const body = translate(rest, where, "", { memorySave: memorySaveOf, document_scope: documentScopeOf }) as Record<string, unknown>;
   if (body.read_limit !== undefined) readLimit(body.read_limit, where);
   return [`agent:${key}`, body];
 }

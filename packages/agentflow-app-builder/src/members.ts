@@ -66,7 +66,10 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   destination_unit: ["from", "unit"],
   action_body: ["workflow_id", "label", "key", "scope", "mode", "visible_when", "input_map", "tone", "icon"],
 
-  agent: ["key", "name", "description", "profile", "access", "read_limit"],
+  agent: ["key", "name", "description", "chat_enabled", "profile", "access", "read_limit", "document_scope"],
+  document_scope: ["sources"],
+  document_scope_source: ["entity", "filters"],
+  document_scope_filter: ["field_key", "op", "values"],
   read_limit: ["entities", "memory_types"],
   read_limit_entity: ["entity", "operations"],
   memory_type: [

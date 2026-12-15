@@ -1,0 +1,1 @@
+{"version":3,"file":"document-scope.d.ts","sourceRoot":"","sources":["../src/document-scope.ts"],"names":[],"mappings":"AAAA,OAAO,EAAoE,KAAK,WAAW,EAAE,MAAM,WAAW,CAAC;AAU/G,eAAO,MAAM,kBAAkB,SAAU,OAAO,KAAG,OACsF,CAAC;AAI1I,wBAAgB,eAAe,CAAC,KAAK,EAAE,OAAO,EAAE,KAAK,EAAE,MAAM,EAAE,IAAI,EAAE,MAAM,GAAG,OAAO,CAmCpF;AAKD,wBAAgB,mBAAmB,CAAC,OAAO,EAAE,WAAW,EAAE,GAAG,IAAI,CAiChE"}

@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.23.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.24.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.24.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -809,11 +809,20 @@ same month. Typed keys leave permissions out.
 
 `agents/<key>.json` holds the agent's `key`, which must equal the file name, and any other members, which
 are carried to the `agent:<key>` object with references translated. An agent usually carries `name`,
-`description`, `profile` (`systemPrompt`, `skills`, `model`), `access` and `read_limit`; the platform defines them.
+`description`, `chat_enabled`, `profile` (`systemPrompt`, `skills`, `model`), `access`, `read_limit` and `document_scope`; the platform defines them.
+`chat_enabled` is `true` or `false` (the builder refuses anything else): `true` offers the agent in chat to whoever its `access` admits.
 
 `read_limit` is the records the agent may read: `{ "entities": [{ "entity": "${entity:ticket}", "operations": ["read", "list"] }] }`.
 The builder refuses an entity that is not a `${entity:<key>}` reference, an entity named twice, an `operations` list that
 is empty, repeats or names anything but `read` and `list`, and any other member at either level.
+
+`document_scope` is the records whose documents the agent searches: `{ "sources": [{ "entity": "${entity:legal_doc}", "filters": [{ "field_key": "status", "op": "eq", "values": ["effective"] }] }] }`.
+The builder refuses more than 200 sources, a source member other than `entity` and `filters` (a record ids member among
+them), a filter member other than `field_key`, `op` and `values`, an `op` other than `eq`, `in`, `between` and `is_empty`,
+and a people entity (a source is the package's own `${entity:<key>}` or a `${dep:...#entity:<key>}`). For a source over the package's own entity it also refuses an entity that is absent or declares no
+`document`, a field the entity does not declare, and a reference field not compared by `eq` with one
+value or `in` with some. It refuses `profile.documentScope` on an agent and an Agent step's own `documentScope`. A
+package with a source needs platform `2028.02` (`DOCUMENT_SCOPE_PLATFORM`), which the build raises `minPlatformVersion` to.
 
 A `read_limit` may also list `memory_types` (`["${memory_type:known_issue}"]`), the package's own memory types the agent
 may read, and `profile.memorySave` names the types and relationships it saves into; the limit must cover every type it

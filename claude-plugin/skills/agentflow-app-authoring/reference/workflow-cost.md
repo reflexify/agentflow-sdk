@@ -106,6 +106,11 @@ about the same number of statements.
   each of the 27 variables against the sources of all 27 outputs.
 - **Read a reference bare.** `subject.record.item` is the item's id. A longer path, `subject.record.item.name`, reads
   the item too, and adds it to the sources of every value built from that read (`workflows.md`, "The helpers").
+  A search filter that is a single path to one reference or file whose stored id is canonical reads it bare, when
+  every other filter and `q` of the step that reads a value is a single path too; an element taken by index from a
+  reference list (`record.contacts[0]`) is read bare as its id the same way. A path through a stored file, a mixed
+  list, or a filter that reads through a reference or computes its value (`attr`, `record()`, `| upper`) still loads
+  it, and so does a bare filter beside one of those on the same step.
 - **A Call gives each input only its own binding's sources.** Each input of the called workflow carries the sources
   of the values its binding read, and no other's. Inputs bound from one Code step's output all carry everything that
   Code step read, and every step of the called workflow that reads one judges all of it.

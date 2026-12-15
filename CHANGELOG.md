@@ -7,6 +7,21 @@ platform month a package it builds can name; a package that uses a later feature
 raises and prints), and the result of running the skills on a fresh copy of the template.
 Its `Skills dry run:` line names every skill the dry run covered, and the release check refuses a line that leaves out a skill the plugin ships.
 
+## sdk-v0.24.0
+
+configVersion: 1
+formatVersion: 1
+minPlatformVersion: 2026.10
+Skills dry run: 2026-12-15, fresh agents (sonnet) on fresh copies of the template made from this branch's SDK — agentflow-app-authoring, agentflow-app-release and agentflow-ui-module: 2 passes (a policy library with an agent in chat over a `document_scope`, `acme/policies`; a supplier contract archive whose step reads the record's file and whose chat agent searches the contracts, `acme/contracts`), build, tests and typecheck pass, 4 defects found and fixed in pass 1 (`chat_enabled` unknown to the builder and untaught, the release skill asking for an agent's documents when a scope needs none, `document` missing from the entity member table, no word that a step's prompt reads the record's file) and 1 in pass 2 (the admin message did not say chat needs the organization's AI mode), 34 findings in all (2 high, 18 medium, 14 low), the 29 left open text that predates this release or, for pass 2's high, the brief itself (no screen to upload a file); agentflow-from-draft: 1 pass (case-desk.zip), init, install and build exit 0, the helper-rewritten workflow rebuilds identically; deployment lint, deploy and the browser not checked (no deployment, no browser)
+
+**A packaged agent searches the documents of records.** An agent file takes `document_scope: { sources: [{ entity, filters? }] }`: the entities whose records' files (an entity that declares `document`) the agent searches with `search_passages`, `read_file` and `search_in_file`, and that an Agent step's `knowledge` recall also searches. `build` checks it as AgentFlow does (an own entity that declares `document`, filters on declared fields with `eq`, `in`, `between` or `is_empty`, a reference field by `eq` with one value or `in`, no record ids, at most 200 sources, never the people directories), refuses a scope on `profile.documentScope` or on an Agent step, and raises `minPlatformVersion` to `2028.02`. The skills teach it, and `work.md` no longer says a document's passages are offered to no agent.
+
+**An agent offered in chat.** `build` knows an agent's `chat_enabled` and refuses a value that is not `true` or `false`; `agents-and-skills.md` says where a chat-enabled agent is offered, that it needs the organization's AI mode, and what an upgrade keeps when the organization changed it, and the release skill's admin message asks the admin to turn AI mode on.
+
+**Skills.** An Agent step's prompt reads the record's file (`{{ subject.record.document_file }}`), `entities.md` lists the `document` member, `work.md` says which fields `context_fields` leaves out, and the release skill asks for an agent's documents only beyond its `document_scope`. `workflow-cost.md` says what a search filter loads and that its skip is per step; `access.md` and the release skill's admin message describe the entity grants an upgrade carries and how an admin drops them.
+
+**Platform requirement.** An agent's `document_scope` needs AgentFlow `2028.02`; `build` raises the month and lint refuses it below.
+
 ## sdk-v0.23.0
 
 configVersion: 1

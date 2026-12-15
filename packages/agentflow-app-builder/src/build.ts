@@ -38,10 +38,11 @@ import {
   type PackageAccess,
 } from "./invariants.js";
 import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
+import { checkDocumentScopes, holdsDocumentScope } from "./document-scope.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
-import { DOCUMENT_PLATFORM, holdsDocumentContract } from "./document-contract.js";
+import { DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
@@ -473,6 +474,7 @@ export function buildPackage(
   for (const name of order) grants.push(...startGrants(workflows[name]!));
 
   checkMemory(objects);
+  checkDocumentScopes(objects);
   const seen = new Set<string>();
   for (const [key] of objects) {
     if (seen.has(key)) throw new Error(`${key} is built twice`);
@@ -542,6 +544,11 @@ export function buildPackage(
                 objects.some(([key, body]) => key.startsWith("entity:") && holdsDocumentContract(body)),
                 DOCUMENT_PLATFORM,
                 "an entity's document contract",
+              ],
+              [
+                objects.some(([key, body]) => key.startsWith("agent:") && holdsDocumentScope(body)),
+                DOCUMENT_SCOPE_PLATFORM,
+                "an agent's document_scope",
               ],
               [metrics.size > 0, METRICS_PLATFORM, "an entity metric"],
               [holdsAppPermissions(objects, source.suggestedRoles), APP_PERMISSIONS_PLATFORM, "an app permission or suggestedRoles"],

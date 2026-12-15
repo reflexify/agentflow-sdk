@@ -1063,7 +1063,9 @@ An `agent` step can carry a `knowledge` block: before the model starts, the pass
 best match a query are searched once and put in the user message, after any recalled memory, where the agent cites
 them as it cites a `knowledge_search` result. The knowledge is the agent's: a package's agent carries none
 (`agent_profile_knowledge`), so the organization gives it its documents after installing, and until then the block
-recalls nothing.
+recalls nothing. A package's agent that declares a `document_scope` (`agents-and-skills.md`) recalls from the
+passages of those records' documents too, with nothing added by the organization; when the agent holds both, one
+list interleaves the two, cut to `topK`.
 
 ```js
 node("answer", "Answer the customer", "agent", {

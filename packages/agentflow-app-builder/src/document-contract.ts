@@ -4,6 +4,10 @@ import { isObject } from "./core.js";
 // so a package whose entity declares it names this month.
 export const DOCUMENT_PLATFORM = "2027.06";
 
+// The first platform month whose builds read an agent's `document_scope`. An older build refuses the member, so a
+// package whose agent declares sources names this month.
+export const DOCUMENT_SCOPE_PLATFORM = "2028.02";
+
 // The code and text that refuse the document contract declared under `work`, the form it had before it became the
 // entity's own member. The text is AgentFlow's, byte for byte.
 export const DOCUMENT_CONTRACT_MOVED = "DOCUMENT_CONTRACT_MOVED";

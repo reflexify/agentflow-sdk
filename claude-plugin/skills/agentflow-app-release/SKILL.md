@@ -18,7 +18,7 @@ you do not know it yet, ask your org admin.
   already has it:
 
 ```bash
-pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder"
+pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.24.0&path:packages/agentflow-app-builder"
 ```
 
 - Two pnpm settings in the project's `pnpm-workspace.yaml`, which `init` writes:
@@ -38,7 +38,7 @@ In a project, run the CLI through the package scripts (`pnpm build`, `pnpm check
 ## Starting a project: `init`
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.23.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.24.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 cd my-app && pnpm install && pnpm build
 ```
@@ -125,7 +125,7 @@ be done with a key from your side. A message to adapt is in `reference/admin-mes
 2. **The parameters**: for each one in `parameters`, what to choose and which role its members need (the parameter's
    `help` says so). Put the answers you know in `parameters.json` (below); the admin answers the rest on the setup page. Tell them to put a run-as service principal in its workflow's automation group (setup only warns it lacks record access; a stage move fails at run time). Ask whether the `name` of each workflow and agent you ship is free: a taken one fails the plan (`DUPLICATE`, `reference/refusals.md`), and neither a sandbox nor `lint` can see it.
 3. **What to do after the install**: **turn on the triggers** (a trigger always ships off, and `deploy --sandbox` arms them, so a green sandbox test hides this step; it reacts only to changes made after it is on, and a key cannot read whether it is), the dashboards to share
-   with the audience group, **the documents of each agent that recalls knowledge** (a package's agent ships with none, so its answers know nothing until the organization adds them), and anything else the `changelog` or the app's README tells installers.
+   with the audience group, **knowledge documents for an agent that should read beyond its `document_scope`** (a package's agent ships with none; an agent whose `document_scope` names the package's entities searches those records' files with nothing added, so it needs none), and anything else the `changelog` or the app's README tells installers.
 4. **Which release you mean**: the package id, the `version`, and the file `seal` printed (its `digest`).
 
 The admin's own guide page is `<AGENTFLOW_URL>/guides/en/quan-tri/cai-dat-ung-dung` (approving); send it.

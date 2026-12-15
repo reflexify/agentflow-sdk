@@ -236,7 +236,9 @@ by AgentFlow's lint (`document_contract_moved`) and at upload (`DOCUMENT_CONTRAC
   kind of file is refused whole (`DOCUMENT_FILE_KIND_REFUSED`). A person can never write the other two fields.
 - **What AgentFlow does with the file:** it reads the text, builds an outline, splits it into passages, and a model
   (the deployment's, not one the package names) fills the `extract_fields` from the text, with the current values of
-  the `context_fields` beside it so it can tell which record the file belongs to. Then `document_status` becomes
+  the `context_fields` beside it so it can tell which record the file belongs to. Each is the record's value when the
+  file is read, shown as its label and value before the file's text; an empty value, a reference, reference-list, file
+  or list field, and a field secured since the save are left out. Then `document_status` becomes
   `ready` with the page count, or `failed`. The record page shows a panel with the steps; a person who may update
   the record sees why it failed and can retry from the failed step.
 - **What extraction writes:** the first reading replaces what was typed at upload. When the file is replaced, a field
@@ -248,10 +250,15 @@ by AgentFlow's lint (`document_contract_moved`) and at upload (`DOCUMENT_CONTRAC
   `requires_unit_classification: true` (never in `extract_fields`); a reference, file or list field there is left out
   of what the model reads, so `unit`, a reference, is allowed and shows the model nothing. `build` refuses a key
   outside these rules, and an own field that takes one of the three seeded keys.
+- **An agent searches it.** An agent whose `document_scope` names the entity searches the records' passages
+  (`search_passages`) and reads a file (`read_file`, `search_in_file`): in a chat as the person chatting, in an Agent
+  step as the run. The step's `knowledge` recall searches the same scope. It needs the entity to declare `document`,
+  and the scope only narrows what the reader may already read (`agents-and-skills.md`, "Searching the documents of
+  records").
 - **A workflow sees it as fields.** The status writes are record updates, so a trigger on `document_status` changing
   to `ready` starts a run once the extracted fields are in place; read them from the record as any field.
-- **What it does not do:** the entity's other File fields are not read; the outline and passages are not offered to
-  any step, agent or search yet; and a file that a secured field also holds is refused (`DOCUMENT_FILE_SENSITIVE`).
+- **What it does not do:** the entity's other File fields are not read; the file's passages are searched by an agent
+  whose `document_scope` names the entity, not by `knowledge_search`; and a file that a secured field also holds is refused (`DOCUMENT_FILE_SENSITIVE`).
   Dropping `document` in an upgrade removes the three fields, and the files, from every record.
 - It needs platform `2027.06`, which the build raises `minPlatformVersion` to (`manifest.md`). An entity a source
   fills declares none.

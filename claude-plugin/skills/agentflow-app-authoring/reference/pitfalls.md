@@ -215,6 +215,9 @@ and what to write instead.
   organization, give the app a screen that creates them by natural key when an admin confirms (`entities.md`,
   "Starter records the app creates itself"). Until that screen has run, what depends on the records has nothing
   to work with: show that, and tell installers in the `changelog`.
+- **Documents nobody can search.**
+  Cause: an entity with `document` whose records no agent's `document_scope` names; the files are read, but no package agent answers from them.
+  Instead: name the entity in a package agent's `document_scope` (`agents-and-skills.md`).
 
 ## Workflows and triggers
 
