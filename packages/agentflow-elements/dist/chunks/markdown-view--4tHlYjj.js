@@ -1,7 +1,7 @@
-import { Ct as e, I as t, Ot as n, Pt as r, Q as i, X as a, _ as o, g as s, kt as c, ot as l, pt as u, wt as d } from "./version-C8s2akts.js";
+import { Ct as e, I as t, Ot as n, Pt as r, Q as i, X as a, _ as o, g as s, kt as c, ot as l, pt as u, wt as d } from "./version-Cg8GlbkK.js";
 import { i as f } from "./environment-1PeQDNCe.js";
-import { n as p, o as m } from "./mention-chip-B8BDpe0C.js";
-import { n as h, r as g, t as _ } from "./prose-CtJNla0X.js";
+import { n as p, o as m } from "./mention-chip-BXRUEhdd.js";
+import { n as h, r as g, t as _ } from "./prose-D-SUixU5.js";
 //#region src/kit/prose/MarkdownView.svelte
 var v = i("<div class=\"md svelte-12pgfae\" part=\"content\"><!></div>"), y = {
 	hash: "svelte-12pgfae",

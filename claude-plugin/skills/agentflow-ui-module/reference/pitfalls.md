@@ -324,6 +324,13 @@ and what to write instead.
 
 ## Capabilities and loading
 
+- **The module is quick when you try it, and AgentFlow slows down for everyone once people use it.**
+  Cause: reads multiplied by use. A preview re-reads every entity it needs on each keystroke, the same people and
+  settings are read once per screen and per badge, counts are recomputed on every navigation, and failed reads are
+  caught as empty lists and sent again. One app's request form sent about 22 record queries a keystroke and took the
+  deployment's database connections from every other person.
+  Instead: follow "What a module costs everyone else" in `performance.md`, and test the number of reads each
+  interaction makes.
 - **Every page takes seconds to show, while each request looks small.**
   Cause: every list and record read asks for `include_capabilities`, and the page waits for shell-wide reads
   before it draws. Capabilities are the expensive part of a read, and over HTTP/1.1 a burst of such reads holds the

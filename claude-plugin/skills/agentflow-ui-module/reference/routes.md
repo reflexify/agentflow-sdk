@@ -29,7 +29,76 @@ not type-check. Widen it:
 export type ScreenHost = Pick<AppHost, 'context' | 'onLocaleChange' | 'onThemeChange' | 'navigate' | 'onLocationChange' | 'assistant'>;
 ```
 
-Then give the demo host and the test hosts the three new members (`assistant` is optional, so a host may leave it out).
+Then give the demo host and the test hosts the three new members (`assistant` is optional, so a host may leave it out). With `navigate` in it, `mountCases` must not hand the screen the real host: build the screen's host there member
+by member, as "The mount" below does, so a `navigate` after the unmount does nothing.
+
+## The mount
+
+For a module whose root class is `intake` (`Following` and `createHttpIntakeApi` are your own, written as the starter's
+are, SKILL.md steps 3 and 7):
+
+```tsx
+import { KIT_CSS } from '@reflexify/agentflow-elements/kit';
+import type { AppHost } from '@reflexify/agentflow-sdk';
+import { createModuleQueryClient } from '@reflexify/agentflow-sdk/query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import css from './styles.css?inline';
+
+export type ScreenHost = Pick<AppHost, 'context' | 'onLocaleChange' | 'onThemeChange' | 'navigate' | 'onLocationChange' | 'assistant'>;
+
+export function mount(root: ShadowRoot | Element, host: AppHost): () => void {
+  const doc = root.ownerDocument;
+  const scope = root instanceof ShadowRoot ? root : root.getRootNode();
+  const style = doc.createElement('style');
+  style.textContent = `${KIT_CSS}\n${css}`;
+  (scope instanceof ShadowRoot ? scope : root).prepend(style);
+  const element = doc.createElement('div');
+  element.className = 'intake af-kit';
+  element.tabIndex = -1;
+  root.append(element);
+  if (!onlineManager.isOnline() && navigator.onLine) onlineManager.setOnline(true);
+  const queries = createModuleQueryClient(QueryClient);
+  let closed = false;
+  // What the screens read, member by member: a `{ ...host }` copy would read `realtime` and open the event stream.
+  const screens: ScreenHost = {
+    get context() { return host.context; },
+    get assistant() { return host.assistant; },
+    onLocaleChange: (listener) => host.onLocaleChange(listener),
+    onThemeChange: (listener) => host.onThemeChange(listener),
+    onLocationChange: (listener) => host.onLocationChange(listener),
+    navigate: (path, options) => {
+      if (!closed) host.navigate(path, options);
+    },
+  };
+  const react = createRoot(element);
+  react.render(
+    <StrictMode>
+      <QueryClientProvider client={queries}>
+        <Following host={screens} api={createHttpIntakeApi(host)} element={element} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+  return () => {
+    closed = true;
+    react.unmount();
+    queries.clear();
+    element.remove();
+    style.remove();
+  };
+}
+```
+
+- **The offline line** clears a flag TanStack kept from an earlier mount, which a reconnect made while no client was
+  mounted never cleared (`performance.md`, practice 9).
+- **One client per mount, cleared at unmount**: a remount may be another person or another organization.
+- **The screens' host** is built member by member, and its `navigate` does nothing once the module has closed: a
+  command still running then finishes its writes, and AgentFlow's host follows a `navigate` even after the module is
+  closed, so a late one would take the person back into the app from wherever they went (`performance.md`, practice
+  10). Everything else in this page, `host.navigate` included, is that host. Give it each member the screens use, a
+  getter for `realtime` as for `context` (reading `realtime` opens the event stream), and never copy the host with
+  `{ ...host }`, which reads it at once. The API takes the real host, for `host.api`.
 
 ## Telling the assistant what is open
 

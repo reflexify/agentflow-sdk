@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import type { Case, CasesApi } from './cases-api.js';
 import { AlertIcon, FlagIcon, InboxIcon, PlusIcon, StatusIcon } from './icons.js';
 import { LazyTooltip, useToasts, type ThemeMode } from './kit.js';
 import { NewCaseDialog, todayIso } from './NewCaseDialog.js';
 import { errorText, TEXT, type Lang } from './text.js';
 
-type Load = { state: 'loading' } | { state: 'ready'; cases: Case[] } | { state: 'failed'; error: unknown };
+/** The list's query key: the entity, then the request the API makes for it (every case, newest first). */
+const CASES = ['case', 'query', { sort: 'created_at', dir: 'desc' }] as const;
 
 type Text = (typeof TEXT)[Lang];
 
@@ -37,36 +39,27 @@ interface Props {
 /** The list of cases, with a "New case" dialog. */
 export function CasesScreen({ api, lang, locale, theme }: Props) {
   const t = TEXT[lang];
-  const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [creating, setCreating] = useState(false);
   const toasts = useToasts({ locale, theme });
-  // Only the newest read may land: a retry pressed during a slow read must not be overwritten by it.
-  const reads = useRef(0);
+  const queries = useQueryClient();
+  // The query passes its signal on, so a read nobody waits for any more is cancelled, and only the newest read lands.
+  const cases = useQuery({ queryKey: CASES, queryFn: ({ signal }) => api.list(signal) });
+  // Offline, a read waits paused until the connection returns: say so, rather than draw Loading until then.
+  const paused = !cases.data && cases.fetchStatus === 'paused';
 
-  const read = useCallback(() => {
-    const mine = ++reads.current;
-    setLoad({ state: 'loading' });
-    api.list().then(
-      (cases) => mine === reads.current && setLoad({ state: 'ready', cases }),
-      (error: unknown) => mine === reads.current && setLoad({ state: 'failed', error }),
-    );
-  }, [api]);
-  useEffect(read, [read]);
-
-  // What the screen last showed, for a create that lands renders after it started.
-  const shown = useRef(load);
-  useEffect(() => {
-    shown.current = load;
-  }, [load]);
-  const created = (made: Case) => {
-    // A list still loading, or one that failed, may not hold the new case: read it again rather than show it without.
-    // Two creates can land before the next render, so each adds to the list as it is then, not as it was shown.
-    if (shown.current.state === 'ready') {
-      setLoad((now) => (now.state === 'ready' ? { state: 'ready', cases: [made, ...now.cases] } : now));
-    } else {
-      read();
-    }
+  const created = async (made: Case) => {
     toasts.show('success', t.created);
+    // A read still in flight may have started before the create: cancel it, so its answer cannot land over the case.
+    await queries.cancelQueries({ queryKey: CASES });
+    if (queries.getQueryData(CASES)) {
+      // Add the case from the create's own answer. Reading the list again now could leave it out: the record query
+      // reads an index that trails the store by a second or two. Each create adds to the list as it is then, so two
+      // that land together both show.
+      queries.setQueryData<Case[]>(CASES, (now) => now && [made, ...now]);
+    } else {
+      // The list has no answer yet (its first read was cancelled above, or failed): read it again.
+      void queries.invalidateQueries({ queryKey: CASES });
+    }
   };
 
   const today = todayIso();
@@ -75,14 +68,14 @@ export function CasesScreen({ api, lang, locale, theme }: Props) {
     <div className="screen">
       <header className="head">
         <h1>{t.heading}</h1>
-        {load.state === 'ready' && load.cases.length > 0 && <span className="count">{t.count(load.cases.length, locale)}</span>}
+        {cases.data && cases.data.length > 0 && <span className="count">{t.count(cases.data.length, locale)}</span>}
         <span className="grow" />
         <button type="button" className="af-button primary" onClick={() => setCreating(true)}>
           <PlusIcon />{t.newCase}
         </button>
       </header>
 
-      {load.state === 'loading' && (
+      {cases.isPending && !paused && (
         <div className="panel" aria-busy="true">
           <span className="sr-only" role="status">{t.loading}</span>
           <div className="skeleton" aria-hidden="true">
@@ -96,16 +89,16 @@ export function CasesScreen({ api, lang, locale, theme }: Props) {
         </div>
       )}
 
-      {load.state === 'failed' && (
+      {((cases.isError && !cases.data) || paused) && (
         <div className="state" role="alert">
           <span className="state-icon danger"><AlertIcon /></span>
           <h2>{t.loadFailed}</h2>
-          <p>{errorText(load.error, t, t.retryHint)}</p>
-          <button type="button" className="af-button secondary" onClick={read}>{t.retry}</button>
+          <p>{paused ? t.offline : errorText(cases.error, t, t.retryHint)}</p>
+          <button type="button" className="af-button secondary" onClick={() => void cases.refetch()}>{t.retry}</button>
         </div>
       )}
 
-      {load.state === 'ready' && load.cases.length === 0 && (
+      {cases.data && cases.data.length === 0 && (
         <div className="state">
           <span className="state-icon"><InboxIcon /></span>
           <h2>{t.emptyTitle}</h2>
@@ -113,7 +106,7 @@ export function CasesScreen({ api, lang, locale, theme }: Props) {
         </div>
       )}
 
-      {load.state === 'ready' && load.cases.length > 0 && (
+      {cases.data && cases.data.length > 0 && (
         <div className="panel">
           <table className="af-table">
             <caption className="sr-only">{t.caption}</caption>
@@ -125,7 +118,7 @@ export function CasesScreen({ api, lang, locale, theme }: Props) {
               </tr>
             </thead>
             <tbody>
-              {load.cases.map((c) => {
+              {cases.data.map((c) => {
                 const opened = c.openedOn && (
                   <>
                     <LazyTooltip text={fullDay(c.openedOn, lang)} locale={locale} theme={theme}>
@@ -156,7 +149,7 @@ export function CasesScreen({ api, lang, locale, theme }: Props) {
       )}
 
       <NewCaseDialog open={creating} api={api} lang={lang} locale={locale} theme={theme}
-        onCreated={created} onClose={() => setCreating(false)} />
+        onCreated={(made) => void created(made)} onClose={() => setCreating(false)} />
       {toasts.region}
     </div>
   );

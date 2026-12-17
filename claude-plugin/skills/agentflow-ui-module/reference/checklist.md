@@ -102,3 +102,10 @@ These are not in `DESIGN.md`'s checklist; answer them for every page of the modu
   after a failed read, a change of scope (another workspace, project or folder) and a refused write alike, and
   does a missing or `null` `capabilities` fall back to the module's own check?
 - Does the entry file hold no heavy library that only some pages use?
+- Does typing in a form send no read per keystroke, does moving between pages re-read nothing read in the last few
+  seconds, and does a refused read leave its section out or show its error, rather than an empty list sent again on
+  each action?
+- Does a query function only read AgentFlow, with no permission prompt and no write inside it; does a page opened
+  offline say it is not connected; and does a form keep what the person typed when its query is read again?
+- Does every re-read after a write, a recount included, cancel before it invalidates, and does a command that ends
+  after the module closes leave the person where they are?

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createModuleQueryClient } from '@reflexify/agentflow-sdk/query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CasesError, type Case, type CasesApi } from '../../src/module/cases-api.js';
 import { createMemoryCasesApi } from '../../src/module/memory-cases-api.js';
@@ -32,9 +35,12 @@ const toasts = () =>
 
 const dialogOpen = () => (document.querySelector('af-dialog') as HTMLElement & { open: boolean }).open;
 
+/** A fresh query client for each render, as each mount makes its own: no answer is carried from one test to the next. */
+const withQueries = (screen: ReactNode) => <QueryClientProvider client={createModuleQueryClient(QueryClient)}>{screen}</QueryClientProvider>;
+
 function show(seed: Case[], wrap: (api: CasesApi) => CasesApi = (api) => api) {
   const api = createMemoryCasesApi(seed);
-  render(<CasesScreen api={wrap(api)} lang="en" locale="en" theme="light" />);
+  render(withQueries(<CasesScreen api={wrap(api)} lang="en" locale="en" theme="light" />));
   return api;
 }
 
@@ -45,7 +51,11 @@ async function fillAndCreate(title: string) {
   fireEvent.click(screen.getByText('Create case'));
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  onlineManager.setOnline(true);
+});
 
 describe('the Cases screen', () => {
   it('lists the cases, with the urgent ones marked', async () => {
@@ -116,6 +126,18 @@ describe('the Cases screen', () => {
     await waitFor(() => expect(toasts()).toContain('Case created'));
   });
 
+  it('opened offline, says it is not connected rather than loading, and loads once the connection returns', async () => {
+    onlineManager.setOnline(false);
+    const list = vi.fn<CasesApi['list']>();
+    show(SEED, (api) => ({ ...api, list: list.mockImplementation(api.list) }));
+    expect(await screen.findByText(TEXT.en.offline)).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText('Change the billing address')).toBeTruthy();
+    expect(screen.queryByText(TEXT.en.offline)).toBeNull();
+  });
+
   it('keeps both cases when two creates land together', async () => {
     const held: (() => void)[] = [];
     show(SEED, (api) => ({
@@ -182,7 +204,7 @@ describe('dates and counts', () => {
 
   it('in Vietnamese, writes the day before the month in figures', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-18T09:00:00') });
-    render(<CasesScreen api={createMemoryCasesApi(SEEDED)} lang="vi" locale="vi" theme="light" />);
+    render(withQueries(<CasesScreen api={createMemoryCasesApi(SEEDED)} lang="vi" locale="vi" theme="light" />));
     await screen.findByText('Opened this year');
     expect(shown('2026-10-18')[0]).toBe('Hôm nay');
     expect(shown('2026-10-02')[0]).toBe('02/10');
@@ -219,6 +241,13 @@ describe('dates and counts', () => {
 });
 
 describe('the mounted screen', () => {
+  function englishHost(): ScreenHost {
+    const context: ScreenHost['context'] = {
+      person: { id: 'p', name: 'P', email: null }, org: { id: 'o', name: 'Acme' }, locale: 'en', theme: { mode: 'light', brand: 'agentflow' },
+    };
+    return { context, onLocaleChange: () => () => {}, onThemeChange: () => () => {} };
+  }
+
   /** A host whose language and theme switch once more as the screen subscribes, before its listener is registered. */
   function switchingHost(): ScreenHost {
     const context: ScreenHost['context'] = {
@@ -236,6 +265,21 @@ describe('the mounted screen', () => {
       },
     };
   }
+
+  it('reads at once when mounted online after an earlier mount saw the connection drop', async () => {
+    // TanStack's flag outlives a mount, and nothing tells it of a reconnect while no client is mounted.
+    onlineManager.setOnline(false);
+    const element = document.createElement('div');
+    document.body.append(element);
+    const shadow = element.attachShadow({ mode: 'open' });
+    let unmount = () => {};
+    act(() => {
+      unmount = mountCases(shadow, englishHost(), createMemoryCasesApi(SEED));
+    });
+    await waitFor(() => expect(shadow.querySelector('tbody')?.textContent).toContain('Change the billing address'));
+    act(() => unmount());
+    element.remove();
+  });
 
   it('keeps a language and a theme switch made between its first render and its subscription', async () => {
     const element = document.createElement('div');

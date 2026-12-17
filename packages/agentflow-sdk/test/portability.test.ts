@@ -52,6 +52,21 @@ describe('runtime portability', () => {
     expect(offences).toEqual([]);
   });
 
+  // A module passes TanStack's QueryClient class in, so the SDK never loads or names a copy of query-core of its own.
+  it('nothing under src/ imports @tanstack, and nothing outside src/query/ imports from it', async () => {
+    const offences: string[] = [];
+    for (const file of await sourceFiles(SRC_DIR)) {
+      const inQuery = relative(SRC_DIR, file).startsWith(`query${sep}`);
+      const source = await readFile(file, 'utf8');
+      for (const specifier of importSpecifiers(source)) {
+        if (specifier.startsWith('@tanstack/') || (!inQuery && /(^|\/)query(\/|$)/.test(specifier))) {
+          offences.push(`${relative(PACKAGE_DIR, file)}: ${specifier}`);
+        }
+      }
+    }
+    expect(offences).toEqual([]);
+  });
+
   it('nothing outside src/testing/ imports from it', async () => {
     const offences: string[] = [];
     for (const file of await sourceFiles(SRC_DIR)) {

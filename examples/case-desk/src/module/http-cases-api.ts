@@ -19,11 +19,11 @@ function toCase(record: WireRecord): Case {
 
 function toCasesError(error: unknown): CasesError {
   if (error instanceof CasesError) return error;
-  if (!(error instanceof AgentFlowError)) return new CasesError('NETWORK', null);
+  if (!(error instanceof AgentFlowError)) return new CasesError('NETWORK', null, { cause: error });
   // A field's own message is the most precise; a refusal's detail starts with its code, which people do not read.
   const field = (error.fieldErrors?.[0] as { message?: unknown } | undefined)?.message;
   const said = typeof field === 'string' ? field : error.detail ?? null;
-  return new CasesError(error.code, said ? said.replace(/^[A-Z][A-Z0-9_]+:\s*/, '') : null);
+  return new CasesError(error.code, said ? said.replace(/^[A-Z][A-Z0-9_]+:\s*/, '') : null, { cause: error });
 }
 
 async function call<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
@@ -51,11 +51,12 @@ export function createHttpCasesApi(host: Pick<AppHost, 'api'>): CasesApi {
   const entityId = () => caseEntityId(host);
 
   return {
-    async list() {
+    async list(signal) {
       const entity_id = await entityId();
       const page = (cursor: string | null) => call(host.api.POST('/entities/{entity_id}/records/query', {
         params: { path: { entity_id } },
         body: { sort: 'created_at', dir: 'desc', limit: 200, cursor },
+        signal,
       }));
       // A page holds at most 200; the cursor says whether more follow.
       const cases: Case[] = [];

@@ -1,5 +1,7 @@
 import { KIT_CSS } from '@reflexify/agentflow-elements/kit';
 import type { AppHost } from '@reflexify/agentflow-sdk';
+import { createModuleQueryClient } from '@reflexify/agentflow-sdk/query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { CasesApi } from './cases-api.js';
@@ -27,10 +29,20 @@ export function mountCases(root: ShadowRoot | Element, host: ScreenHost, api: Ca
   // Focusable itself, so a click anywhere inside puts focus in the module.
   element.tabIndex = -1;
   root.append(element);
+  // TanStack keeps its offline flag after a module closes, and learns of a reconnect only while a client is mounted:
+  // clear a flag the browser no longer backs, or a module reopened online would wait paused.
+  if (!onlineManager.isOnline() && navigator.onLine) onlineManager.setOnline(true);
+  // One query client for this mount, cleared with it: a remount may be another person or another organization.
+  const queries = createModuleQueryClient(QueryClient);
   const react = createRoot(element);
-  react.render(<StrictMode><Following host={host} api={api} element={element} /></StrictMode>);
+  react.render(
+    <StrictMode>
+      <QueryClientProvider client={queries}><Following host={host} api={api} element={element} /></QueryClientProvider>
+    </StrictMode>,
+  );
   return () => {
     react.unmount();
+    queries.clear();
     element.remove();
     style.remove();
   };

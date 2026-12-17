@@ -55,6 +55,10 @@ async function dueSoon(host: Pick<AppHost, 'api'>, entity_id: string, from: stri
   searched for anyone, and a field the person may not read is left out for them.
   Number, date, enum and reference fields are not searched, and a reference's target name is not: to find records by
   the name of what they point at, use `ref_filters`.
+- **A list that narrows as the person types** matches part of a word, which `q` never does: put `contains` (or
+  `starts_with`) on the one field to match in `field_filters`, with the debounced text (`performance.md`, practice 8).
+  It matches part of a text field's value, whatever its case; accents still count. The filters are ANDed, so
+  `contains` on two fields finds only records that hold the text in both.
 - `sort` is a sortable field's key (`ref.field` for one hop, or `created_at`, `updated_at`), `dir` is `asc` or
   `desc`. `limit` is 1 to 200; `next_cursor` is `null` on the last page.
 - **Mark each field you filter or sort on** with `"queriedByApp": true` in its entity, so an admin is warned before
@@ -1025,7 +1029,14 @@ async function refresh(host: Pick<AppHost, 'api'>, mounted: Record<Name, TileEle
 ## Writing records, and doing work
 
 All through `host.api`, as the signed-in person; each refusal is AgentFlow's own and comes back as an
-`AgentFlowError` (below). The SDK sends an `Idempotency-Key` for you.
+`AgentFlowError` (below). The SDK sends an `Idempotency-Key` for you, a new one on each call: it makes the SDK's own
+retries within that call safe, not a second call. Where the person can send the same create again after no answer
+came back (Try again after a network failure or a deadline), keep one key for it and pass it on each attempt as
+`params: { path, header: { 'Idempotency-Key': key } }`: AgentFlow answers a repeat with the first one's
+outcome, and while the first still runs with 409 `IDEMPOTENCY_KEY_IN_PROGRESS`, which the SDK retries a few times and
+then returns. Keep the key after a network failure, a deadline, a 5xx or that 409: the first may have been written,
+or may still be. Take a new one after a 2xx or any other 4xx, and whenever what is sent changes: the same key with a
+different body is 422 `IDEMPOTENCY_KEY_MISMATCH`.
 
 | To | Call | Notes |
 |---|---|---|

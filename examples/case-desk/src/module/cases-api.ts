@@ -17,15 +17,18 @@ export interface NewCase {
 
 /** What the Cases screen needs from AgentFlow. The module talks to AgentFlow through it, and the demo and the tests through a fake. */
 export interface CasesApi {
-  /** The cases the person may see, newest first. */
-  list(): Promise<Case[]>;
+  /** The cases the person may see, newest first. `signal` cancels the read when its screen no longer needs it. */
+  list(signal?: AbortSignal): Promise<Case[]>;
   create(input: NewCase): Promise<Case>;
 }
 
-/** A refused or failed call. `reason` is AgentFlow's own sentence when it gave one, shown to the person as it is. */
+/**
+ * A refused or failed call. `reason` is AgentFlow's own sentence when it gave one, shown to the person as it is. `cause`
+ * is what failed underneath, which the query client's retry rule reads.
+ */
 export class CasesError extends Error {
   override name = 'CasesError';
-  constructor(readonly code: string, readonly reason: string | null) {
-    super(reason ? `${code}: ${reason}` : code);
+  constructor(readonly code: string, readonly reason: string | null, options?: { cause?: unknown }) {
+    super(reason ? `${code}: ${reason}` : code, options);
   }
 }

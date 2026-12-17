@@ -8,8 +8,9 @@ delete, what to keep, and what will not tell you that you forgot something.
 
 - `src/module/NewCaseDialog.tsx`, **after** moving `todayIso` out of it: `src/module/CasesScreen.tsx` and
   `src/module/demo.tsx` import it from there. Put it in `src/module/text.ts` or a new small file.
-- In the screen: the `creating` state, the `created` handler, the `useToasts` call and `{toasts.region}`, the
-  "New case" button and its `PlusIcon`, and the `NewCaseDialog` element.
+- In the screen: the `creating` state, the `created` handler, the `queries` it uses and `useQueryClient` from the
+  TanStack Query import, the `useToasts` call and `{toasts.region}`, the "New case" button and its `PlusIcon`, and
+  the `NewCaseDialog` element.
 - In the API interface, the HTTP API and the memory API (`cases-api.ts`, `http-cases-api.ts`,
   `memory-cases-api.ts`): `create`, the `NewCase` type, `failNextCreate`.
 - In `src/module/kit.tsx`: `Dialog`, `DateInput` and `useToasts`. Keep `useElement`, `Tooltip` and `LazyTooltip` if

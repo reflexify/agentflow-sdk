@@ -391,6 +391,37 @@ show(formatMeasureValue(measure, r.total.measures.revenue?.value ?? null, format
 
 They return codes, not words, wherever wording is needed: `bucketLabel` gives `{ text }` or `{ code: 'empty' | 'restricted' | 'other' | 'yes' | 'no' }`, `capNote` gives a `kind`, and the notes give codes. Your module words each code in its own language.
 
+## Screen reads through TanStack Query
+
+`@reflexify/agentflow-sdk/query` exports `createModuleQueryClient(QueryClient, options?)`, a [TanStack Query](https://tanstack.com/query) client with defaults that are safe for an AgentFlow module. Install `@tanstack/react-query` and pass its `QueryClient` class in. The SDK imports nothing of TanStack's: the client is made from the class the module's `useQuery` comes from, so the two share one copy of query-core (its cache, its focus and online managers) whatever version a lockfile update leaves beside it. The result is that class's instance, typed as it.
+
+| setting | value | why |
+|---|---|---|
+| `staleTime` | 5 s (`staleTime` option) | TanStack's 0 refetches on every mount and navigation |
+| `retry` | `retryRead`: once, for a fetch that got no answer, a 500, 502 or 504, or a 503 `SEARCH_INDEX_NOT_READY` | anything else answers the same when asked again, or is a busy server (429, another 503) that a burst of retries makes worse; record queries are `POST`s, which the SDK's fetch does not retry. A module's own error around an `AgentFlowError` is judged by its `status`, or its `cause` |
+| `retryDelay` | `retryDelay`: exponential with full jitter, half a step to a whole step (1 s, 2 s, 4 s, capped at 8 s) | screens that fail together would otherwise retry at the same instant and send the burst again |
+| `refetchOnWindowFocus` | `false` | otherwise each tab switch refetches every stale query on screen |
+| a deadline on each attempt of a read | 15 s (`readDeadlineMs` option, `false` for none) | TanStack shares a pending read with every caller until it settles; at the deadline the read fails with `QueryTimeoutError` and the next fetch asks again |
+| mutations' `retry` | `false` | TanStack's own default, kept explicit: a write is not repeated behind the person's back |
+
+The query function's `signal` aborts at the deadline too, so pass it on (`host.api.POST(path, { body, signal })`) and the request is cancelled, not only forgotten. The deadline rides on the query's `persister` option, so a query that sets its own `persister` has none. An infinite query (`useInfiniteQuery`, `fetchInfiniteQuery`) has none either: query-core runs a persister around all of its pages at once and would abort its reads whenever its screen unmounts; give its page function a deadline of its own (`AbortSignal.any([signal, AbortSignal.timeout(15_000)])`). `fetchQuery` follows `retryRead` too, where TanStack's own default for it is no retry.
+
+```tsx
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createRoot } from 'react-dom/client';
+import type { AppHost } from '@reflexify/agentflow-sdk';
+import { createModuleQueryClient } from '@reflexify/agentflow-sdk/query';
+
+export function mount(root: Element, host: AppHost): () => void {
+  const client = createModuleQueryClient(QueryClient);
+  const app = createRoot(root);
+  app.render(<QueryClientProvider client={client}><Screens host={host} /></QueryClientProvider>);
+  return () => { app.unmount(); client.clear(); };
+}
+```
+
+Create one client per mount and clear it at unmount: a remount may be another person or another organization. Never change the data a query returns, since every screen that reads the query shares the same objects. `createModuleQueryClient(QueryClient, { retry: false })` turns retries off, in a test say.
+
 ## Testing against a sandbox
 
 `agentflow-app deploy --sandbox` makes a sandbox, installs your app in it and writes `.agentflow/sandbox.json`: the sandbox's address, its people and a token for each. `@reflexify/agentflow-sdk/testing` reads that file so a black-box test acts as those people. It runs on Node only, and needs no Playwright dependency.

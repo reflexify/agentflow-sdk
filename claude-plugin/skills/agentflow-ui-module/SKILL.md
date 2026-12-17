@@ -67,9 +67,9 @@ file's `compilerOptions` to the file's own, keeping its own where both set one. 
 starter's ranges, and the scripts as in step 3:
 
 ```bash
-pnpm add "react@^19.3.0" "react-dom@^19.3.0"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.24.0&path:packages/agentflow-elements"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.24.0&path:packages/agentflow-sdk"
+pnpm add "react@^19.3.0" "react-dom@^19.3.0" "@tanstack/react-query@^5.108.7"
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.25.0&path:packages/agentflow-elements"
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.25.0&path:packages/agentflow-sdk"
 pnpm add -D "vite@^8.3.1" "@vitejs/plugin-react@^6.1.1" "jsdom@^30.1.1" "@testing-library/react@^16.3.3" \
   "@types/react@^19.3.0" "@types/react-dom@^19.3.0"
 pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only those the project lacks
@@ -89,7 +89,7 @@ pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only t
   `src/module/http-cases-api.ts`, `src/module/memory-cases-api.ts`.
 - The starter lists every case unfiltered. A filter, a sort, the names of referenced records (`ref_labels`), a file
   upload, where a field's value came from, and people, groups and units (the installation's `parameters` among them): `reference/records-api.md`.
-- Which reads ask for `include_capabilities`, the order a page makes its reads, and what each costs: `reference/performance.md`. Decide it here: the interface fixes which reads carry capabilities.
+- Which reads ask for `include_capabilities`, the order a page makes its reads, what each costs, and how to keep the reads each interaction (a keystroke, a page, a navigation) makes few, with screens reading through TanStack Query and `createModuleQueryClient(QueryClient)`: `reference/performance.md`. Decide it here: the interface fixes which reads carry capabilities.
 - A screen that only reads, with no create dialog: `reference/read-only-screens.md` says what to delete and what the checks will not tell you.
 - A refused call carries AgentFlow's own sentence, with any leading code stripped, as `toCasesError` in
   `src/module/http-cases-api.ts` does. Show that sentence; never show a raw code to a person. A settings screen for the person's own notification switches (`GET`/`PUT /app/notification-preferences`): `reference/notification-settings.md`.
@@ -97,36 +97,11 @@ pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only t
 ### 4. Mount
 
 Write the mount in the shape of `mountCases` in `src/module/mount.tsx`: one `<style>` holding `KIT_CSS` and then the
-module's CSS, prepended to the shadow root; a root element with the class `<app> af-kit` and `tabIndex = -1`; an
-unmount that removes the style. Here for a module whose root class is `intake`:
-
-```tsx
-import { KIT_CSS } from '@reflexify/agentflow-elements/kit';
-import type { AppHost } from '@reflexify/agentflow-sdk';
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import css from './styles.css?inline';
-// Following and createHttpIntakeApi are your own, written as the starter's are (steps 3 and 7).
-
-export function mount(root: ShadowRoot | Element, host: AppHost): () => void {
-  const doc = root.ownerDocument;
-  const scope = root instanceof ShadowRoot ? root : root.getRootNode();
-  const style = doc.createElement('style');
-  style.textContent = `${KIT_CSS}\n${css}`;
-  (scope instanceof ShadowRoot ? scope : root).prepend(style);
-  const element = doc.createElement('div');
-  element.className = 'intake af-kit';
-  element.tabIndex = -1;
-  root.append(element);
-  const react = createRoot(element);
-  react.render(<StrictMode><Following host={host} api={createHttpIntakeApi(host)} element={element} /></StrictMode>);
-  return () => {
-    react.unmount();
-    element.remove();
-    style.remove();
-  };
-}
-```
+module's CSS, prepended to the shadow root; a root element with the class `<app> af-kit` and `tabIndex = -1`; before
+the first render, a stale offline flag cleared and one `createModuleQueryClient(QueryClient)` around the tree; an
+unmount that clears the client and removes the style. The screens get a host built member by member whose `navigate`
+does nothing once the module has closed. The whole mount, for a module with no starter to copy:
+`reference/routes.md`, "The mount".
 
 - **Routes.** The module's path comes from `host.onLocationChange` (called at once, then on each `navigate`) and
   moves with `host.navigate('/items/42')`. The starter's narrowed `ScreenHost` must be widened to use them or

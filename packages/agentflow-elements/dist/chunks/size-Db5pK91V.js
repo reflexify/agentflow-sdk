@@ -1,4 +1,4 @@
-import { r as e } from "./text-D9yh4PkG.js";
+import { r as e } from "./text-B4vup_qB.js";
 //#region src/kit/size.ts
 function t(t) {
 	let n = e(t) ? "vi-VN" : "en-GB", r = (e) => new Intl.NumberFormat(n, {
