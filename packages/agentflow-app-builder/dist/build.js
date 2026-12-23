@@ -11,6 +11,7 @@ import { checkModulePage, EXTENSIONS_PLATFORM, entitySourceBody, entitySourcesTo
 import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
 import { checkDocumentScopes, holdsDocumentScope } from "./document-scope.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
+import { checkRelationshipSteps, relationshipObject } from "./relationship.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
 import { DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
@@ -92,7 +93,7 @@ export function actionInputWarnings(sections) {
         });
     });
 }
-export const CONFIG_FOLDERS = ["entities", "entity_extensions", "entity_sources", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
+export const CONFIG_FOLDERS = ["entities", "entity_extensions", "entity_sources", "relationships", "memory_types", "memory_relationships", "agents", "skills", "dashboards", "document_templates", "app_permissions", "code", "build"];
 const CONFIG_FILES = ["package-manifest.json"];
 const FOLDERS = `the folders are ${CONFIG_FOLDERS.slice(0, -1).join(", ")} and ${CONFIG_FOLDERS.at(-1)}`;
 // Dotfiles and the files an operating system leaves behind are never read and never refused.
@@ -313,6 +314,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     const entities = entityKeys(configDir, entityOrder);
     const extensions = jsonStems(configDir, "entity_extensions");
     const entitySources = jsonStems(configDir, "entity_sources");
+    const relationships = jsonStems(configDir, "relationships");
     const memoryTypes = jsonStems(configDir, "memory_types");
     const memoryRelationships = jsonStems(configDir, "memory_relationships");
     for (const key of memoryTypes) {
@@ -348,6 +350,8 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     }
     objects.push(...extensionObjects(configDir, extensions, access));
     objects.push(...entitySourceObjects(configDir, entitySources, access, { params, connections, entities: sources, packages }));
+    for (const key of relationships)
+        objects.push(relationshipObject(configDir, key));
     for (const key of memoryTypes)
         objects.push(memoryTypeObject(configDir, key, params));
     for (const key of memoryRelationships)
@@ -398,11 +402,12 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         objects.push(actionObject(name, actions[name], workflowKeys, entities));
     const metrics = new Set(objects.filter(([key]) => kindOf(key) === "entity_metric").map(([key]) => key));
     for (const key of dashboards)
-        objects.push(dashboardObject(configDir, `${key}.json`, entities, metrics));
+        objects.push(dashboardObject(configDir, `${key}.json`, entities, metrics, String(source.id)));
     for (const name of order)
         grants.push(...startGrants(workflows[name]));
     checkMemory(objects);
     checkDocumentScopes(objects);
+    checkRelationshipSteps(objects);
     const seen = new Set();
     for (const [key] of objects) {
         if (seen.has(key))

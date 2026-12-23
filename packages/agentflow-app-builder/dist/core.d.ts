@@ -24,6 +24,7 @@ export declare function readJson(file: string): any;
 export declare function readEmbeddedText(file: string): string;
 export declare function onlyMembers(value: object, allowed: readonly string[], where: string, pointer: string): void;
 export declare function translate(value: unknown, where: string, pointer: string, special?: Special): unknown;
+export declare function relationshipReference(value: unknown): string | undefined;
 export declare function parameterOf(value: unknown, where: string, pointer: string): string;
 export declare function targetEntity(value: unknown, where: string, pointer: string): string;
 export declare const kindOf: (key: string) => string;

@@ -12,6 +12,8 @@ const PERMISSION_KEY_REFERENCE = /^\$\{app_permission\.key:([a-z][a-z0-9_-]*)\}$
 // A package id as the platform reads it: a prefix of 2 to 16 lower-case letters and digits, a slash, and a name of
 // up to 40 lower-case letters, digits and single hyphens that starts with a letter and does not end with a hyphen.
 export const DEP_REFERENCE = /^\$\{dep:([a-z][a-z0-9]{1,15}\/(?=[a-z0-9-]{1,40}#)[a-z][a-z0-9]*(?:-[a-z0-9]+)*)#entity:([a-z][a-z0-9_]*)\}$/;
+// A relationship of the package by its key. Only a relationship step takes it.
+const RELATIONSHIP_REFERENCE = /^\$\{relationship:([a-z][a-z0-9_]*)\}$/;
 const SCOPED_REFERENCE = /^\$\{(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)\}$/;
 export function refuse(where, pointer, message) {
     throw new Error(`${where}#${pointer}: ${message}`);
@@ -81,6 +83,11 @@ export function translate(value, where, pointer, special = {}) {
         return out;
     }
     return value;
+}
+// The key form of a relationship reference, which the installer writes as the key the relationship installs as.
+export function relationshipReference(value) {
+    const key = typeof value === "string" ? RELATIONSHIP_REFERENCE.exec(value)?.[1] : undefined;
+    return key === undefined ? undefined : `@obj.key:relationship:${key}`;
 }
 export function parameterOf(value, where, pointer) {
     const out = translate(value, where, pointer);

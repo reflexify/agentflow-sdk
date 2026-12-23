@@ -426,13 +426,13 @@ describe("convertDraft", { timeout: 30_000 }, () => {
   it("refuses an object kind the builder does not write, naming its file", async () => {
     const zip = rezip(fixture("tracker.zip"), (files) => {
       const manifest = JSON.parse(files.get("manifest.json")!.toString("utf8"));
-      manifest.objects.push({ key: "relationship:item_links", kind: "relationship" });
+      manifest.objects.push({ key: "client:portal", kind: "client" });
       files.set("manifest.json", Buffer.from(JSON.stringify(manifest)));
-      files.set("objects/relationship/item_links.json", Buffer.from("{}"));
+      files.set("objects/client/portal.json", Buffer.from("{}"));
     });
     const error = await refusal(convertDraft(zip, path.join(scratch(), "app")));
     expect(error.code).toBe("DRAFT_UNSUPPORTED");
-    expect(error.files).toEqual(["objects/relationship/item_links.json"]);
+    expect(error.files).toEqual(["objects/client/portal.json"]);
   });
 
   it("converts a document template, with a layout or without, into config/document_templates, and refuses one with an image", async () => {

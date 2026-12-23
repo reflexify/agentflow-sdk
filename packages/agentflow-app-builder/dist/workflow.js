@@ -1,5 +1,5 @@
 import path from "node:path";
-import { at, clip, isObject, onlyMembers, parameterOf, readEmbeddedText, refuse, translate, REQUIRED_ENTITIES } from "./core.js";
+import { at, clip, isObject, onlyMembers, parameterOf, readEmbeddedText, refuse, relationshipReference, translate, REQUIRED_ENTITIES } from "./core.js";
 import { undeclaredInputs } from "./code-inputs.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
 import { grantKey, xEntity } from "./entity.js";
@@ -761,6 +761,53 @@ export function integration(id, name, options, settings) {
         ...(associations === undefined ? {} : { associations }),
         ...(captureTo === undefined ? {} : { captureTo }),
         ...(safeFieldPaths === undefined ? {} : { safeFieldPaths }),
+    }, settings);
+}
+const isBinding = (value) => isObject(value) && ["reference", "template", "literal"].includes(value.kind);
+// Creates, updates or retires the relationship `key` between the records `start` and `end`. `key` is the key of a
+// file of relationships/. A string option is a context path; anything else is ref(...), tpl(...) or lit(...). An
+// update writes every attribute anew. `attributes: {}` writes the empty list the designer saves.
+export function relationship(id, name, key, operation, options, settings) {
+    const where = `relationship step ${id}`;
+    const base = "/parameters";
+    checkOptions(where, base, options, ["start", "end", "attributes", "expectedUpdatedAt", "idempotencyKey", "captureTo"]);
+    const reference = `\${relationship:${key}}`;
+    if (relationshipReference(reference) === undefined)
+        refuse(where, at(base, "relationshipTypeKey"), `the key of a relationship of the package, such as "case_contact", not ${shown(key)}`);
+    oneOf(where, at(base, "operation"), "operation", ["create", "update", "retire"], operation);
+    const { attributes, captureTo } = options;
+    const bound = (member) => {
+        const value = options[member];
+        const here = at(base, member);
+        if (typeof value === "string" && value.trim() !== "" && !value.includes("{"))
+            return ref(value);
+        if (!isBinding(value))
+            refuse(where, here, `a context path such as "subject.record_id", ref(...), tpl(...) or lit(...), not ${shown(value)}`);
+        return value;
+    };
+    if (operation === "retire" && isObject(attributes) && Object.keys(attributes).length)
+        refuse(where, at(base, "attributes"), "a retire writes no attributes");
+    if (operation === "create" && options.expectedUpdatedAt !== undefined)
+        refuse(where, at(base, "expectedUpdatedAt"), "only an update and a retire compare it with the link");
+    if (attributes !== undefined && !isObject(attributes))
+        refuse(where, at(base, "attributes"), `an object of attribute key to ref(...), tpl(...) or lit(...), not ${shown(attributes)}`);
+    const written = Object.entries(attributes ?? {}).map(([attribute, value]) => {
+        if (!isBinding(value))
+            refuse(where, at(at(base, "attributes"), attribute), `ref(...), tpl(...) or lit(...), not ${shown(value)}`);
+        return { attribute, value };
+    });
+    if (captureTo !== undefined && (typeof captureTo !== "string" || !/^(vars|input)\../.test(captureTo))) {
+        refuse(where, at(base, "captureTo"), `captureTo is a path under vars. or input., such as "vars.link", not ${shown(captureTo)}`);
+    }
+    return node(id, name, "entity_relationship", {
+        operation,
+        relationshipTypeKey: reference,
+        startRecord: bound("start"),
+        endRecord: bound("end"),
+        ...(attributes === undefined ? {} : { attributes: written }),
+        ...(options.expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: bound("expectedUpdatedAt") }),
+        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: bound("idempotencyKey") }),
+        ...(captureTo === undefined ? {} : { captureTo }),
     }, settings);
 }
 // The first platform month whose builds read a package's notification kinds and its Notify steps.
@@ -2024,7 +2071,7 @@ function checkStepIds(where, g, pointer) {
     };
     walk(g, pointer, "");
 }
-function eachNode(value, visit, pointer) {
+export function eachNode(value, visit, pointer) {
     if (Array.isArray(value))
         value.forEach((item, i) => eachNode(item, visit, at(pointer, i)));
     else if (value && typeof value === "object") {
@@ -2373,6 +2420,12 @@ function finishNode(node, where, pointer, configDir, connections) {
             refuse(where, here, `${key} is not a connection_ref parameter, and a Message step sends through one of category messaging`);
         checkConnectionUse(connections, "message_step", key, where, here);
     }
+    if (node.node_type === "entity_relationship") {
+        const named = node.parameters?.relationshipTypeKey;
+        if (typeof named !== "string" || !named.startsWith("@obj.key:relationship:")) {
+            refuse(where, at(at(pointer, "parameters"), "relationshipTypeKey"), `name a relationship of the package with \${relationship:<key>}, not ${shown(named)}`);
+        }
+    }
     if (node.node_type === "agent" && isObject(node.parameters))
         checkAgentSource(node, where, at(pointer, "parameters"));
     if (node.node_type === "code") {
@@ -2441,6 +2494,8 @@ function toolWorkflowKey(value, where, pointer) {
         return `@obj.key:workflow:${out.slice("@obj:workflow:".length)}`;
     return refuse(where, pointer, `a workflow tool names a workflow of the package with \${workflow:<key>}, not ${clip(String(JSON.stringify(value)))}: the package cannot know the key a workflow installs as`);
 }
+// No member but a relationship step's key takes a relationship reference.
+const relationshipTypeKey = (value, where, pointer) => relationshipReference(value) ?? translate(value, where, pointer);
 // A step names a built-in entity (Users, Groups, units) by its reserved id, as an entity's reference field does, and
 // the package carries it as the required entity it is. Anything else is translated as every other string is.
 function stepEntity(value, where, pointer) {
@@ -2491,7 +2546,7 @@ export function workflowObject(w, configDir, exposed = {}, entities = [], connec
         runAs = parameterOf(w.run_as.service_principal_id, where, "/run_as/service_principal_id");
     else
         refuse(where, "/run_as", `a run-as policy the builder has no rule for: ${clip(JSON.stringify(w.run_as))}`);
-    const nodes = translate(g.nodes, where, "/graph/nodes", { entityId: stepEntity, workflowKey: toolWorkflowKey });
+    const nodes = translate(g.nodes, where, "/graph/nodes", { entityId: stepEntity, workflowKey: toolWorkflowKey, relationshipTypeKey });
     const edges = translate(g.edges, where, "/graph/edges");
     checkChannelThreadNames(w, where);
     // Before finishNode embeds a Code step's source, which is not read as templates.

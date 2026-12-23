@@ -11,7 +11,7 @@ const dashboard = (file: Record<string, unknown>, stem = file.key as string, ent
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-dash-"));
   fs.mkdirSync(path.join(dir, "dashboards"));
   fs.writeFileSync(path.join(dir, "dashboards", `${stem}.json`), JSON.stringify(file));
-  return dashboardObject(dir, `${stem}.json`, entities, metrics);
+  return dashboardObject(dir, `${stem}.json`, entities, metrics, "acme/case-desk");
 };
 const number = {
   kind: "number", id: TILE, label: "Open",
@@ -41,6 +41,13 @@ describe("dashboardObject", () => {
     expect(() => dashboard({ key: "o", name: "O", tiles: [3] })).toThrow("dashboards/o.json#/tiles/0: must be an object");
     expect(() => dashboard({ key: "o", name: "O", tiles: [number] }, "o", ["other"]))
       .toThrow("dashboards/o.json#/tiles/0/query/entity_id: task is not an entity of the package");
+  });
+  it("splits across a relationship of a required package only", () => {
+    const split = (via: string) => dashboard({ key: "o", name: "O", tiles: [{ ...number, kind: "chart", split_by: { via, field: "name" } }] })[1];
+    expect(split("reference:acme_base__team:lead")).toMatchObject({ tiles: [{ split_by: { via: "reference:acme_base__team:lead" } }] });
+    for (const via of ["reference:acme_case_desk__task:owner", "reference:task:owner", "owner"]) {
+      expect(() => split(via)).toThrow("/tiles/0/split_by/via: a package cannot split across a relationship of its own entities");
+    }
   });
   describe("a measure that follows a metric by key", () => {
     const follows = (measure: Record<string, unknown>, query: Record<string, unknown> = {}) => ({

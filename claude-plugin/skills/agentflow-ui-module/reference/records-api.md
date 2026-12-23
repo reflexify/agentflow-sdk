@@ -1051,7 +1051,7 @@ different body is 422 `IDEMPOTENCY_KEY_MISMATCH`.
 | finish a record that is a task | move its status with the `PATCH` above | the holder needs `update` on it: an `update` grant with the `work` record scope gives it to whoever holds the record |
 | read a task | `GET /entities/{entity_id}/records/{record_id}/step` | the step's panel: its `kind` (`human` or `signature`), `signs`, its `actions` (each an `id` and a `label`), and `signed_action_id`, the action that completes through signing |
 | finish a task | `POST /entities/{entity_id}/records/{record_id}/step/submit`, body `{ payload: { <field key>: <value>, …, _action: '<action id>' } }`: the step form's values by field key, beside the action | only the person who claimed it: `WORK_NOT_CLAIMANT` (403) otherwise; `HUMAN_ACTION_REQUIRED` or `HUMAN_ACTION_UNKNOWN` (400) for a missing or wrong action; `STEP_PAYLOAD_INVALID` (422) when the form refuses a value, its `detail` naming each as `<path>: <message>`; `STEP_CONTENT_NOT_SHOWN` (403) when the person may not read the values the form writes; `HUMAN_ACTION_REQUIRES_SIGNATURE` (400) for the action that signs; `SIGNATURE_TASK_REQUIRES_SIGNING` (400) for a Signature step's task |
-| start a workflow | `POST /workflows/{workflow_id}/instances`, body `{ name: '<a name for this run>', params: { …the run's input, as the workflow's inputSchema names it } }`, or `{ name, subject: { kind: 'record', record_id } }` for a workflow that starts on a record, and both `subject` and `params` for one that starts on a record and takes params | `workflow_id` is `getAppObjects(host.api).id('workflow:<key>')` after `load()`; the person needs a start grant, which `GET /workflows/startable` answers ("What the person may do") |
+| start a workflow | `POST /workflows/{workflow_id}/instances`, body `{ name: '<a name for this run>', params: { …the run's input, as the workflow's inputSchema names it } }`, or `{ name, subject: { kind: 'record', record_id } }` for a workflow that starts on a record, and both `subject` and `params` for one that starts on a record and takes params. To say what the press did, add `wait_ms` (milliseconds; the deployment caps it, at 25 seconds by default). `200` is a run that completed, failed or paused, so read its `status`. `202` is one that has not finished, and it can come before the time is up: the run waits for a person, an agent or another run, or a step failed and will be retried, so never show it as done. Inside AgentFlow a completed run's End outputs are in `output_payload`. It is `null` as a whole when the person may not read one of them, for everyone when the run produced a file or AgentFlow cannot tell what an output was built from, and always on the app's own site. So `null` on a completed run means "not told", never "nothing happened": read the record the workflow wrote | `workflow_id` is `getAppObjects(host.api).id('workflow:<key>')` after `load()`; the person needs a start grant, which `GET /workflows/startable` answers ("What the person may do") |
 
 A refused call is an `AgentFlowError`, and what a 403, 404, 409 or 422 means for the screen is in "Failures". Whether
 the person may make a call is in "What the person may do": the record's own `capabilities`, and its `work` answers for
@@ -1448,8 +1448,9 @@ signed in:
     for that record.
   - **An AgentFlow from before these members leaves them out.** Test `'create' in effective_capabilities` before
     relying on any of the four (the generated type lists them as always present, but the test is about the server),
-    and keep the module's own check where the member is missing. The same test tells whether `include_capabilities`
-    is safe to send on a GET, below.
+    and keep the module's own check where the member is missing. Hold the object as a `Partial` of its type for this:
+    with the generated type, TypeScript takes the missing branch for impossible and refuses code there
+    that reads the object. The same test tells whether `include_capabilities` is safe to send on a GET, below.
 - **`field_access`** is by field key, `{ read, create, update }`: may the person see the field's value, set it when
   creating a record, and change it afterwards. Hide the column or the value where `read` is false, leave the field
   out of the create form where `create` is false, and show it read only in the edit form where `update` is false.
@@ -1643,6 +1644,7 @@ Never show a raw code to a person.
 | `ENTITY_SENSITIVE_WRITE_DENIED` | 403 | the write set a secured field they may not set; `fieldErrors` names each by `path` | shows those fields read only |
 | `ENTITY_SENSITIVE_FILTER_DENIED` | 403 | a filter or sort named a field they may not read | drops it from the query |
 | `STALE_VERSION` | 409 | the record changed since it was read | shows the record as it is now |
+| `ENTITY_NATURAL_KEY_CONFLICT` | 409 | another record already has these values for one of the entity's `natural_key` entries | says it is already there |
 | `STAGE_TRANSITION_NOT_ALLOWED` | 422 | they may not make that status move | reads the record again and shows its current status |
 | `ENTITY_VALIDATION_RULE_FAILED` | 422 | a rule on the entity refused the write | shows the rule's own message from `detail`, without the leading code |
 

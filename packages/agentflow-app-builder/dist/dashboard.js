@@ -2,6 +2,7 @@ import path from "node:path";
 import { at, clip, isObject, onlyMembers, readJson, refuse, targetEntity, translate } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
 import { nearest } from "./suggest.js";
+import { installedKey } from "./workflow.js";
 const TILE_KINDS = ["number", "chart", "list", "text"];
 // A measure follows a metric of its tile's entity by key. A package cannot know the id the organization will give the
 // metric, so it names none, and the key must be a metric this build ships on that entity (`metrics` holds the logical
@@ -42,7 +43,20 @@ function checkFollowedMetrics(tiles, metrics, where) {
         });
     });
 }
-export function dashboardObject(configDir, fileName, entities, metrics = new Set()) {
+// A split reaches a related record's field over a relationship, which AgentFlow names by the installed key of the
+// entity whose reference field makes it. Lint refuses the package's own installed keys and no reference form stands for
+// one here, so only a relationship of a required package can be named.
+function splitVia(packageId) {
+    const own = packageId && `reference:${installedKey(packageId, "")}`;
+    return (value, where, pointer) => {
+        if (value === null)
+            return value;
+        if (typeof value === "string" && /^reference:[a-z0-9_]+__[a-z0-9_]+:[a-z0-9_]+$/.test(value) && !(own && value.startsWith(own)))
+            return value;
+        return refuse(where, pointer, "a package cannot split across a relationship of its own entities: leave via out and split by a field of the measured entity, such as the reference field itself");
+    };
+}
+export function dashboardObject(configDir, fileName, entities, metrics = new Set(), packageId = "") {
     const where = `dashboards/${fileName}`;
     const file = readJson(path.join(configDir, where));
     if (!isObject(file))
@@ -72,7 +86,7 @@ export function dashboardObject(configDir, fileName, entities, metrics = new Set
     const body = { name: file.name };
     if ("description" in file)
         body.description = file.description;
-    body.tiles = translate(file.tiles, where, "/tiles", { entity_id: entity });
+    body.tiles = translate(file.tiles, where, "/tiles", { entity_id: entity, via: splitVia(packageId) });
     checkFollowedMetrics(body.tiles, metrics, where);
     return [`dashboard:${stem}`, body];
 }

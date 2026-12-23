@@ -61,6 +61,14 @@ export function memoryRelationshipSource(draft: Draft, key: string): Json {
   return { key, ...(unsentinel(body, where, "", { from: end, to: end }) as Json) };
 }
 
+// The inverse of `relationshipObject`.
+export function relationshipSource(draft: Draft, key: string): Json {
+  const where = objectPath(`relationship:${key}`);
+  const body = draft.take(`relationship:${key}`);
+  if ("key" in body) unsupported(where, "/key", "a relationship's body never names its key");
+  return { key, ...(unsentinel(body, where, "", { start_entity: entityTarget, end_entity: entityTarget }) as Json) };
+}
+
 const PLAIN_VALUE = (value: string): boolean =>
   /^\S(?:.*\S)?$/.test(value) && !/[\r\n]/.test(value) && !/^["'|>&*!#%@`[{?:,\]}-]/.test(value) && !/(: | #|:$)/.test(value);
 

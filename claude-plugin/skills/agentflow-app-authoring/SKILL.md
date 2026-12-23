@@ -25,7 +25,7 @@ network: in any project where `pnpm install` has run, the builder is in `node_mo
 builder from GitHub, so it needs the network:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.25.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme --no-site
 cd my-app && pnpm install && pnpm build
 ```
@@ -146,6 +146,7 @@ config/
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work, comments, source, and whether its records are filed in a unit
   entity_extensions/<key>.json  one file per extension: fields this package adds to a required package's sourced entity, each filled from a `custom.<key>` of the ERP record
   entity_sources/<key>.json  one file per source that fills records of a required package's entity
+  relationships/<key>.json  one file per relationship between records of two entities that a workflow step links
   agents/<key>.json         one file per agent: name, profile, access, and an optional read_limit (the entities and memory types it may read)
   memory_types/<key>.json   one file per memory type an agent learns or saves into
   memory_relationships/<key>.json  one file per memory relationship
@@ -158,11 +159,10 @@ config/
 package/                    built output: never edit it
 ```
 
-- `entities/`, `entity_extensions/`, `entity_sources/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` hold only `.json` files, and `skills/` only
+- `entities/`, `entity_extensions/`, `entity_sources/`, `relationships/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` hold only `.json` files, and `skills/` only
   `.SKILL.md` files. Any other file is refused (`entities#: notes.yaml is not a .json file`). Dotfiles and
   notes (`.md` and `.txt` files) are ignored anywhere under `config/`, except in `skills/`, where a `.md` not
-  named `<name>.SKILL.md` is refused (`skills#: triage.md is not a .SKILL.md file: …`). A subfolder of notes is
-  ignored too. A `.SKILL.md` file is never a note: outside `skills/` it is refused (`… is a skill: skills go in config/skills/`).
+  named `<name>.SKILL.md` is refused (`skills#: triage.md is not a .SKILL.md file: …`). A subfolder of notes is ignored too. A `.SKILL.md` file is never a note: outside `skills/` it is refused (`… is a skill: skills go in config/skills/`).
 - Beside these folders, `config/` may hold `package-manifest.json`, notes and folders of notes only. A file of any other kind there, or
   another folder holding one, is refused rather than left out of the package unseen (`config#: templates/ is not a folder the builder reads
   (it holds templates/x.json); …`). Names are case-sensitive: a folder named `Entities` is refused (`did you mean entities/?`).
@@ -261,7 +261,7 @@ The rules:
 | You are writing | Read |
 |---|---|
 | `package-manifest.json`, parameters, `requires`, depending on another package (`requires.packages`, `${dep:…}`, `exports`) and building on it (your own entity with a reference; a synced base; `rfx/erp-core`), `egress`, `audience` and `audiencePermissions` (who may open the app, and moving an installed app off its group), `configVersion` | `reference/manifest.md` |
-| an entity: fields, views, the create form; a conversation (records that are threads of messages), one bound to a channel, and one whose app creates its thread records (`thread_record: "app"`), including one that begins with the app's own message (a `to` send, then a link to the thread it went on); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md` |
+| an entity: fields, views, the create form; a conversation (records that are threads of messages), one bound to a channel, and one whose app creates its thread records (`thread_record: "app"`), including one that begins with the app's own message (a `to` send, then a link to the thread it went on); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md`; which link between records to use (a reference field, a linking entity, or a relationship in `relationships/` that a step writes): `reference/relationships.md` |
 | who may do what: `access`, grants, record scopes, the unit scopes `placement`, `unit` and `subtree`; the app's own permissions (`app_permissions/`, an entity grant to one and moving an installed app off a group parameter, `suggestedRoles` and the platform permissions they carry, a start grant to one, a permission candidate and its fallback, an action a rule shows only to their holders) | `reference/access.md` |
 | `rules`, `stage_model`; a field fixed once the record exists | `reference/rules-and-stages.md` |
 | turning an entity's records into tasks: `work` (lifecycle, assignment, priority, deadlines); a record as a task or a Human step's task; who holds a record; a record whose one file AgentFlow reads and fills fields from (the entity's `document`) | `reference/work.md` |

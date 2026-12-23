@@ -2,6 +2,7 @@ import path from "node:path";
 import { at, clip, isObject, onlyMembers, readJson, refuse, targetEntity, translate, type ObjectEntry } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
 import { nearest } from "./suggest.js";
+import { installedKey } from "./workflow.js";
 
 const TILE_KINDS = ["number", "chart", "list", "text"];
 
@@ -39,11 +40,24 @@ function checkFollowedMetrics(tiles: unknown, metrics: ReadonlySet<string>, wher
   });
 }
 
+// A split reaches a related record's field over a relationship, which AgentFlow names by the installed key of the
+// entity whose reference field makes it. Lint refuses the package's own installed keys and no reference form stands for
+// one here, so only a relationship of a required package can be named.
+function splitVia(packageId: string) {
+  const own = packageId && `reference:${installedKey(packageId, "")}`;
+  return (value: unknown, where: string, pointer: string): unknown => {
+    if (value === null) return value;
+    if (typeof value === "string" && /^reference:[a-z0-9_]+__[a-z0-9_]+:[a-z0-9_]+$/.test(value) && !(own && value.startsWith(own))) return value;
+    return refuse(where, pointer, "a package cannot split across a relationship of its own entities: leave via out and split by a field of the measured entity, such as the reference field itself");
+  };
+}
+
 export function dashboardObject(
   configDir: string,
   fileName: string,
   entities: readonly string[],
   metrics: ReadonlySet<string> = new Set(),
+  packageId = "",
 ): ObjectEntry {
   const where = `dashboards/${fileName}`;
   const file = readJson(path.join(configDir, where));
@@ -66,7 +80,7 @@ export function dashboardObject(
   };
   const body: Record<string, unknown> = { name: file.name };
   if ("description" in file) body.description = file.description;
-  body.tiles = translate(file.tiles, where, "/tiles", { entity_id: entity });
+  body.tiles = translate(file.tiles, where, "/tiles", { entity_id: entity, via: splitVia(packageId) });
   checkFollowedMetrics(body.tiles, metrics, where);
   return [`dashboard:${stem}`, body];
 }

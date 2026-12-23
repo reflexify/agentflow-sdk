@@ -351,7 +351,7 @@ are left out here: they are in `rules-and-stages.md`, and an entity without them
 Each field becomes an `entity_field:<entity>/<key>` object. A field takes these members and no other:
 `key`, `type`, `label`, `description`, `required`, `searchable`, `filterable`, `facetable`, `sortable`,
 `enum_values`, `default`, `format`, `format_options`, `inverse_key`, `inverse_label`, `target_entity_id`,
-`on_target_delete`, `auto_number_scope`, `auto_number_format`, `formula_expression`, `formula_result_type`,
+`on_target_delete`, `declares_relationship`, `auto_number_scope`, `auto_number_format`, `formula_expression`, `formula_result_type`,
 `rollup`, `item_fields`, `constraints`, `reference_filter`, `recommendedSecured`, `recommendedReaders`, `queriedByApp`. Anything else is
 refused with `not a member the package's entity_field lists`. `sensitive` is refused with its own message: a package
 never secures a field, so write `"recommendedSecured": true` to ask the organization to (`access.md`, "Fields only
@@ -453,12 +453,19 @@ never searched, and neither is the name of the record a reference points at.
 - **`on_target_delete`**: `restrict`, `clear` or `cascade`, for what happens when the target is deleted.
   With `restrict` on an item's reference to its team, a team that has items cannot be deleted. `clear` is refused on a
   `required` field and on a field a `natural_key` names.
+- **`declares_relationship`**: `false` on a `reference` or `reference_list` that is only a lookup, such as who approved a
+  record. By default a reference to a stored entity also makes a relationship: a dashboard an organization makes can split
+  across it and, in an organization that has turned the context graph on, AgentFlow records each link on every write and
+  can name it to the assistant. `false` stops all three; the field, its `inverse_key`, related lists and rollups work the
+  same. An upgrade that sets it to `false` ends the links already recorded. One that drops the member leaves the field as
+  it is, so write `true` to turn it back on; a record's link then returns when the record is next written.
 - **`natural_key`**: a list of `{ "id", "name", "fields" }`, such as
   `[{ "id": "by_name", "name": "Name in its team", "fields": ["team", "name"] }]` for a name unique within a team.
   A key names fields whose one value the caller supplies: `text`, `number`, `date`, `enum`, `reference` and the like.
   `build` refuses an `auto_number`, `formula`, `multi_select`, `reference_list`, `file` or `list` field in a key, as
   AgentFlow does at install, so a record found by its `auto_number` is found with a search filter instead. `getByKey`
-  matches each value exactly as stored: case, spaces and type count (`"5"` is not `5`).
+  matches each value exactly as stored: case, spaces and type count (`"5"` is not `5`). A record with an empty field in a
+  key is outside that key, so any number of records may leave it empty.
 - **Order**: a formula after the fields it reads.
 - **`auto_number`**: `"auto_number_scope": "item:{{ year() }}"` and
   `"auto_number_format": "IT-{{ year() }}-{{ value | pad(4) }}"` number items like `IT-2026-0001`. Each scope

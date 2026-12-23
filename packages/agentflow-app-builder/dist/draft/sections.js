@@ -1,6 +1,6 @@
 import { at, isObject, objectPath } from "../core.js";
 import { entityPicker } from "./entities.js";
-import { parameter, unsentinel, unsupported, shown } from "./unsentinel.js";
+import { parameter, relationshipKey, unsentinel, unsupported, shown } from "./unsentinel.js";
 const WORKFLOW_MEMBERS = [
     "schemaVersion", "name", "description", "runAs", "exposedSteps", "toolEnabled", "inputSchema", "outputSchema",
     "variables", "transaction", "start", "end", "nodes", "edges",
@@ -110,7 +110,7 @@ export function workflowSource(draft, key, entities = []) {
     calledBy(body.nodes, calls);
     calls.delete(key);
     const graph = { schemaVersion: body.schemaVersion, start: body.start, end: body.end };
-    graph.nodes = unsentinel(nodes, where, "/nodes");
+    graph.nodes = unsentinel(nodes, where, "/nodes", { relationshipTypeKey: relationshipKey });
     graph.edges = unsentinel(body.edges, where, "/edges");
     if ("variables" in body)
         graph.variables = unsentinel(body.variables, where, "/variables");

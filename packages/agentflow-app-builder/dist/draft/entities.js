@@ -58,8 +58,12 @@ function grantSource(grant, index) {
     });
     return { principal: principalOf(grant.to, M, at(here, "to")), operations: entries };
 }
-// The inverse of `xEntity`, for a form's `x-entity` member: an entity of the package, or a reserved one.
+// The inverse of `xEntity`, for a form's `x-entity` member: an entity of the package or of a required one, or a
+// reserved one.
 export const entityPicker = (entities) => (value, where, pointer) => {
+    const dependency = typeof value === "string" ? /^@dep\.key:([^#]+#entity:[a-z][a-z0-9_]*)$/.exec(value) : null;
+    if (dependency)
+        return `\${dep:${dependency[1]}}`;
     const named = entityKeyOf(value, where, pointer);
     if (!SYSTEM_ENTITIES.includes(named) && !entities.includes(named)) {
         unsupported(where, pointer, `x-entity names ${named}, which is not an entity of the package`);

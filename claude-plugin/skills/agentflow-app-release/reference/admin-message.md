@@ -41,8 +41,8 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    Admin -> Roles, the role, "Installed apps' permissions" (<permission label>: <who>), or create the suggested roles
    <role labels>. Nobody holds them after the install, so until then <workflow> starts only for <group labels>, its
    <step> goes to <fallback group label>, and <action> shows to nobody.
-   <If an agent declares chat_enabled:> People chat with <agent name> only while the organization's AI mode is on:
-   please turn it on if it is off. Until then the agent is not offered in chat.
+   <If an agent declares chat_enabled:> People chat with <agent name> only while the organization's AI mode is on.
+   No screen changes it: if the agent is not offered in chat, ask whoever runs the deployment to turn it on.
    <Only if an agent should read documents beyond its document_scope (one with only a scope needs none):>
    Please give the agent <agent name> its documents: Admin -> Agents, <agent name>,
    the Knowledge tab, add <which documents>, and once each has finished indexing, Publish. Until then it answers from nothing. Publish it again after a

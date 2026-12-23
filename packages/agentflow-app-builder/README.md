@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.25.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.26.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.25.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -245,6 +245,7 @@ config/
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work
   entity_extensions/<key>.json  one file per extension: fields added to an entity another package owns
   entity_sources/<key>.json  one file per source that fills records of an entity another package owns
+  relationships/<key>.json  one file per relationship between two entities
   memory_types/<key>.json   one file per memory type
   memory_relationships/<key>.json  one file per memory relationship
   agents/<key>.json         one file per agent
@@ -258,7 +259,7 @@ config/
 
 Workflows, triggers and entity actions are written in code (TypeScript or JavaScript modules) because a
 graph is easier to build from functions than to type as JSON. Everything else is JSON, or Markdown for a
-skill. `entities/`, `entity_extensions/`, `entity_sources/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` may hold only `.json` files, and
+skill. `entities/`, `entity_extensions/`, `entity_sources/`, `relationships/`, `memory_types/`, `memory_relationships/`, `agents/`, `dashboards/`, `document_templates/` and `app_permissions/` may hold only `.json` files, and
 `skills/` only files ending in `.SKILL.md`. Dotfiles and notes (`.md` and `.txt` files) are ignored anywhere
 under `config/`, except that in `skills/` a `.md` is skill content: there only `.txt` files are notes, and a
 `.md` not named `<name>.SKILL.md` is refused like any other file
@@ -274,7 +275,7 @@ Anything else is refused rather than left out of the package unseen, naming the 
 - a file such as `config/letter.json`: `config#: letter.json is not a file the builder reads; the files are
   package-manifest.json and notes (.md, .txt)`;
 - a misnamed folder holding such a file: `config#: templates/ is not a folder the builder reads (it holds
-  templates/x.json); the folders are entities, entity_extensions, entity_sources, memory_types, memory_relationships, agents, skills, dashboards, document_templates, app_permissions, code and build`.
+  templates/x.json); the folders are entities, entity_extensions, entity_sources, relationships, memory_types, memory_relationships, agents, skills, dashboards, document_templates, app_permissions, code and build`.
   Names are case-sensitive on every system, so `config/Entities/` is refused too, with
   `did you mean entities/? Names are case-sensitive`;
 - one of those folder names used for a file: `config#: dashboards is a file, where the builder reads a folder`;
@@ -298,6 +299,7 @@ is replaced by the platform's sentinel for it:
 | `${document_template:approval_letter}` | a document template file's key | `@obj:document_template:approval_letter` |
 | `${entity_view:task/open}` | a view of an entity of the package, as `entity/view` | `@obj:entity_view:task/open` |
 | `${entity_metric:task/open_count}` | a metric of an entity of the package, as `entity/metric` | `@obj:entity_metric:task/open_count` |
+| `${relationship:case_contact}` | a relationship file's key, only in a relationship step's `relationshipTypeKey` | `@obj.key:relationship:case_contact` |
 | `${dep:rfx/erp-core#entity:vendor}` | an entity another package exports, which `requires.packages` names | `@dep:rfx/erp-core#entity:vendor` |
 | `${app_permission:invoice_approve}` | a permission of the package, by id | `@obj:app_permission:invoice_approve` |
 | `${app_permission.key:invoice_approve}` | a permission of the package, by key, inside a visibility rule | `@obj.key:app_permission:invoice_approve` |
@@ -849,6 +851,18 @@ description: How to answer a customer who asks for a refund, and what you may pr
 # Refunds and returns
 ```
 
+## Relationships
+
+`relationships/<key>.json` declares a relationship between the records of two entities, for a workflow step to create,
+update and retire; it becomes `relationship:<key>`, after the entities. The key is the file name. Members:
+`display_name`, `start_entity` and `end_entity` (`${entity:<key>}` or `${dep:…}`, never Users, Groups or Units),
+`cardinality` (`{ ends_per_start, starts_per_end }`, each `{ minimum, maximum }`, `maximum` `null` or left out for no limit), and
+optionally `description`, `allow_self_reference` (`false` when left out; `true` when both ends are one entity),
+`attribute_schema` and `deprecated`. The build checks the attribute schema as AgentFlow does, and that each step binds
+only declared attributes and, on a create or an update, every required one. A reference field makes its own
+relationship and needs no file. The authoring skill's `reference/relationships.md` says when to use one, and what an
+upgrade and an undo refuse.
+
 ## Memory types
 
 `memory_types/<key>.json` and `memory_relationships/<key>.json` declare what an agent may learn or save; they build to
@@ -1174,6 +1188,9 @@ above; these only save typing.
   what publish refuses: an empty `url` or `source`, a `get` or `upsert` with no `identityField`, an `upsert` that
   maps no value to it, a `captureTo` outside `vars.` and `input.`, and an inline `delivery` on a read. They also
   refuse any `delivery` on a read and an `operator` outside a `search`, which AgentFlow would ignore.
+  `relationship(id, name, key, operation, { start, end, attributes?, expectedUpdatedAt?, idempotencyKey?, captureTo? }, settings?)` creates, updates or retires the
+  relationship `key` of `relationships/` between two records; `start` and `end` are context paths or bindings, and
+  `attributes` an object of attribute key to binding. A retire takes no attributes.
   `message(id, name, { connection, channelThread?, conversation?, draft?, answers?, to?, text?, attachments?, typing?, cc?, subject?, replyTo?, channel? })`
   sends one message through the messaging connection the `connection_ref` parameter `connection` names: a reply on
   `channelThread` (a template, such as `"{{ trigger.channel_thread_id }}"`), a reply on `conversation`, a record of a
@@ -1416,7 +1433,7 @@ builds the same package, so you can continue as code.
   - each entity, with its fields, views, metrics, create form and grants, becomes `config/entities/<key>.json`;
     agents, skills, dashboards and document templates become `config/agents/<key>.json`,
     `config/skills/<key>.SKILL.md`, `config/dashboards/<key>.json` and `config/document_templates/<key>.json`;
-    memory types and relationships become `config/memory_types/<key>.json` and
+    relationships become `config/relationships/<key>.json`; memory types and relationships become `config/memory_types/<key>.json` and
     `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory); app permissions
     become `config/app_permissions/<key>.json`, and `suggestedRoles` and `audiencePermissions` name them
     `${app_permission:<key>}`;
@@ -1435,7 +1452,7 @@ builds the same package, so you can continue as code.
   draft lists them that way) and `ui/` files are compared byte for byte. Only a project that builds the
   draft back is written, to a new or empty folder, and on any refusal nothing is.
 - **Its refusals:** `DRAFT_INVALID`; `DRAFT_UNSUPPORTED`, when the draft holds something the builder cannot
-  write (a relationship, a client, non-empty `exports` or `features`, a create form with a layout other than a
+  write (a client, non-empty `exports` or `features`, a create form with a layout other than a
   plain vertical one, a document template with an image), naming the file and the place; and `DRAFT_REBUILD_DIFFERS`,
   naming the files that differ.
 

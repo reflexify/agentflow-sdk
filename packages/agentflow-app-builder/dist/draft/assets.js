@@ -58,6 +58,14 @@ export function memoryRelationshipSource(draft, key) {
     };
     return { key, ...unsentinel(body, where, "", { from: end, to: end }) };
 }
+// The inverse of `relationshipObject`.
+export function relationshipSource(draft, key) {
+    const where = objectPath(`relationship:${key}`);
+    const body = draft.take(`relationship:${key}`);
+    if ("key" in body)
+        unsupported(where, "/key", "a relationship's body never names its key");
+    return { key, ...unsentinel(body, where, "", { start_entity: entityTarget, end_entity: entityTarget }) };
+}
 const PLAIN_VALUE = (value) => /^\S(?:.*\S)?$/.test(value) && !/[\r\n]/.test(value) && !/^["'|>&*!#%@`[{?:,\]}-]/.test(value) && !/(: | #|:$)/.test(value);
 // The inverse of `skillObject`: the frontmatter, then the body after the closing line's break. The
 // skill's name is its key, which `skillObject` maps back to the same key.

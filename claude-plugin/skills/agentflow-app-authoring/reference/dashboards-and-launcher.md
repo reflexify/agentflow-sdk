@@ -32,9 +32,16 @@ The four kinds (the whole file builds and lints clean):
 | `kind` | Members besides `id`, `label`, `position` |
 |---|---|
 | `number` | `query`: `{ "entity_id", "measures", "filter"? }`. One figure. |
-| `chart` | `query` as above, `chart` (`bar`, `column`, `line`, `pie` or `donut`), `split_by` (`{ "field", "bucket"? }`: `bucket` is `day`, `week`, `month` or `quarter` and is required for a date field, refused for any other), and for a bar or column `stack_by` (a second `split_by`) |
+| `chart` | `query` as above, `chart` (`bar`, `column`, `line`, `pie` or `donut`), `split_by` (`{ "field", "bucket"? }`: `bucket` is `day`, `week`, `month` or `quarter` and is required for a date field, refused for any other; `via` below), and for a bar or column `stack_by` (a second `split_by`) |
 | `list` | `entity_id` and `view_id`: `${entity_view:<entity>/<key>}`, the records of a view of this package |
 | `text` | `body`, a string |
+
+**No split across the package's own relationships.** AgentFlow's designer can split by a field of a related record, with
+`via` naming the relationship. A package cannot: that name holds an installed key, which `lint` refuses, so `build`
+refuses it first, and a draft whose dashboard has such a split does not convert until the split is changed. Split by the
+reference field itself instead, which gives one bar for each record it names. A relationship that a required package's
+reference field makes can be named, by the key it installs as: for the field `batch` of the entity `dossier` in
+`examples/court-batches`, `"via": "reference:acme_court_batches__dossier:batch"`.
 
 A tile's size, in grid units, by kind:
 

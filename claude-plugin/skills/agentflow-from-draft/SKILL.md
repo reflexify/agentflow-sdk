@@ -36,7 +36,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.25.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -80,7 +80,7 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | a Code step's source | `config/code/<workflow>-<step>.js`, which the step reads with `{ "$file": "code/<workflow>-<step>.js" }` |
 | an agent | `config/agents/<key>.json` |
 | a skill | `config/skills/<key>.SKILL.md`, whose `name` is the key |
-| a memory type, a memory relationship | `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
+| a relationship between two entities (not one a reference field makes), a memory type, a memory relationship | `config/relationships/<key>.json` (a step names it `${relationship:<key>}`), `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
 | a dashboard | `config/dashboards/<key>.json` |
 | a document template | `config/document_templates/<key>.json` |
 | an app permission | `config/app_permissions/<key>.json`; the manifest's `suggestedRoles` and `audiencePermissions`, and an entity grant's `principal` (`{ "kind": "app_permission" }`), name it `${app_permission:<key>}`; a suggested role keeps its platform permissions |
@@ -108,7 +108,7 @@ There is no `sandbox.json`: write one before `sandbox check` or `deploy --sandbo
 - **`DRAFT_UNSUPPORTED`**: the draft holds something the builder cannot write. The message names the draft
   file and the place, `<file>#<pointer>: <reason>`. For example:
   `objects/entity/case.json#/access: the entity has no access member; the builder writes access as "everyone" or "restricted": …`. The builder does
-  not write a `relationship` or a `client`; non-empty `exports` or `features`; a create form with a layout other
+  not write a `client`; non-empty `exports` or `features`; a create form with a layout other
   than a plain vertical one; a document template with an image; or a sentinel it never writes in that place.
   Change the app in the designers so that it no longer uses the form named (here, give the entity an access mode,
   `everyone` or `restricted`), pack it again, and convert again. The designers are an org admin's: ask the admin
@@ -150,7 +150,7 @@ that archive as it is; the proof is step 3's `--values`, so you need not seal th
 | `"start_access": { "mode": "restricted", "group_ids": [] }` | `NOBODY` |
 | `"start_access": { "mode": "restricted", "group_ids": ["${param:a}"] }` | `restricted("a")` |
 | a start step with an entity `subject` | `start({ subject: "${entity:task}" })` |
-| a start step with `"params": { "kind": "schema" }` | `start({ params: true })`, and the `input_schema` as `workflow()`'s last argument |
+| a start step with `"params": { "kind": "schema" }` | `start({ params: true })`, and the `input_schema` as `workflow()`'s last argument. AgentFlow draws no form for these inputs, folder fields aside, so plan how people start it (`workflows.md` of the authoring skill, "Start forms") |
 | a start step with both | `start({ subject: "${entity:task}", params: true })`; a subject with `"arity": "multiple"` has no helper (`start()` writes `single`) |
 | an `entity_record` step, `"operation": "get"` | `getById(id, name, entity, "subject.record_id")` |
 | an `entity_record` step, `"operation": "search"` | `search(id, name, entity, [flt(field, op, …)], { sort, dir, limit, fields })`, each option only when the JSON has it |
@@ -163,9 +163,9 @@ that archive as it is; the proof is step 3's `--values`, so you need not seal th
 | a body item with `"copy": true` | `bind(field, ref(value), { copy: true })`; without it the converted step drops `copy` and the comparison names it |
 | `"operation": "update_many"` with `filters` and a `body` | `updateMany(id, name, entity, [flt(field, op, ref(...))], [bind(field, …)])`; each filter is `{ "field", "op", "value" }` and `flt(field, op, value)` writes it as is, so a filter value read from the run is `ref(path)`'s object |
 | a `decision` with branches | `decision(id, name, [when(edge, condition), otherwise(edge)])` |
-| an `end` with `outcomeLabel` | `end(id, name, outcome)` |
-| a `join` step | `join(id, name)` |
-| a `fork` step | keep it as `node(id, name, "fork", { arms })`: `fork()` names its arms `arm_1`, `arm_2`, and the designer gives them other ids, which the comparison names as changed |
+| an `entity_relationship` step | `relationship(id, name, key, operation, { start, end, attributes, expectedUpdatedAt, idempotencyKey, captureTo }, settings)`, each only when the JSON has it; `"attributes": []`, which the designer saves on a step that writes none, is `attributes: {}`. `key` is the one inside `${relationship:<key>}` (`relationships.md` of the authoring skill) |
+| an `end` with `outcomeLabel`, `outputMapping` or both | `end(id, name, outcome, { <output>: ref(…) })`; `undefined` for an outcome the JSON does not have |
+| a `join` step; a `fork` step | `join(id, name)`; keep the fork as `node(id, name, "fork", { arms })`: `fork()` names its arms `arm_1`, `arm_2`, and the designer gives them other ids, which the comparison names as changed |
 | an `extract_text` step | `extractText(id, name, source, { mode, format, onOversize })`, each option only when the JSON has it; `mode` left out is written as `single` |
 | a `webhook` step whose parameters are its `webhook` config and nothing else, the config holding only `url`, `method`, `headers`, `bodyMode` with `body` or `bodyTemplate`, and `auth` | `webhook(id, name, { url, method, headers, body, auth })`: `body` is the text, or `{ key: ref(value) }` for a `variable` row, `tpl` for a `literal` row and `lit` for a `literal_json` row; `auth` names the parameter in `secretId` as `secret`. Keep any other config as JSON |
 | `"edges": [{ "id", "from", "to" }]` | `edges([id, from, to], …)` |

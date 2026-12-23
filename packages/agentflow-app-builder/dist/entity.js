@@ -295,6 +295,13 @@ export function fieldBody(entityKey, field, where, pointer) {
     if ("recommendedReaders" in rest && rest.recommendedSecured !== true) {
         refuse(where, stated("recommendedReaders"), "advice for a field the package recommends securing: add recommendedSecured: true");
     }
+    if ("declares_relationship" in rest) {
+        if (typeof rest.declares_relationship !== "boolean")
+            refuse(where, stated("declares_relationship"), "true or false");
+        if (rest.type !== "reference" && rest.type !== "reference_list") {
+            refuse(where, stated("declares_relationship"), `none: ${fieldKind(rest)} makes no relationship, only a reference or reference_list does`);
+        }
+    }
     if ("on_target_delete" in rest && !ON_TARGET_DELETE.includes(rest.on_target_delete)) {
         refuse(where, stated("on_target_delete"), `one of ${ON_TARGET_DELETE.join(", ")}`);
     }

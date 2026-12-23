@@ -7,6 +7,23 @@ platform month a package it builds can name; a package that uses a later feature
 raises and prints), and the result of running the skills on a fresh copy of the template.
 Its `Skills dry run:` line names every skill the dry run covered, and the release check refuses a line that leaves out a skill the plugin ships.
 
+## sdk-v0.26.0
+
+configVersion: 1
+formatVersion: 1
+minPlatformVersion: 2026.10
+Skills dry run: 2026-12-22, a fresh agent (sonnet) for each pass, on a fresh copy of the template built from this branch's SDK — agentflow-app-authoring, agentflow-app-release, agentflow-ui-module and agentflow-from-draft: 2 passes (a volunteer desk, `acme/volunteers`: four entities, a stage model, an approval, an agent, a dashboard, a module screen, a note field that makes no relationship, and mentor pairings kept as a relationship; then an animal shelter desk, `acme/shelter`: placements kept as a linking entity, pairs that arrived together kept as a relationship, and a module screen that starts a workflow and says what happened; each then converting a draft that holds two relationships and rewriting its four workflows with the helpers), build, the projects' tests, typecheck, `sandbox check` and seal pass, both rewritten drafts seal to the converted package's digest, and AgentFlow's lint rules run offline find no problem in any of the four packages; 33 findings (3 high, 16 medium, 14 low): 14 fixed in this release (the high one of pass 1: `relationships.md` sent a workflow that must read a link to a relationship, which pass 2 no longer did), 12 filed or already filed (agentflow-nquc, agentflow-g4n7, agentflow-9hlf, agentflow-f8qf, agentflow-u1ci, agentflow-kv58) and 7 as designed or of the setup; the wording fixed after pass 2 was not run again; deployment lint, deploy, sandbox runs and the browser not checked (no deployment, no browser)
+
+**An app can ship a relationship between two entities, and a step that writes it.** `config/relationships/<key>.json` declares one: its two ends (the package's own entities, or ones a required package exports), how many each side may have, and the attributes a link carries. The builder writes it as `relationship:<key>`, checks it as AgentFlow does, and refuses Users, Groups or Units as an end. `relationship(id, name, key, operation, { start, end, attributes?, expectedUpdatedAt?, idempotencyKey?, captureTo? }, settings?)` in `./workflow` writes the Entity Relationship step that creates, updates or retires it. Before this no project could write that step: the key has to be in a form (`@obj.key:relationship:<key>`) the builder refused, and lint refuses any other. `${relationship:<key>}` now writes it. `build` also refuses a step that binds an undeclared attribute or leaves out a required one.
+
+**A reference field can decline its relationship.** `declares_relationship: false` on a `reference` or `reference_list` keeps a plain lookup out of the context graph and skips recording its links on every write; a dashboard can then no longer split across the field. The builder refused the member, so a draft with such a field did not convert; now it does.
+
+**A dashboard split across the package's own relationship is refused by `build`.** `lint` refuses the package's own installed key in `split_by.via`, and a draft carries the key of the organization it was packed in, which names nothing where the app installs. A required package's relationship can be named.
+
+**A draft with a relationship converts.** `init --from` refused it with `DRAFT_UNSUPPORTED`; it now writes `config/relationships/<key>.json`, and the step's key comes back as `${relationship:<key>}`. So does a draft that names another package's entity (`${dep:<package id>#entity:<key>}`): as a relationship's end, a reference field's target, a workflow's subject, a record step's entity or a form's picker.
+
+**Skills.** The authoring skill's new `relationships.md` says when to use a reference field, a linking entity or a relationship, what each operation of the step does (a create leaves an existing link's attributes alone, an update writes them all anew), the access it needs, and what an upgrade and an undo refuse. It sends a workflow that must know something about a link (whether it exists, what it holds, which limit it met) to a linking entity. The from-draft skill's table covers the relationship step and an End's outputs. The UI module skill's `records-api.md` covers `wait_ms` on a start, the refusal of a duplicate key, and the type to read `effective_capabilities` with.
+
 ## sdk-v0.25.0
 
 configVersion: 1

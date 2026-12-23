@@ -2,7 +2,9 @@ import { at, clip, REQUIRED_ENTITIES } from "../core.js";
 import { CliError } from "../errors.js";
 const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship|app_permission):([a-z][a-z0-9_]*)$/;
 const PERMISSION_KEY = /^@obj\.key:app_permission:([a-z][a-z0-9_]*)$/;
+const RELATIONSHIP_KEY = /^@obj\.key:relationship:([a-z][a-z0-9_]*)$/;
 const SCOPED_OBJECT = /^@obj:(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)$/;
+const DEP_ENTITY = /^@dep:([^#]+#entity:[a-z][a-z0-9_]*)$/;
 const PARAMETER = /^@param:([a-z][a-z0-9_]*)$/;
 export const shown = (value) => clip(JSON.stringify(value) ?? "nothing");
 export function unsupported(where, pointer, message) {
@@ -22,6 +24,9 @@ export function unsentinel(value, where, pointer, special = {}) {
         const permissionKey = PERMISSION_KEY.exec(value);
         if (permissionKey)
             return `\${app_permission.key:${permissionKey[1]}}`;
+        const dependency = DEP_ENTITY.exec(value);
+        if (dependency)
+            return `\${dep:${dependency[1]}}`;
         const parameter = PARAMETER.exec(value);
         if (parameter)
             return `\${param:${parameter[1]}}`;
@@ -47,13 +52,18 @@ export function unsentinel(value, where, pointer, special = {}) {
     return value;
 }
 const REQUIRED_IDS = new Map(Object.entries(REQUIRED_ENTITIES).map(([id, key]) => [`@req:entity:${key}`, id]));
+// The inverse of a relationship step's `relationshipTypeKey`, the one member that takes the reference.
+export function relationshipKey(value, where, pointer) {
+    const key = typeof value === "string" ? RELATIONSHIP_KEY.exec(value)?.[1] : undefined;
+    return key ? `\${relationship:${key}}` : unsentinel(value, where, pointer);
+}
 // The inverse of `targetEntity`.
 export function entityTarget(value, where, pointer) {
     if (typeof value === "string" && REQUIRED_IDS.has(value))
         return REQUIRED_IDS.get(value);
     const out = unsentinel(value, where, pointer);
-    if (typeof out !== "string" || !out.startsWith("${entity:")) {
-        unsupported(where, pointer, `not an entity of the package or a required entity: ${shown(value)}`);
+    if (typeof out !== "string" || !/^\$\{(?:entity|dep):/.test(out)) {
+        unsupported(where, pointer, `not an entity of the package, a required entity or a required package's: ${shown(value)}`);
     }
     return out;
 }

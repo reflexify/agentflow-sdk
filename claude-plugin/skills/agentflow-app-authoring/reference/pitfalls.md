@@ -250,8 +250,9 @@ and what to write instead.
   trigger").
 - **`lint` says `bare_key` in a workflow.**
   Cause: a position that takes a key holds a bare key or an id-form reference. A start form's `x-entity` is
-  not one of these: the builder writes its key form. A workflow variable's `entity` or a relationship step's key
-  is, when written as a plain string or `${entity:…}` by hand.
+  not one of these: the builder writes its key form. A workflow variable's `entity`
+  is, when written as a plain string or `${entity:…}` by hand. A relationship step's key is another, only in a package
+  built by hand: `build` takes `${relationship:<key>}` there, which the `relationship` helper writes, and refuses the rest.
   Instead: write `"x-entity": "<entity key>"` and let the builder translate it. That only makes the schema
   valid: AgentFlow draws no record picker from `inputSchema` (only a folder choice for a file field that takes
   one), so to let a person choose a record use an entity
