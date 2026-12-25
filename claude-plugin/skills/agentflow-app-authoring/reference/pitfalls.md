@@ -218,6 +218,19 @@ and what to write instead.
 - **Documents nobody can search.**
   Cause: an entity with `document` whose records no agent's `document_scope` names; the files are read, but no package agent answers from them.
   Instead: name the entity in a package agent's `document_scope` (`agents-and-skills.md`).
+- **An Agent step narrowed to chosen documents finds nothing.**
+  Cause: a value its conditions compare with was empty on that run, and an empty value matches no record; it does not
+  mean "any". The run's page says how many condition groups were left out.
+  Instead: make the input required, or branch and leave the condition out of the step for "everything"
+  (`workflows.md`, "An answer from one document, a collection or everything").
+- **The person picked one document and the answer quotes others.**
+  Cause: the document and the collection are two groups of one step's `anyOf`, and a record needs to match only one.
+  Instead: one Agent step for each choice, or both conditions in one group when both must hold.
+- **An answer cannot say which records it used.**
+  Cause: passages name their record only in a step that sets `agentRef.narrowing.documents`.
+  Instead: set it, and ask for each passage's `record.id` in `outputSchema`. To name records without limiting what is
+  searched, list each source whole, with no `anyOf`
+  (`agents-and-skills.md`, "Searching only some of the agent's documents").
 
 ## Workflows and triggers
 
@@ -493,6 +506,29 @@ and what to write instead.
   Record step included.
   Instead: keep what the app adds in fields of its own (a tag, a triage note) or in records of its own; to send a
   reworded reply, write a draft and send it with `draft` (`workflows.md`).
+
+- **Nobody gets the email with a step's buttons.**
+  Cause: the organization's email channel is off (setup's advice item **Email for action messages**, `notification_email`, says so), every action the step
+  puts in it has `visibleWhen` (the email then has no button), or the deployment is on a build that has month `2028.03`
+  without the feature and ignores `messageActions`.
+  Instead: have an administrator turn on Email under Settings, offer at least one action with no condition, and check the
+  build you install on.
+- **The email shows no fields, or AgentFlow's own subject line in place of yours.**
+  Cause: "Show record values in messages" is off for email, as it is until an administrator turns it on, or this person may
+  not read a field the text names, or the field is empty or holds a link. One missing value replaces the whole text.
+  Instead: name in `subject` only a field that is always filled and that everyone asked may read, or use `{app}` alone.
+- **`messageActions` is refused with "binds no single record".**
+  Cause: `summary`, `{record}` or a field's placeholder needs the record the Start of the step's own graph binds. A step in
+  a For Each body has the body's Start, not the outer one.
+  Instead: `start({ subject: "${entity:<key>}" })` in that graph, or keep to `{app}`.
+- **An entity's `message_actions` is refused with "moves to a status no person can move a record to".**
+  Cause: no transition of the `stage_model` leads to the action's `to`, or the ones that do are `engine_only` or have only
+  runs as movers.
+  Instead: add a transition people can make, or drop the action.
+- **A button in the email about a record is refused on the page.**
+  Cause: the email does not judge a rule over the record's values, nor one that keeps this person from changing a field.
+  Instead: put a test that decides whether the move makes sense in the transition's `condition`, which the email does
+  judge, so that the button is left out.
 
 ## Dashboards and the launcher
 

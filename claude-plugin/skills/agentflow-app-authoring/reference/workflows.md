@@ -709,6 +709,60 @@ const review = node("review", "Review the request", "human", {
 
 `examples/task-page` is the worked app: this step, a module that works it, and the `decision_note` binding.
 
+#### The email about the step's task
+
+A Human step can put its own buttons in the email AgentFlow sends about its task. Give them to a step a person can decide
+from a few facts, such as an approval. A person who set nothing is emailed only for steps that have them, so a step
+without `messageActions` reaches most people through the bell and My Work alone.
+
+```js
+import { messageActions, node, start } from "@reflexify/agentflow-app-builder/workflow";
+
+const first = start({ subject: "${entity:invoice}" });
+
+const decide = node("decide", "Manager approval", "human", {
+  assignment: { candidates: [{ kind: "group", id: "${param:approvers}" }] },
+  actions: [
+    { id: "approve", label: "Approve", edgeIds: ["e_yes"] },
+    { id: "reject", label: "Reject", edgeIds: ["e_no"] },
+  ],
+  messageActions: messageActions({
+    actions: [{ action: "approve", label: { en: "Approve", vi: "Duyệt" } }, { action: "reject" }],
+    summary: ["vendor", "amount", "cost_centre"],
+    subject: { en: "Invoice from {vendor} needs your approval" },
+  }),
+});
+```
+
+- **A button opens a page and never decides.** The person signs in if they must, sees the record as it is now, its
+  `summary` fields first, and confirms. A step with a form, documents to review, a signature or a page of the app opens
+  its task instead, where the person picks the action again, and the button's text ends in "…". For a decision made on
+  that page, give the step none of those.
+- **`actions`** is 1 to 4 of the step's actions, in the order of the buttons; leave it out for all of them. An action with
+  `visibleWhen` gets no button, since the email cannot judge the condition. A signing step's signed action is refused.
+- **A decline that needs a reason, by email too:** when the decision is a status of the record, declare it as
+  `work.message_actions` instead (`work.md`), whose page asks for the fields the move requires. On a Human step, keep
+  the `visibleWhen` and leave that action out of the email, whose "Open in the app" link still reaches it.
+- **`label` here takes one text per language; the step's own action has one,** a string in the package's language, which
+  people read in AgentFlow. `build` refuses a list of languages there.
+- **`summary`** is up to 8 fields of the record the Start binds (in a For Each body, the body's own Start): one plain
+  value each, a single reference included, never rich text, a file, a list or a multi-value field.
+- **`subject`** (up to 120 characters) and **`intro`** (up to 500) take `{app}`, `{record}` and the fields of `summary`, in
+  single braces. `{{ … }}` is refused. A reminder puts "Due soon: " or "Overdue: " before your subject, so do not write
+  that yourself.
+- **Write the step so that it reads well with no value.** Values leave AgentFlow only after an administrator turns on "Show
+  record values in messages" for email, and each person gets only the fields they may read. Without a value that a
+  subject or intro names, AgentFlow uses its own words for that text, never a sentence with a gap.
+- **Upgrading an installed app can start these emails** for everyone the step gives work to. Say so in the release's notes.
+- **An organization may reword your subject, your intro and every label, in each language, and the app cannot lock them;**
+  which buttons there are, what they do, their order and which fields are shown stay yours. A release that changes one of
+  those texts leaves the organization's in use and marks it for them, one that takes a field their text names out of
+  `summary`, or whose Start no longer binds a record, makes that text fall back to yours, and one that drops an action or
+  the step drops their words for it. So keep a step's `id` and its actions' ids from release to release. Never give an
+  action's id another meaning: the organization's label would stay on it. Use a new one.
+- **The builder raises `minPlatformVersion` to `2028.03`** and refuses a defect at
+  `workflow <key>#/graph/nodes/<i>/parameters/messageActions`; `lint` names the same ones `message_actions_invalid`.
+
 ### Decisions
 
 `decision("is_done", "Done?", [when("e_done", { "==": [{ var: "nodes.task.output.record.status" }, "done"] }), otherwise("e_not_done")])`.
@@ -1099,6 +1153,42 @@ message("reply", "Reply", {
   (`agent.knowledge_invalid`) when AgentFlow publishes the workflow, at install; a step with no knowledge only
   warns (`agent.knowledge_no_sources`).
 - A package that sets the block needs platform `2027.08`, which the builder writes (`manifest.md`).
+
+### An answer from one document, a collection or everything
+
+When the person chooses where to look, branch on the choice and give each branch its own Agent step, narrowed to that
+choice (`agents-and-skills.md`, "Searching only some of the agent's documents"):
+
+```js
+const answerFrom = (id, name, sources) =>
+  node(id, name, "agent", {
+    agentRef: { agentId: "${agent:legal_helper}", narrowing: { documents: { files: false, sources } } },
+    promptTemplate: "Question: {{ input.question }}. If no passage answers it, say so.",
+    outputSchema: {
+      type: "object",
+      properties: { answer: { type: "string" }, sources: { type: "array", items: { type: "string" } } },
+      required: ["answer", "sources"],
+    },
+  });
+
+answerFrom("from_one", "Answer from the document", [
+  { entityId: "${entity:legal_doc}", anyOf: [[{ field: "id", op: "eq", value: ref("input.document") }]] },
+]),
+answerFrom("from_collection", "Answer from the collection", [
+  { entityId: "${entity:legal_doc}", anyOf: [
+    [{ field: "collection", op: "eq", value: ref("input.collection") }],
+    [{ field: "also_in", op: "in", value: ref("input.collection") }],
+  ] },
+]),
+answerFrom("from_all", "Answer from every document", [{ entityId: "${entity:legal_doc}" }]),
+```
+
+- Ask in the prompt for `sources` as the `record.id` of each passage used (`record` on a recalled passage). Those are
+  record ids a later step can write to a `reference_list` field. `from_all` lists the source whole for this reason alone:
+  a step with no `narrowing.documents` gets passages without ids.
+- Do not fold the branches into one step with a group for each choice. Groups are alternatives: a person who picked both a
+  document and a collection would get the whole collection.
+- A step that only rewrites the question needs no document: give it `documents: { files: false, sources: [] }`.
 
 ### Agent steps that read a conversation
 

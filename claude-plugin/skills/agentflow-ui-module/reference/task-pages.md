@@ -6,6 +6,11 @@ draw. A module that calls `host.tasks` declares `ui.contract: 5` (`manifest.md` 
 The worked module is the SDK's `examples/task-page` (`examples/task-page/src/module.ts`), plain TypeScript with no framework;
 `signing.md` is the same page for a Signature step.
 
+**An email's button opens this page too, and does not say which button it was.** When the step declares `messageActions`
+(the authoring skill's `workflows.md`), each button of the email about its task opens the page at the same path as every
+other task link: nothing in the path, `state` or the host names the action. So a person who pressed "Reject…" in the email has
+decided nothing yet. Draw every action of `state.actions` where they see it at once, and submit only on a press in the page.
+
 **The task view in AgentFlow stays the fallback.** With modules off, a person outside the app's audience or a page an
 upgrade removed, nothing redirects, and the person finishes the task there. Never build a page that is the only way to finish.
 
@@ -219,6 +224,9 @@ All four are methods of the handle, as the person, on the host's own client:
 
 The rest of the page goes through `host.api` as for any screen (`records-api.md`): records with `include_capabilities`, starting a workflow, the start
 form, `host.realtime`, and `list_work` with a repeatable `workflow_id` to list only your own workflows' tasks (a count comes from that list).
+To find the person's open task about a record, add `live: true` and take the line whose `step?.subject?.record_id` is the record (and whose
+`step.step.key` is the step, if several ask). Follow `next_cursor` until it is null: there is no filter by subject. A task offered only to
+others is not listed. The line's `id` is the `taskId` that `host.tasks.open({ record: taskId })` takes.
 Keys become ids through `getAppObjects(host.api)`.
 
 - **No internal routes.** The task view's other calls (the cockpit, the draft, previews, the embedded rows, comments, the diagram, field

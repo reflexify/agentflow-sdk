@@ -41,6 +41,13 @@ export function onlyMembers(value, allowed, where, pointer) {
             refuse(where, at(pointer, key), "a member the builder has no rule for");
     }
 }
+// As onlyMembers, for a value whose few members are worth naming in the refusal.
+export function members(value, allowed, where, pointer) {
+    for (const key of Object.keys(value)) {
+        if (!allowed.includes(key))
+            refuse(where, at(pointer, key), `is not a member here; it takes ${allowed.join(", ")}`);
+    }
+}
 function sentinel(kind, key, where, pointer) {
     if (kind !== "skill" && key.includes("-"))
         refuse(where, pointer, `${kind} key ${key} holds a hyphen`);

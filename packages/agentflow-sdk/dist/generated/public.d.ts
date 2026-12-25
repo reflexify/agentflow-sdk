@@ -9788,6 +9788,12 @@ export interface components {
             mentions?: {
                 [key: string]: components["schemas"]["ResolvedMention"];
             } | null;
+            /**
+             * @description The fields of the run's subject record that the step's message shows, by
+             *     key, in the order they are shown. Empty when the step declares none, and
+             *     always for an installed app.
+             */
+            message_summary: string[];
             /** @description The organization's IANA time zone. */
             org_timezone: string;
             /** @description Null for a caller who may not read the task's contents. */
@@ -10734,6 +10740,14 @@ export interface components {
             assignable?: null | components["schemas"]["AssignableConfig"];
             deadline?: null | components["schemas"]["DeadlineConfig"];
             lifecycle?: null | components["schemas"]["LifecycleConfig"];
+            /**
+             * @description The buttons, and the words around them, that a notification about this
+             *     entity's work carries, as an app's package or the organization declares
+             *     them. It is kept as it was written, so that a member a newer build added
+             *     does not stop this one reading the contracts, and it is no part of the
+             *     entity's app contract.
+             */
+            message_actions?: Record<string, unknown> | null;
             /**
              * @description The module path a record of this entity opens at inside its app, with
              *     `{{ record_id }}` where the record's id goes. Only an app's package sets

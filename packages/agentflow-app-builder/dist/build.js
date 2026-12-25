@@ -9,12 +9,14 @@ import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, r
 import { entityObjects, entitySource } from "./entity.js";
 import { checkModulePage, EXTENSIONS_PLATFORM, entitySourceBody, entitySourcesTogether, extensionBody, nameableKeysOf, QUERIED_BY_APP_PLATFORM, usesQueriedByApp, } from "./invariants.js";
 import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
+import { checkDocumentNarrowings, DOCUMENT_NARROWING_PLATFORM, holdsDocumentNarrowing } from "./document-narrowing.js";
 import { checkDocumentScopes, holdsDocumentScope } from "./document-scope.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
 import { checkRelationshipSteps, relationshipObject } from "./relationship.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
 import { DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
+import { checkMessageSummaries, holdsMessageActions, holdsWorkMessageActions, MESSAGE_ACTIONS_PLATFORM } from "./message-actions.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
@@ -407,6 +409,8 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         grants.push(...startGrants(workflows[name]));
     checkMemory(objects);
     checkDocumentScopes(objects);
+    checkDocumentNarrowings(objects);
+    checkMessageSummaries(objects);
     checkRelationshipSteps(objects);
     const seen = new Set();
     for (const [key] of objects) {
@@ -437,11 +441,18 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                 return platformFor(source.minPlatformVersion, [
                     [order.some((name) => holdsDeclineRoute(workflows[name].graph)), DECLINE_ROUTE_PLATFORM, "a signing step's decline route"],
                     [order.some((name) => holdsTaskPage(workflows[name].graph)), TASK_PAGES_PLATFORM, "a Human step's page"],
+                    [order.some((name) => holdsMessageActions(workflows[name].graph)), MESSAGE_ACTIONS_PLATFORM, "a Human step's messageActions"],
+                    [
+                        objects.some(([key, body]) => key.startsWith("entity:") && holdsWorkMessageActions(body)),
+                        MESSAGE_ACTIONS_PLATFORM,
+                        "an entity's work.message_actions",
+                    ],
                     [notifications !== undefined, NOTIFICATIONS_PLATFORM, "the notifications member"],
                     [sendsNotices, NOTIFICATIONS_PLATFORM, "a Notify step"],
                     [order.some((name) => holdsMessage(workflows[name].graph)), MESSAGE_PLATFORM, "a Message step"],
                     [order.some((name) => holdsToolSettings(workflows[name].graph)), TOOL_SETTINGS_PLATFORM, "an Agent step's toolSettings"],
                     [order.some((name) => holdsKnowledgeRecall(workflows[name].graph)), KNOWLEDGE_RECALL_PLATFORM, "an Agent step's knowledge or memory searchTool"],
+                    [order.some((name) => holdsDocumentNarrowing(workflows[name].graph)), DOCUMENT_NARROWING_PLATFORM, "an Agent step's agentRef.narrowing.documents"],
                     [toolOrder, WORKFLOW_TOOL_ORDER_PLATFORM, "a workflow tool listed after the workflow that binds it in ORDER"],
                     [order.some((name) => holdsAutoNumberFloor(workflows[name].graph)), AUTO_NUMBER_FLOOR_PLATFORM, "an Auto Number step's floor"],
                     [order.some((name) => holdsExpectEach(workflows[name].graph)), EXPECT_EACH_PLATFORM, "an update_each step's expect.each"],

@@ -1,4 +1,5 @@
 import { AgentFlowError, getAppObjects, ok, type AppHost, type components } from '@reflexify/agentflow-sdk';
+import type { LogicalKey } from '../generated/app.js';
 import { CasesError, type Case, type CaseStatus, type CasesApi } from './cases-api.js';
 
 type WireRecord = components['schemas']['EntityRecord'];
@@ -36,7 +37,7 @@ async function call<T>(request: Promise<{ data?: T; error?: unknown; response: R
 
 /** The case entity's id in this organization, from the keys the package ships with. A module never hard-codes one. */
 async function caseEntityId(host: Pick<AppHost, 'api'>): Promise<string> {
-  const objects = getAppObjects(host.api);
+  const objects = getAppObjects<LogicalKey>(host.api);
   // A failed load is not kept, so the next call asks again and Try again can recover.
   await objects.load().catch((error: unknown) => {
     throw toCasesError(error);

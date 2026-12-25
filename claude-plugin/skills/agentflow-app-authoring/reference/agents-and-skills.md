@@ -37,8 +37,9 @@ translated: `name`, `description`, `chat_enabled`, `profile`, `access`, `read_li
   Nor has it workflow tools, which `build` refuses at `/profile/workflowTools` and `lint` reports as
   `agent_profile_workflow_tools`: the installer drops them, and the organization gives the installed agent its own.
   An agent step may not carry built-in tools (`tools`), MCP servers or knowledge either (`agent_inline_tools`,
-  `agent_inline_mcp`, `agent_inline_knowledge`), and names its agent as `{ "agentId": "${agent:<key>}" }` with no
-  `narrowing` (`agent_ref_not_sentinel`). A step that names an agent takes its whole profile from it, so `build`
+  `agent_inline_mcp`, `agent_inline_knowledge`), and names its agent as `{ "agentId": "${agent:<key>}" }`. The one
+  thing a step may narrow is the agent's documents (`narrowing.documents`, "Searching only some of the agent's documents"
+  below); any other `narrowing` is refused (`agent_ref_not_sentinel`). A step that names an agent takes its whole profile from it, so `build`
   refuses one that also sets `systemPrompt`, `model`, `workflowTools` or another profile setting
   (`agent.step_mixed_source`). It may replace `temperature`, `reasoningEffort`, `verbosity`, `budget` or
   `maxIterations` for itself in `agentRef.overrides` (below), never the model (`agent_ref_not_sentinel`). A step that offers
@@ -314,6 +315,7 @@ raises `minPlatformVersion` to (`manifest.md`).
   upgrade, so an organization that edits or removes one customizes the agent and may meet a conflict when the release
   changes the sources.
 - An Agent step's `knowledge` block recalls from the same scope (`workflows.md`, "Agent steps that recall knowledge").
+- An Agent step may search only part of the scope, chosen by values of its run (the next section).
 - When the index cannot answer (no search engine, index building, model down, index busy) the search tool answers `documents_unavailable`
   rather than an empty list.
 
@@ -330,6 +332,73 @@ Which to use for a file's text:
 model gets that file's text (`workflows.md`, "A file's text"). Use an Extract Text step on the file only when you want the
 page count, an `onOversize` cap, or one read shared by several steps (`steps.md`). The agent's document tools cannot be
 pointed at one record: `document_scope` is for searching across records.
+
+### Searching only some of the agent's documents
+
+`agentRef.narrowing.documents` limits one Agent step to the records its run chose: the regulation the person picked, the
+documents of one collection. The agent's `document_scope` filters are fixed when you write them; these conditions read
+their values from the run. Without the member the step searches the agent's whole scope, as it always has. Needs platform
+`2028.03`, which `build` raises `minPlatformVersion` to.
+
+```js
+node("answer", "Answer from the chosen document", "agent", {
+  agentRef: {
+    agentId: "${agent:legal_helper}",
+    narrowing: {
+      documents: {
+        files: false,
+        sources: [
+          { entityId: "${entity:legal_doc}", anyOf: [[{ field: "id", op: "eq", value: ref("input.document") }]] },
+        ],
+      },
+    },
+  },
+  promptTemplate: "{{ input.question }}",
+}),
+```
+
+- `files` is required: whether the step also searches the files uploaded to the agent. A package's agent ships none, so
+  `false` keeps the organization's own uploads out of this step, and `true` lets them in.
+- `sources` lists what the step keeps, each entity once. An entity of the agent's scope that is not listed is not
+  searched, and `[]` searches no record. `build` refuses an entity the agent has no source over.
+- A source without `anyOf` keeps every record the agent has there. With it, `anyOf` is a list of groups: a record is
+  searched when **every** condition of **at least one** group holds. At most 20 groups a source, 10 conditions a group.
+- A condition is `{ field, op, value }`. `field` is a field of the entity, or `id` for the record itself. `value` is
+  `ref("…")`, `tpl("{{ … }}")` or `lit(…)`; `between` also takes `to`, and `is_empty` takes no value.
+
+  | The field | The operators |
+  |---|---|
+  | `id` | `eq`, `in` |
+  | text, enum, boolean | `eq`, `in`, `is_empty` |
+  | number | `eq`, `in`, `between`, `is_empty` |
+  | date, datetime | `eq`, `between`, `is_empty` |
+  | multi_select | `in`, `is_empty` |
+  | reference, reference_list | `eq`, `in` (record ids) |
+
+  A file or list field, and a field the organization secured, cannot be used.
+- **An empty value matches nothing.** When a value is null, blank or an empty list (or one end of `between` is), its whole
+  group is left out; with no group left the step finds no passage. It never falls back to the whole scope. The step still
+  runs, so say in the prompt what to answer without passages, or branch before it.
+- **It only narrows.** The agent's own filters, its `read_limit` and the run's access still apply. A field the run may not
+  read makes that source answer nothing.
+- The values are read once, when the step starts: a retry searches the same scope. A For Each reads them again for each item.
+- A value of the wrong kind (text for a number, something that is not a record's id), more than 1,000 different record ids
+  or more than 500 other values fails the step with `AGENT_DOCUMENT_SCOPE_INVALID`, which names the field and is not
+  retried. A `lit(…)` of the wrong kind is refused when the workflow is published. A source without `anyOf` is not counted;
+  one with it counts the records the agent's own scope lists too, so an agent that lists more than 1,000 cannot be
+  narrowed by a field alone.
+- A template may read the date: `today()` is the organization's day. For a range with no end, give `to` as
+  `lit("9999-12-31")`.
+- **Results name their record.** In a step with this member, each passage `search_passages` returns carries `record.id`
+  and `record.label`, and each recalled passage carries `record` (the id) and `title`, so an answer can say which records
+  it used: ask for the ids in `outputSchema` and save them. Name `record.id` in the prompt, because `record.ref` beside it
+  (`r1`) means nothing outside that step. To get the ids without limiting anything, list each source with no `anyOf`.
+- An article a passage cites is followed only when its record is in the scope too.
+- It narrows `knowledge` recall and the three document tools of this step, not a workflow the agent calls as a tool, nor a
+  file you put in the prompt yourself. A step that reads a conversation also still sees the passages found in its earlier
+  turns, which may be from documents this turn does not search.
+
+`workflows.md`, "An answer from one document, a collection or everything", shows a whole flow.
 
 ## A skill: `config/skills/<file>.SKILL.md`
 

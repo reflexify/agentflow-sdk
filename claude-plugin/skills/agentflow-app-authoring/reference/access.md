@@ -189,6 +189,9 @@ hold the profile. An admin may also do it from code: AgentFlow publishes the Fie
 `/field-access` to a person holding `field_access.admin`, a sandbox's owner included, and its field list names the
 apps that recommend securing each field (`agentflow-app-release`, `sandbox-testing.md`, "What a sandbox holds").
 
+- A profile lets its holders read a secured field, and may also let them set it on create, change it on update, or both.
+  Nobody can write it without reading it. Somebody without the create level leaves it empty, and a person whose profile
+  has the update level fills it in later.
 - Once the field is secured, everyone else gets the record without it. One entity with a secured price does what
   a second, one-to-one entity holding only the price would, with one record to read and write.
 - A workflow reads a secured field as the identity it runs as. A step that names the field and runs as a service

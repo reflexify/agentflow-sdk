@@ -41,6 +41,13 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    Admin -> Roles, the role, "Installed apps' permissions" (<permission label>: <who>), or create the suggested roles
    <role labels>. Nobody holds them after the install, so until then <workflow> starts only for <group labels>, its
    <step> goes to <fallback group label>, and <action> shows to nobody.
+   <If a step declares messageActions or an entity work.message_actions:> The app emails people the work it gives them,
+   with buttons: <which work, and the buttons>. A button decides nothing by itself: it opens a page where the person signs in
+   and confirms <, or the task itself for <the steps with a form, documents, a signature or a page of the app>>. These emails
+   start for everyone who gets that work, without anyone asking for them, once Email is on under Settings ->
+   Notifications. They show no record values until you turn on "Show record values in messages" there: <the fields it would
+   show>. You can change the subject, the intro and the button labels: Admin -> Apps, <app name>, Messages. Each person can
+   turn the emails off in their notification preferences.
    <If an agent declares chat_enabled:> People chat with <agent name> only while the organization's AI mode is on.
    No screen changes it: if the agent is not offered in chat, ask whoever runs the deployment to turn it on.
    <Only if an agent should read documents beyond its document_scope (one with only a scope needs none):>
@@ -96,6 +103,13 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
   ask them to give the roles first. The plan's review and needs attention list the carried grants, and the installed
   app's page shows them under "Carried access" and drops each one there. They stay through a detach and a reattach;
   only undoing the install removes them.
+- **The emails with buttons.** They go by default to people who never asked for email, and the organization's only switch
+  for them is its whole Email channel, so tell the admin before the install, and again for an upgrade that adds the
+  first of them. Both settings on that page need `deployment.admin`, which the person who approves the install may not
+  hold. While Email is off, setup lists **Email for action messages** as missing, and tells a person without that
+  permission that someone who can change Settings can turn it on. It is advice and holds nothing up. The Messages page
+  needs only `integration.admin`. A sandbox sends none of these emails (`sandbox-testing.md`), so a green sandbox test says
+  nothing about this step.
 - **The agent's documents.** A package's agent carries no knowledge documents (`lint`'s `agent_profile_knowledge`),
   so an Agent step's `knowledge` block recalls nothing from uploaded documents until the organization adds them to the
   installed agent and publishes it. This is only for documents beyond the agent's `document_scope`: a scope that names the

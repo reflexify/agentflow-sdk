@@ -10,6 +10,7 @@ import { compareDraft, describeDifferences } from "../../src/draft/compare.js";
 import { convertDraft } from "../../src/draft/convert.js";
 import { CliError } from "../../src/errors.js";
 import { PROJECT_PNPM_WORKSPACE } from "../../src/init.js";
+import { MESSAGE_ACTIONS_PLATFORM } from "../../src/message-actions.js";
 import { keyFromSeed } from "../../src/seal/keys.js";
 import { readPayloadDir } from "../../src/seal/payload.js";
 import { sign } from "../../src/seal/seal.js";
@@ -284,6 +285,46 @@ describe("convertDraft", { timeout: 30_000 }, () => {
     const error = await refusal(convertDraft(switchedOn(false), path.join(scratch(), "off")));
     expect(error.code).toBe("DRAFT_UNSUPPORTED");
     expect(error.message).toContain("objects/workflow/stamp_completion.json#/toolEnabled: only toolEnabled: true can be carried back, because the builder never writes toolEnabled: false");
+  });
+
+  it("keeps the buttons a draft declares: a step's messageActions in its workflow, an entity's in its work", async () => {
+    const onStep = {
+      actions: [{ action: "approve", label: { en: "Approve", vi: "Duyệt" } }, { action: "reject" }],
+      subject: { en: "{app}: a case needs your decision" },
+    };
+    const onEntity = {
+      actions: [{ key: "finish", kind: "move", to: "done", label: "Done", tone: "success" }, { key: "take", kind: "claim" }],
+      summary: ["title", "due"],
+      intro: "{title} is waiting for you.",
+    };
+    const cases: [string, string, (body: any) => void, string, unknown][] = [
+      [
+        "case-desk.zip",
+        "objects/workflow/open_case.json",
+        (body) => (body.nodes.find((node: any) => node.id === "review").parameters.messageActions = onStep),
+        "config/build/workflows/open_case.mjs",
+        onStep,
+      ],
+      ["tracker.zip", "objects/entity/item.json", (body) => (body.work.message_actions = onEntity), "config/entities/item.json", onEntity],
+    ];
+    for (const [name, object, declare, source, block] of cases) {
+      const draft = rezip(fixture(name), (files) => {
+        const body = JSON.parse(files.get(object)!.toString("utf8"));
+        declare(body);
+        files.set(object, Buffer.from(JSON.stringify(body)));
+        const manifest = JSON.parse(files.get("manifest.json")!.toString("utf8"));
+        files.set("manifest.json", Buffer.from(JSON.stringify({ ...manifest, minPlatformVersion: MESSAGE_ACTIONS_PLATFORM })));
+      });
+      const dir = path.join(scratch(), "app");
+      await convertDraft(draft, dir);
+      const file = path.join(dir, source);
+      const written = source.endsWith(".json")
+        ? JSON.parse(fs.readFileSync(file, "utf8")).work.message_actions
+        : (await import(file)).workflows.open_case.graph.nodes.find((node: any) => node.id === "review").parameters.messageActions;
+      expect(written, source).toEqual(block);
+      linkBuilder(dir);
+      expect(await checkPackage(dir), name).toEqual({ stale: [], missing: [], extra: [] });
+    }
   });
 
   it("converts a draft entity classified by unit, with a grant at the person's unit, and the rebuild matches", async () => {

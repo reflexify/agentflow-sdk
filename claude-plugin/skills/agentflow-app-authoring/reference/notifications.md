@@ -176,6 +176,11 @@ The platform does not compare an app's notice with its own. Reopening a task alr
 app's notice: `except: [recipient.field("subject.record.assignee")]`. Check each kind against the notices AgentFlow
 already sends for your entity's `work` (`work.md`).
 
+A Human step's task is announced by AgentFlow too. To let people act on it from their email, give the step
+`messageActions` (`workflows.md`, "The email about the step's task") rather than sending an app's notice beside it: an app's
+notice has no buttons, and people would get two. The same holds for an entity's own work: give its `work`
+`message_actions` (`work.md`).
+
 ## Before you hand off
 
 - Every kind has a `label` and `title` in the languages your people read, with the same languages in both.

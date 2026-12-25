@@ -333,6 +333,17 @@ describe("entityInvariants", () => {
       .toThrow(`${anchorAt}/type: one of fixed, record_unit`);
   });
 
+  it("judges the work's message actions once the stage model they move through is sound", () => {
+    const offering = (to: string, moves: object[]) => ({
+      work: { ...assignable, work_surface: {}, message_actions: { actions: [{ key: "finish", kind: "move", to }], summary: ["title"] } },
+      stage_model: { status_field: "status", transitions: moves },
+    });
+    const moves = [{ from: "doing", to: "done" }];
+    expect(run(offering("done", moves)).work).toEqual(offering("done", moves).work);
+    expect(refusal(offering("doing", moves))).toThrow(`${where}#/work/message_actions/actions/0/to: Message action "finish" moves to a status no person can move a record to`);
+    expect(refusal(offering("done", [{ from: "doing", to: "finished" }]))).toThrow(`${where}#/stage_model/transitions/0/to: finished is not a value of status`);
+  });
+
   it("refuses work the platform would", () => {
     const at = `${where}#/work`;
     const withRule = (assignee: object, on: unknown = "start") => ({ work: { lifecycle, assignable: { rules: [{ on, assign: [assignee] }] } } });

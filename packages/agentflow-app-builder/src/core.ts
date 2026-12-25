@@ -61,6 +61,13 @@ export function onlyMembers(value: object, allowed: readonly string[], where: st
   }
 }
 
+// As onlyMembers, for a value whose few members are worth naming in the refusal.
+export function members(value: Record<string, unknown>, allowed: string[], where: string, pointer: string): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) refuse(where, at(pointer, key), `is not a member here; it takes ${allowed.join(", ")}`);
+  }
+}
+
 function sentinel(kind: string, key: string, where: string, pointer: string): string {
   if (kind !== "skill" && key.includes("-")) refuse(where, pointer, `${kind} key ${key} holds a hyphen`);
   if (kind === "param") return `@param:${key}`;

@@ -7,7 +7,8 @@ puts the records in people's work lists (My Work), routes them to people, and ru
 - `work_surface` needs `assignable`.
 
 Beside them, `module_page` names where a record opens in the package's UI module. It needs `work_surface` and the
-package's `ui` (below). The document contract is not part of `work`: it is the entity's own member `document`, written
+package's `ui` (below). `message_actions` puts buttons in the emails about the record's work. It needs `work_surface`
+(below). The document contract is not part of `work`: it is the entity's own member `document`, written
 beside `work`, that makes a record hold one file that AgentFlow reads and fills fields from; it needs no work
 contract (below). `build` refuses `work.document` with `DOCUMENT_CONTRACT_MOVED`, and so does AgentFlow.
 
@@ -65,12 +66,18 @@ every value of it, and no other, to `none`, `active`, `waiting`, `done` or `canc
 - `claim`: who may claim unassigned work: `candidates` (the people a rule assigned it to) or `readers`
   (anyone who can read the record).
 - `rules`: at most 50 routing rules, each `{ "on", "when"?, "assign" }`:
-  - `on`: `"start"` (when work starts) or `{ "enter": ["<status>", …] }` (when the record enters a status);
+  - `on`: `"start"` (when work starts) or `{ "enter": ["<status>", …] }` (when the record enters a status, the one it is
+    created in included);
   - `when`: an optional condition, one JSONLogic operator over the record's fields, as a trigger's filter is
     written: `{ "==": [{ "var": "role" }, "tm"] }`, or `{ "and": [ … ] }` for several tests. It is not a rule's
     `condition`: the build refuses `{ "join", "leaves" }` and any object with other than one operator, which the
     install refuses as `WORK_ASSIGNMENT_RULE_INVALID`. A misspelled operator still builds and is refused at install;
   - `assign`: 1 to 50 assignees.
+
+One write runs one rule, the first that matches. It assigns the work afresh: its assignees replace the earlier ones and
+whoever held the work no longer does, except that a rule which finds exactly one person, and no group or unit, gives the
+work to that person at once. So a rule that names a group on `{ "enter": ["open"] }` puts reopened work back to nobody in
+charge.
 
 The assignees:
 
@@ -145,6 +152,78 @@ off, gets AgentFlow's own pane.
 - Do not link to `/inbox?record=…` for the app's own records from the module: AgentFlow sends that link straight back
   to the module.
 
+## `message_actions`
+
+AgentFlow tells people when a record's work is assigned to them, handed on, due soon or overdue. Work assigned to a
+group is told to each active member who may read the record, and to nobody when the group has more than 200 active
+members (the default limit). The person whose own act assigned it is not told; what a service principal's workflow
+assigns is nobody's own act. With `message_actions` those notices are emailed to people who set nothing, with buttons
+that move the record or take the work. Declare it for work a person can decide from a few of the record's values, such
+as an approval.
+
+```json config
+{ "work": {
+  "lifecycle": { "status_field": "status", "categories": { "submitted": "active", "approved": "done", "rejected": "done" } },
+  "assignable": { "rules": [] },
+  "work_surface": {},
+  "message_actions": {
+    "actions": [
+      { "key": "approve", "kind": "move", "to": "approved", "label": { "en": "Approve", "vi": "Duyệt" }, "tone": "success" },
+      { "key": "reject", "kind": "move", "to": "rejected", "label": { "en": "Reject", "vi": "Từ chối" }, "tone": "danger" },
+      { "key": "take", "kind": "claim" }
+    ],
+    "summary": ["vendor", "amount"],
+    "subject": "Invoice from {vendor} needs your approval"
+  }
+} }
+```
+
+- **A button opens a page and never decides.** The person signs in if they must, sees the record as it is now and
+  confirms. The page asks for the transition's `required_fields`, and the button's text then ends in "…".
+- **Declare no move that requires a reference, file, list or rich text field,** unless the app has a record page of its own
+  (`module_page`) that fills it in. The page has no control for one and sends the person to the record, where AgentFlow's
+  own page offers only a plain text box for it.
+- **`actions`** is 1 to 12, in the order of the buttons, each with a `key` of its own. A `move` names a status in `to`, one
+  move for each status, and the `stage_model` needs a transition to it that a person can make. A `claim` takes the work,
+  with no `to`, once at most, and changes no status: to start the work as it is taken, a trigger on `claimed_by` and
+  the status runs a workflow that moves it (below, "What a workflow reads and writes on a task"). At most 4 may apply at one status, and a claim counts at every `active` or `waiting` one:
+  everybody the work is offered to while nobody holds it gets that button, those who only check the work included.
+- **`label`** (up to 60 characters) is optional: a move shows its status's label, and a claim "Take it". It takes no
+  placeholder and no `{{`. **`tone`** is `neutral`, `primary`, `success`, `danger` or `warning`.
+- **`summary`** is up to 8 of the entity's own fields, one plain value each, a single reference included: never rich
+  text, a file, a list or a multi-value field.
+- **`subject`** (up to 120 characters) and **`intro`** (up to 500) take `{app}`, `{record}` and the fields of `summary`, in
+  single braces, `{{` printing one brace. Each is one text or, like `label`, one per language. A reminder puts "Due soon: "
+  or "Overdue: " before your subject, so do not write that yourself.
+- **Each person gets only what they could do,** now or after taking the work, judged when the email is sent. Somebody
+  with nothing to press is not emailed by default; a person who chose All for that notice still gets the plain one. A rule
+  over the record's values is not judged there, so the page can still refuse a move, with the rule's own message.
+- **Work sent back to its holder tells nobody,** since a move between live statuses assigns nothing unless a rule lists
+  the status. To tell them, with the buttons, give sent-back work an `active` status of its own (`returned`), which only
+  the send-back enters, and route that status to a reference to Users (`handler`):
+  `{ "on": { "enter": ["returned"] }, "when": { "!=": [{ "var": "handler" }, null] }, "assign": [{ "kind": "dynamic", "source": { "type": "field", "key": "handler" } }] }`.
+  Declare a move out of `returned` in `actions`, or the email has no button and is not sent. Have a workflow write
+  `handler` from `claimed_by` whenever that changes to a person in any status they work in: the filter in "What a workflow
+  reads and writes on a task", below, with `{ in: [{ var: "status" }, ["submitted", "doing", "returned"]] }` as its status
+  test. Add a `created` trigger, without the `event.changed` test, if a rule names one person as the record is created.
+  Do not route the status that taken work moves to (`doing`) this way: the rule would run on that move too, and tell the
+  person about work they just took or give it to an earlier `handler`. The exception is people who work from email alone:
+  that second email is how they get the next button ("Hand over"). Then route `doing` too, and set `handler` to
+  `claimed_by` in the same update that moves the record there. Let `returned` move straight to the checking status too,
+  since nobody is emailed about a move they make themselves. Work released in `doing` is then offered only to its last
+  holder, so hand it over by reassigning it. In both cases keep the `when`, and add a `fallback` for a
+  handler who has left: a rule that finds nobody takes the work from its holder.
+- **Write the texts so that they read well with no value,** as for a Human step (`workflows.md`, "The email about the
+  step's task"): values are off until an administrator turns them on, and one missing value replaces the whole text.
+- **Upgrading an installed app can start these emails** for everyone the entity gives work to. Say so in the release's
+  notes.
+- **An organization may reword your subject, your intro and every label, and the app cannot lock them.** What a release
+  does to those words is as for a Human step (`workflows.md`, "The email about the step's task"), so keep an action's
+  `key` from release to release. Never give a `key` another meaning: the organization's label would stay on it. Use a new
+  one.
+- **The builder raises `minPlatformVersion` to `2028.03`** and refuses a defect at `/work/message_actions`; `lint` names the
+  same ones `message_actions_invalid`, and a missing `work_surface` `work_dependency_missing`.
+
 ## `deadline`
 
 `{ "clocks": [...] }`, 1 to 5 clocks. A clock is `{ "key", "label", "start", "pause_in"?, "stop"?,
@@ -162,7 +241,8 @@ off, gets AgentFlow's own pane.
   out. A `stop` field is not yes/no (`false` would count as a value) and not computed from other records (a rollup,
   or a formula that reads through a reference). `lint` reports each as `work_clock_invalid` at the clock, with the
   install's own words, so it never first shows up as `WORK_CLOCK_INVALID` at activation.
-- `sla_policy`: a `${param:…}` of type `sla_policy_ref`. `escalation_policy`: one of type
+- `sla_policy`: a `${param:…}` of type `sla_policy_ref`. Its targets are the organization's, and a package cannot ship
+  one, so say the target you expect ("3 days") in the parameter's `help`. `escalation_policy`: one of type
   `escalation_policy_ref`. A sandbox answers them with `@sla_policy:<key>` and `@escalation_policy:<key>`,
   policies `sandbox.json` declares (the `agentflow-app-release` skill's `sandbox-json.md`).
 
@@ -291,7 +371,10 @@ The views in `entities.md` show `claimed_by`, and their "Mine" preset filters on
 
 - **Who holds it:** `claimed_by`, a user id or empty, and `work_state`, the category of its status (`none`,
   `active`, `waiting`, `done` or `cancelled`). Every write stamps them from the work itself, so a step reads them
-  as fields (`nodes.item.output.record.claimed_by`), and a trigger can test `claimed_by` in `event.changed`. A
+  as fields (`nodes.item.output.record.claimed_by`), and a trigger can test `claimed_by` in `event.changed`. On
+  `updated`, this filter runs when somebody comes to hold a submitted record, by a claim, a rule on a later write or a reassignment; without
+  the status it also runs when somebody takes the work later on:
+  `{ and: [{ in: ["claimed_by", { var: "event.changed" }] }, { "!=": [{ var: "claimed_by" }, null] }, { "==": [{ var: "status" }, "submitted"] }] }`. A
   claim or release made anywhere, in the app's own screens or in AgentFlow's My Work, shows up the same way.
 - **Finished work keeps its holder.** `claimed_by` stays set once the work is `done` or `cancelled`, so "nobody
   holds it" is `claimed_by` empty while `work_state` is `active` or `waiting`.

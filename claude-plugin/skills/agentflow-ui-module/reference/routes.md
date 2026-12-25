@@ -135,6 +135,9 @@ opens the module at that path from My Work, a work notification and its email, w
 
 - **Open the record there whatever its status.** A done or cancelled record is sent to the same page, so a screen that
   finds the record only in a list of open ones shows nothing for it.
+- **A button in the record's email does not open the module; the email's own link to the record does.** With
+  `work.message_actions` (`work.md`), a button opens AgentFlow's confirm page. "Open the record" there leads to this page,
+  at the same path, with nothing that names the button. A move the confirm page cannot finish, one that requires a reference, file, list or rich text field, is therefore finished here.
 - **Never link to `/inbox?record=…` for the app's own records.** AgentFlow sends that link straight back to the
   module, so the person goes round in a circle. Navigate inside the module instead.
 
@@ -146,6 +149,7 @@ inbox landing, a work notification and a record action's "Open task". The id in 
 `host.tasks` (`task-pages.md`).
 
 - **Only a live workflow's step is listed.** A task of a deprecated workflow opens in AgentFlow's own view.
+- **An email's button opens it as well,** and the path does not say which button (`task-pages.md`).
 - **Never link to `/inbox?record=…` for the app's own tasks.** The landing sends the person straight back to the page. To leave the page for
   the task in AgentFlow, link to the task's record page (`task-pages.md`, "What the page leaves out").
 

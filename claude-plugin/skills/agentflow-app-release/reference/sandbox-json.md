@@ -402,6 +402,9 @@ therefore have nothing to run on in a sandbox.
 erp-core's sources keep (written by the sync alone, so a test cannot create one, `ENTITY_SOURCE_OWNED`) arrive when a
 test injects them with `sandbox records-in`.
 
+**The emails with a step's or an entity's buttons** are not sent in a sandbox either, and nothing in this file turns them on
+(`sandbox-testing.md`, "The emails with a step's or an entity's buttons").
+
 **What `sandbox check` and `deploy --sandbox` say about them**, before anything is made. They read
 `package/manifest.json` and `package/objects/`, so run `pnpm build` first:
 

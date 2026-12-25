@@ -1,6 +1,7 @@
 import { at, DEP_REFERENCE, isObject, onlyMembers, refuse, translate } from "./core.js";
 import { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT } from "./document-contract.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
+import { checkWorkMessageActions } from "./message-actions.js";
 
 export interface EntitySource {
   key: string;
@@ -1274,6 +1275,7 @@ export function entityInvariants(
   if (file.work !== undefined || file.document !== undefined) check.seededClash();
   if (file.rules !== undefined) check.rules(file.rules, "/rules");
   if (file.stage_model !== undefined) check.stageModel(file.stage_model, "/stage_model");
+  checkWorkMessageActions(file, where);
   if (file.comments !== undefined) check.comments(file.comments, "/comments");
   if (file.rules !== undefined) out.rules = translate(file.rules, where, "/rules");
   if (file.stage_model !== undefined) out.stage_model = translate(file.stage_model, where, "/stage_model");

@@ -4,9 +4,9 @@ import { CONFIG_MEMBERS } from "./members.js";
 const W = "package-manifest.json";
 
 const MAX_KINDS = 50;
-const MAX_LABEL_CHARS = 60;
-const MAX_TITLE_CHARS = 120;
-const MAX_BODY_CHARS = 500;
+export const MAX_LABEL_CHARS = 60;
+export const MAX_TITLE_CHARS = 120;
+export const MAX_BODY_CHARS = 500;
 const MAX_MODULE_PATH_CHARS = 200;
 const RECORD_ID_PLACEHOLDER = "{{ record_id }}";
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -16,9 +16,9 @@ const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const DEFAULT_CHANNELS: readonly string[] = ["email"];
 
 const LOCAL_KEY = /^[a-z][a-z0-9_]{0,39}$/;
-const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+export const LANGUAGE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 
-const chars = (text: string): number => [...text.trim()].length;
+export const chars = (text: string): number => [...text.trim()].length;
 
 // Whether text uses only the placeholders a notice fills in: {record}, {actor} and {app}. "{{" is a literal "{";
 // "}}" and a lone "}" are kept as they are.
@@ -64,21 +64,21 @@ export function openDefect(page: string, hasUi: boolean): string | undefined {
 
 // Checks a launcher-style label (text, or a map from language tag to text) and returns its language tags, or
 // undefined for one text.
-function checkLabel(value: unknown, pointer: string, min: number, max: number, template: boolean): Set<string> | undefined {
+export function checkLabel(value: unknown, pointer: string, min: number, max: number, template: boolean, where = W): Set<string> | undefined {
   const text = (item: unknown, here: string): void => {
-    if (typeof item !== "string") refuse(W, here, "must be text");
-    if (chars(item) < min || chars(item) > max) refuse(W, here, `must be ${min} to ${max} characters`);
-    if (template && !templateIsValid(item)) refuse(W, here, "uses a placeholder other than {record}, {actor} and {app}");
+    if (typeof item !== "string") refuse(where, here, "must be text");
+    if (chars(item) < min || chars(item) > max) refuse(where, here, `must be ${min} to ${max} characters`);
+    if (template && !templateIsValid(item)) refuse(where, here, "uses a placeholder other than {record}, {actor} and {app}");
   };
   if (typeof value === "string") {
     text(value, pointer);
     return undefined;
   }
-  if (!isObject(value)) refuse(W, pointer, "must be text or a map from language tag to text");
+  if (!isObject(value)) refuse(where, pointer, "must be text or a map from language tag to text");
   const tags = Object.keys(value);
-  if (tags.length === 0) refuse(W, pointer, "names at least one language");
+  if (tags.length === 0) refuse(where, pointer, "names at least one language");
   for (const tag of tags) {
-    if (!LANGUAGE_TAG.test(tag)) refuse(W, at(pointer, tag), "not a language tag");
+    if (!LANGUAGE_TAG.test(tag)) refuse(where, at(pointer, tag), "not a language tag");
     text(value[tag], at(pointer, tag));
   }
   return new Set(tags);

@@ -1,6 +1,7 @@
 import { at, DEP_REFERENCE, isObject, onlyMembers, refuse, translate } from "./core.js";
 import { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT } from "./document-contract.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
+import { checkWorkMessageActions } from "./message-actions.js";
 const KEY = /^[a-z](?:[a-z0-9]|_(?!_)){0,39}$/;
 const CLOCK_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 const PARAM = /^\$\{param:([a-z][a-z0-9_-]*)\}$/;
@@ -1338,6 +1339,7 @@ export function entityInvariants(file, params, entities, where, connections = ne
         check.rules(file.rules, "/rules");
     if (file.stage_model !== undefined)
         check.stageModel(file.stage_model, "/stage_model");
+    checkWorkMessageActions(file, where);
     if (file.comments !== undefined)
         check.comments(file.comments, "/comments");
     if (file.rules !== undefined)

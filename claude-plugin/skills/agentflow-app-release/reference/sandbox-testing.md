@@ -360,6 +360,25 @@ test follows it as any run a trigger starts (above). The step's own result, and 
 read as in any other test. A message sent through a loopback connection is never delivered, so a test cannot read it
 in an inbox: `agentflow-app sandbox mail-out --connection <key>` lists it instead (below).
 
+## The emails with a step's or an entity's buttons
+
+**No sandbox sends the emails that `messageActions` and `work.message_actions` declare**, so do not wait for one. They go out only
+while the organization's Email channel is on, which takes `deployment.admin`, and nobody in a sandbox holds that; the
+people's addresses (`<handle>@<sandbox id>.sandbox.invalid`) receive nothing either. A `loopback` connection and
+`sandbox mail-out` do not show them: those are for what the app's own Email and Message steps send. Setup lists **Email
+for action messages** (`notification_email`) as missing in a sandbox, which holds nothing up. Test the parts instead:
+
+- **The decision, in a test.** A button opens a page, and confirming there does what the button inside AgentFlow does. So
+  submit the step's action, or move or claim the record, as the person it is given to (`as('<handle>')`).
+- **The buttons and their labels, on the Messages page.** `agentflow-app sandbox open --as <handle>` with a person who
+  holds `integration.admin` (the built-in `admin` role does), then **Admin → Apps**, the app, **Messages**. The preview
+  shows each message in each language; for an entity, with the buttons of one status, and every button's label is under
+  **Buttons**. **Send me a test** sends to that person's own address, so nothing arrives.
+- **A subject or an intro that names no value** shows there as you wrote it. One that names `{record}` or a field shows
+  AgentFlow's own words in its place, because values are off in a sandbox and nobody can turn them on. That is also what
+  a new customer's people get, so check that the message reads well that way. Your own words with a value show only in
+  an organization whose administrator turned values on under Settings, in its own Messages page and its emails.
+
 ## Testing inbound mail
 
 `agentflow-app sandbox mail-in --connection <key> --file <message.json>` delivers a message to the sandbox's `loopback`

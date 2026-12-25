@@ -130,7 +130,9 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   stage_model: ["status_field", "initial_statuses", "transitions"],
   transition: ["from", "to", "condition", "required_fields", "movers"],
 
-  work: ["lifecycle", "assignable", "work_surface", "deadline", "module_page"],
+  work: ["lifecycle", "assignable", "work_surface", "deadline", "module_page", "message_actions"],
+  message_actions: ["actions", "summary", "subject", "intro"],
+  message_action: ["key", "kind", "to", "label", "tone"],
   document: ["context_fields", "extract_fields"],
   lifecycle: ["status_field", "categories"],
   work_surface: ["priority"],

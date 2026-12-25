@@ -4,6 +4,8 @@ import { undeclaredInputs } from "./code-inputs.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
 import { grantKey, xEntity, type Grant } from "./entity.js";
 import { checkConnectionUse, classifiedByUnit, nameableKeysOf, SYSTEM_FIELDS, type Connections, type EntitySource } from "./invariants.js";
+import { checkDocumentNarrowing } from "./document-narrowing.js";
+import { checkMessageActions } from "./message-actions.js";
 import { openDefect } from "./notifications.js";
 import { RUN_OUTCOME, runOutcomeWatch } from "./run-outcome.js";
 import { appCreatesThreadRecords } from "./conversation.js";
@@ -11,6 +13,7 @@ import { appPermission } from "./app-permissions.js";
 
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
+export { messageActions, type MessageActionsOptions, type Text } from "./message-actions.js";
 export { APP_ACTOR_TESTS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 
 export interface WorkflowSource {
@@ -2075,6 +2078,11 @@ export function checkGraph(where: string, g: any, inBody = false, outer?: Around
       n.parameters.branches.forEach((b: any) => b.when && checkCondition(`${where}.${n.id}`, b.when));
     }
     if (n.node_type === "human") {
+      (n.parameters.actions as any[]).forEach((action, j) => {
+        if (typeof action?.label !== "string") {
+          refuse(rootWhere, `${pointer}/nodes/${i}/parameters/actions/${j}/label`, "an action of the step has one label, a string in the package's own language: only a button in messageActions takes one per language");
+        }
+      });
       checkEndWhen(where, n, inBody);
       checkFallbacks(rootWhere, `${pointer}/nodes/${i}/parameters/assignment/candidates`, n.parameters.assignment?.candidates);
       const then = n.parameters.endWhen?.then;
@@ -2771,6 +2779,9 @@ function checkAgentSource(node: any, where: string, parameters: string): void {
     );
   }
   if (p.agentRef != null) {
+    if (isObject(p.agentRef) && p.agentRef.narrowing != null) {
+      checkDocumentNarrowing(p.agentRef.narrowing, where, at(at(parameters, "agentRef"), "narrowing"));
+    }
     for (const [member, set] of INLINE_PROFILE) {
       if (!set(p[member])) continue;
       refuse(
@@ -2864,6 +2875,7 @@ export function workflowObject(
   // Before finishNode embeds a Code step's source, which is not read as templates.
   checkSenderPaths(nodes, where, "/graph/nodes");
   eachNode(nodes, (node, pointer) => finishNode(node, where, pointer, configDir, connections), "/graph/nodes");
+  checkMessageActions(nodes, where);
 
   const exposedSteps = exposed[w.key] ?? [];
   for (const id of exposedSteps) {

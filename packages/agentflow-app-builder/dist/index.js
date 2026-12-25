@@ -21,6 +21,8 @@ export { LIMITS, readZip, writeStoredZip } from "./seal/zip.js";
 export { entityInvariants, entitySourceBody, entitySourcesTogether, EXTENSIONS_PLATFORM, writeAccessOf, QUERIED_BY_APP_PLATFORM } from "./invariants.js";
 export { launcherOf } from "./launcher.js";
 export { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
+export { DOCUMENT_NARROWING_PLATFORM, holdsDocumentNarrowing } from "./document-narrowing.js";
+export { holdsMessageActions, MESSAGE_ACTIONS_PLATFORM } from "./message-actions.js";
 export { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
 export { notificationsOf } from "./notifications.js";
 export { CONFIG_MEMBERS } from "./members.js";

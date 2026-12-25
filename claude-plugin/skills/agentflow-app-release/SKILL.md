@@ -18,7 +18,7 @@ you do not know it yet, ask your org admin.
   already has it:
 
 ```bash
-pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder"
+pnpm add -D "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/agentflow-app-builder"
 ```
 
 - Two pnpm settings in the project's `pnpm-workspace.yaml`, which `init` writes:
@@ -38,7 +38,7 @@ In a project, run the CLI through the package scripts (`pnpm build`, `pnpm check
 ## Starting a project: `init`
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 cd my-app && pnpm install && pnpm build
 ```
@@ -269,7 +269,7 @@ A sandbox is a disposable organization AgentFlow makes for you: its own people, 
 
 **CI**, on each release tag and nightly: `deploy --sandbox` with `AGENTFLOW_SANDBOX_KEY` and each `secret_env` variable as repository secrets; then the tests; then `agentflow-app sandbox delete`, always, even after a failure (a workflow file: `reference/sandbox-testing.md`, "In CI"). To test mail without a Resend account, give `sandbox.json` a `loopback` connection: it needs no secret, sends nothing out, and records `message.sent` for every message (`reference/sandbox-json.md`, "Connections"). With a Resend connection, send test mail only to Resend's test recipients (`delivered@resend.dev`), never to a real person, and give the sandbox its own Resend account: one already connected elsewhere is `SANDBOX_CONNECTION_SHARED`, and a sender on an unverified domain is `EMAIL_FROM_DOMAIN_UNVERIFIED`. The guide page is `<AGENTFLOW_URL>/guides/en/xay-dung-ung-dung/thu-trong-sandbox`.
 
-**Not testable in a sandbox yet:** inbound mail on a Resend connection (inject it on a `loopback` one with `sandbox mail-in`), a scripted model's exact branches (a sandbox's agents call real models), and Resend's delivery events on a local stack. A sandbox also holds nothing `sandbox.json` cannot make: a connection that is neither email, a messaging loopback, `sandbox_erp` nor `odoo`, a `secret_ref`, a required package that is neither among `dependencies` nor in the catalog (`reference/sandbox-json.md`, "What a sandbox cannot hold"). List all of them in the app's README as known gaps.
+**Not testable in a sandbox yet:** inbound mail on a Resend connection (inject it on a `loopback` one with `sandbox mail-in`), a scripted model's exact branches (a sandbox's agents call real models), Resend's delivery events on a local stack, and the emails with a step's or an entity's buttons (`reference/sandbox-testing.md` says what to test instead). A sandbox also holds nothing `sandbox.json` cannot make: a connection that is neither email, a messaging loopback, `sandbox_erp` nor `odoo`, a `secret_ref`, a required package that is neither among `dependencies` nor in the catalog (`reference/sandbox-json.md`, "What a sandbox cannot hold"). List all of them in the app's README as known gaps.
 
 ## `--json` and exit codes
 

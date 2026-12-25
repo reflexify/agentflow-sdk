@@ -19,7 +19,7 @@ In AgentFlow, an admin opens **Admin → Apps → Pack**, packs the app, and dow
 key**. That gives the draft zip. Pack asks for an **overlay**, a JSON file with the members only a person writes
 (id, version, publisher, requirements). When the app has a `launcher`, write its targets with `@obj:` references,
 `@obj:entity_view:leave_request/all`: the `${entity_view:…}` form is the config's, not the overlay's, and the pack
-answers `manifest_invalid  PACKAGE_MANIFEST_INVALID: manifest.json` without naming a place.
+answers `manifest_invalid  PACKAGE_MANIFEST_INVALID: manifest.json` without naming a place. Pack does not raise the overlay's `minPlatformVersion`: an app whose emails have buttons needs `2028.03` there, or Pack reports `platform_too_old` and gives no draft.
 
 Pack derives what the draft requires from its use, and the fields it names are empty: a dependency's `access` entry
 carries `fields: []` and a required entity `fields: {}`. A workflow or trigger that names a field of such an entity
@@ -36,7 +36,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.26.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -72,9 +72,9 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | Draft | Project |
 |---|---|
 | `manifest.json` | `config/package-manifest.json`, with `"configVersion": 1` first and without the members the builder generates (`objects`, `grants`, `features`); `exports` stays, as `[]` |
-| an entity, its fields, views and create form, and its grants | `config/entities/<key>.json`; an entity filed in a unit comes back with `requires_unit_classification: true`, and its `placement`, `placement_subtree` and anchored grant scopes as written |
+| an entity, its fields, views and create form, and its grants | `config/entities/<key>.json`; an entity filed in a unit comes back with `requires_unit_classification: true`, and its `placement`, `placement_subtree` and anchored grant scopes as written; the buttons its Work tab sets under **Message actions** are `work.message_actions` in it |
 | an entity extension, an entity source | none: a draft carries neither, so a converted project has no `config/entity_extensions/` or `config/entity_sources/` |
-| a workflow and its start grants | `config/build/workflows/<key>.mjs`, exporting `workflows`; a start grant to an app permission, keyed `start_<workflow>_p` or `start_<workflow>_p<n>`, comes back in its start access's `permission_ids` |
+| a workflow and its start grants | `config/build/workflows/<key>.mjs`, exporting `workflows`; a start grant to an app permission, keyed `start_<workflow>_p` or `start_<workflow>_p<n>`, comes back in its start access's `permission_ids`; the buttons a Human step's **Message** section sets are `messageActions` in that step's `parameters` |
 | a trigger | `config/build/triggers/<name>.mjs`, exporting `triggers` |
 | an entity action | `config/build/actions/<entity>__<key>.mjs`, exporting `actions` |
 | a Code step's source | `config/code/<workflow>-<step>.js`, which the step reads with `{ "$file": "code/<workflow>-<step>.js" }` |
@@ -170,7 +170,7 @@ that archive as it is; the proof is step 3's `--values`, so you need not seal th
 | a `webhook` step whose parameters are its `webhook` config and nothing else, the config holding only `url`, `method`, `headers`, `bodyMode` with `body` or `bodyTemplate`, and `auth` | `webhook(id, name, { url, method, headers, body, auth })`: `body` is the text, or `{ key: ref(value) }` for a `variable` row, `tpl` for a `literal` row and `lit` for a `literal_json` row; `auth` names the parameter in `secretId` as `secret`. Keep any other config as JSON |
 | `"edges": [{ "id", "from", "to" }]` | `edges([id, from, to], …)` |
 | a `code` step with `"language": "javascript"`, a `"timeoutSecs"` and empty `settings`; a `call_workflow` step | `code(id, name, "code/<file>.js", [[name, binding], …], outputSchema)`, the file `init --from` wrote, with `{ timeoutSecs }` last when the JSON's is a whole number other than 10 (a `0`, the deployment's ceiling, has no helper: `code()` refuses it and any other number is another package, so keep that step as `node(...)`); `call(id, name, workflowId, subjectSource, [[target, binding], …], settings)`, `subjectSource` and `settings` only when the JSON has them; each binding is `ref`, `tpl` or `lit` as the input's `kind` says |
-| any other step | `node(id, name, nodeType, parameters, settings)`, with `parameters` less its `id` and `label` |
+| any other step | `node(id, name, nodeType, parameters, settings)`, with `parameters` less its `id` and `label`. A `human` step's `messageActions` is `messageActions: messageActions({ … })` there: the helper returns what it is given, so pass the JSON's members as they are, every language included (the authoring skill's `workflows.md`, "The email about the step's task"). An entity's `work.message_actions` is config already and has no helper: leave it |
 
 `graph(name, nodes, edges)` writes `start: "start"` and lists every End step as `end`, so it fits a graph whose start step's
 id is `start`. Its `name` labels the graph in your config only: the package takes the workflow's name from `workflow()`. `workflow()` writes `output_schema: null`; for a workflow with an output schema, spread its result and set

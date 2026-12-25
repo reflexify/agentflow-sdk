@@ -738,6 +738,10 @@ in a later release, as for any object.
 `create_form` is `{ "name", "description"?, "schema" }` and becomes the `form:<entity>` object. `schema` is a
 JSON Schema of `"type": "object"`; each property names the field it fills with `x-entityField`.
 
+Without a `create_form` nobody creates a record by hand, whatever they are granted: AgentFlow's pages offer no New, and
+the records API refuses the create. A workflow's step still creates one, if the account it runs as is granted `create`.
+Leave the form out when only workflows create the records; an `update` grant still lets people edit them.
+
 - **Every `required` field needs a property in the form**, or no `required`. A required field that no property
   binds cannot be filled in, and the install refuses the form; `lint` reports it as `required_field_unbound` on the
   field, at `/required`. A field with a `default` (the creator, a literal) is filled without the form, so drop

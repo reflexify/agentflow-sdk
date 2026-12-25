@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.26.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.27.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -85,9 +85,13 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   strings, one for each other party that receives the data, such as `"the model provider"` or `"the email service"`,
   and `[]` for none. They are shown to people as plain text; an object in the list is refused when the
   package is uploaded.
-- **`contentLocale`**: the language the package's own text is written in, such as `en`.
+- **`contentLocale`**: the language the package's own text is written in, such as `en`. AgentFlow's pages show the
+  names, field and status labels, step actions and rule messages of a package in that one language to everybody.
+  These take one text per language: the launcher, an app permission's `label` and `description`, a suggested role's
+  `label`, app notices, the emails with buttons (`messageActions`, `message_actions`), `assistant.labels` (the
+  assistant's cards only) and your own module.
 - **`minPlatformVersion`**: `2026.10`, as the starter carries it, until the package uses something newer. The platform
-  version is now `2028.02`. The lowest month for each feature that needs one:
+  version is now `2028.03`. The lowest month for each feature that needs one:
 
   | The package uses | `minPlatformVersion` |
   |---|---|
@@ -118,6 +122,9 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | a `connected_app` trigger on `message.thread_closed` (a conversation's close) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | an agent's `document_scope` (a source on any entity) | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
   | an app permission (`config/app_permissions/<key>.json`) or `suggestedRoles`, and so anything that names one (a Human step's permission candidate, a start access); an entity grant to a permission, `audiencePermissions`, a view's `audience`, a field's `recommendedReaders`, a rule or stage move testing `holds_permission` or `is_app_run` | `2028.02` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an Agent step with `agentRef.narrowing.documents` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a Human step with `messageActions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an entity's `work.message_actions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -125,8 +132,11 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   the entity's own member (`2027.06`), the record activity operation (`2027.07`), and the Message step and an Agent
   step's `toolSettings`, `knowledge` and `memory.searchTool` (`2027.08`), the install order of workflow tools
   (`2027.09`), an Auto Number step's `floor` and an `update_each` step's `expect.each` (`2027.10`), a run-outcome trigger
-  (`2027.11`), and following a run (`2028.01`). Every other row shares its month with
-  deployments that lack the feature. That includes `2028.02`, which an agent's document scope, the channel thread's
+  (`2027.11`), following a run (`2028.01`), and an Agent step's
+  `agentRef.narrowing.documents` (`2028.03`). Every other row shares its month with
+  deployments that lack the feature. That includes `2028.03` for a Human step's `messageActions`: a deployment that has
+  the narrowing alone takes the package and sends no buttons, and it refuses an entity's `work.message_actions` as
+  `PACKAGE_BODY_INVALID`. It includes `2028.02` too, which an agent's document scope, the channel thread's
   new names, connection sets and app permissions (with each member above that names one) share: a deployment whose build has the document scope alone reports `2028.02`, takes
   a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
   `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has

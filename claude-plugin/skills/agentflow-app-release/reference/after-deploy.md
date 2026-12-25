@@ -91,6 +91,32 @@ makes a new deployment that awaits approval again, and an admin can approve it b
   question. The skill is also listed on the organization's default agent (Admin, then Agents). Nothing checks it
   offline, and the test kit has no helper for the assistant.
 
+## When someone gets no email with buttons, or one with no values
+
+A key can read none of this, so send the admin the list. The work itself is on Home whatever became of the email: under
+**My work** if the person holds it, under **Team** if it is offered to them and nobody has taken it.
+
+- **No email.** Someone with `deployment.admin` opens **Settings → Deliveries**. The list names the event, and neither the person
+  nor the app, so have the work given again and watch for a new row:
+  - **Queued**: not sent yet. With a Last error, the mail server could not take it, and AgentFlow tries again for about
+    half an hour.
+  - **Skipped**: AgentFlow chose not to send, and Last error says why. One reason is the hourly limit on emails nobody
+    chose: 20 of new work and 20 reminders for each person, 1,000 for the organization.
+  - **Undeliverable**: the mail server refused it or could not be reached, or the deployment has none. Last error says
+    which.
+  - **Succeeded**: it was sent, so look in the spam folder.
+  - **No new row**: Email is off under **Settings → Notifications**, the person's own notification preferences are set to
+    Off, or they gave themselves the work, took it, or saved the record that a rule then routed to them, none of which
+    AgentFlow tells them about. A run that started before the release keeps its old steps, so its tasks send none.
+
+  The package's own causes, such as a step whose every action has `visibleWhen`, are in the authoring skill's
+  `pitfalls.md` ("Nobody gets the email with a step's buttons").
+- **An email with no fields, or with AgentFlow's subject in place of yours.** "Show record values in messages" is off under
+  **Settings → Notifications**, or this person may not read the field, or it is empty. A value that holds a link shows as
+  "Open to view", and a subject or an intro that names it gives way to AgentFlow's.
+- **An email with other words than the package's.** The organization reworded it: **Admin → Apps**, the app, **Messages**, where
+  **Reset to the app's words** puts yours back.
+
 ## When the admin switches the app to another email connection
 
 An app whose Email steps and email triggers name a `connection_ref` parameter keeps working when the admin
