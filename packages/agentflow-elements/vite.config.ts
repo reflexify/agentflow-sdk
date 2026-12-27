@@ -7,7 +7,7 @@ if (process.env.VITEST) useTempRoot();
 export default defineConfig({
   plugins: [svelte()],
   build: {
-    lib: { entry: { 'agentflow-elements': 'src/index.ts', kit: 'src/kit/index.ts', escape: 'src/kit/escape.ts' }, formats: ['es'], fileName: (_f, name) => `${name}.js` },
+    lib: { entry: { 'agentflow-elements': 'src/index.ts', kit: 'src/kit/index.ts', escape: 'src/kit/escape.ts', capture: 'src/capture/index.ts' }, formats: ['es'], fileName: (_f, name) => `${name}.js` },
     target: 'es2022',
     emptyOutDir: true,
     rolldownOptions: { output: { chunkFileNames: 'chunks/[name]-[hash].js' } },

@@ -108,7 +108,7 @@ asked for it (`include_capabilities`).
   with `GET /entities/{entity_id}/records/{record_id}` and label it the same way, leaving out one that answers 404 or
   403. A short, fixed set of targets can be an `af-select` instead. The shape of a source, with its `resolve`, is in
   `kit-in-react.md`, "A choice" (and "Pickers" for the person, unit and group sources the SDK makes).
-- **A file panel needs no read per file.** The record read already describes each file in two members, keyed like
+- **A file panel needs no read per file.** The record read, and each row of a records query, already describes each file in two members, keyed like
   `ref_labels` as `{ [fieldKey]: { [attachmentId]: … | null } }`:
   - `file_labels` gives each file's name.
   - `file_details` gives its `content_type`, `byte_size`, `uploaded_at` and `uploaded_by`.
@@ -1138,6 +1138,26 @@ place of the old. No operation renames a stored file: its name is the one the up
 `form.append`, `file.name` above). To rename, read its bytes (`GET /attachments/{attachment_id}/download`), upload
 them again under the new name, and bind the new id in place of the old. Either way the file has a new id, and the
 old one, bound to nothing, is removed later.
+
+## Where a record's document stands
+
+On an entity that declares `document` (`work.md` of the authoring skill), the file goes into `document_file` as above,
+and AgentFlow reads it afterwards. `GET /entities/{entity_id}/records/{record_id}/document` tells how far it is:
+
+- `state` is `no_file`, `processing`, `ready` or `failed`. Read it again every few seconds while it is `processing`, and
+  stop when the screen closes.
+- `steps` lists the steps in order, each with its `key` (`parse`, `embed` and so on) and a `state`: `done`, `running`,
+  `failed` or `pending`. A later release may add a step.
+- `can_upload` and `can_retry` say which buttons to draw. `failure` (`code`, `reason`, `step`) is there only for a
+  person who may change the file.
+- `POST …/document/retry` processes a failed document again from the step that failed, and answers `204`. A document
+  that has not failed answers `409 DOCUMENT_NOT_FAILED`.
+
+On another package's entity the app's `access` must list `document_status` to read this, and list `document_file` with
+`write` to upload or retry; otherwise the answer is `403 APP_CEILING_DENIED`. A person
+who may read the record and not update it gets `403 ENTITY_ACCESS_DENIED` from the retry. An entity without `document` answers
+`404 ENTITY_RECORD_NOT_FOUND`, the same as a record the person may not read. These calls need an AgentFlow deployment
+that has them, released on 2026-12-26 or later.
 
 ## Records from a folder
 

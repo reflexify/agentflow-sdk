@@ -1,10 +1,32 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import '../src/chat/index.js';
 import { chatApi, logoUrl, type FollowHandlers, type FollowState, type LoggedMessage } from '../src/chat/transport.js';
-import { CHAT_CONFIG, CHAT_ORIGIN, PUBLIC_KEY, answer, fakeChat, row, until, type Route } from './chat-support.js';
-
-type Chat = ReturnType<typeof fakeChat>;
-type ChatElement = HTMLElement & { fetchImpl?: typeof fetch; endChat(): void };
+import {
+  CHAT_CONFIG,
+  CHAT_ORIGIN,
+  PUBLIC_KEY,
+  SITE,
+  VERIFY_FIRST,
+  answer,
+  askCode,
+  chatWith,
+  confirmByEmail,
+  enterCode,
+  fakeChat,
+  input,
+  mountChat,
+  problem,
+  row,
+  settle,
+  sheetOf,
+  shown,
+  siteToken,
+  statusOf,
+  until,
+  type Chat,
+  type ChatElement,
+  type Route,
+} from './chat-support.js';
 
 function follower(chat: Chat) {
   const sleep = vi.fn(async (_ms: number, _signal?: AbortSignal) => {
@@ -28,50 +50,8 @@ function follower(chat: Chat) {
   return { sleep, states, on, follow };
 }
 
-interface Mount {
-  alongside?: boolean;
-  attributes?: Record<string, string>;
-  open?: boolean;
-}
-
-async function mountChat(
-  chat: Chat,
-  { alongside = false, attributes = {}, open = true }: Mount = {},
-): Promise<{ element: ChatElement; root: ShadowRoot; send(text: string): Promise<HTMLElement> }> {
-  if (!alongside) document.body.innerHTML = '';
-  const element = document.createElement('agentflow-chat') as ChatElement;
-  element.setAttribute('connection', PUBLIC_KEY);
-  element.setAttribute('api-base', `${CHAT_ORIGIN}/api/v1/`);
-  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
-  element.fetchImpl = chat.fetch;
-  document.body.append(element);
-  const root = element.shadowRoot!;
-  const part = (name: string) => root.querySelector<HTMLElement>(`[part='${name}']`)!;
-  await until(() => !part('launcher').hidden, 'the launcher');
-  if (open) part('launcher').click();
-  const send = async (text: string) => {
-    const before = root.querySelectorAll("[part='message']").length;
-    (part('input') as HTMLTextAreaElement).value = text;
-    part('composer').dispatchEvent(new Event('submit', { cancelable: true }));
-    const bubbles = root.querySelectorAll<HTMLElement>("[part='message']");
-    expect(bubbles.length, 'the bubble shows at once').toBe(before + 1);
-    return bubbles[bubbles.length - 1]!;
-  };
-  return { element, root, send };
-}
-
 const posts = (chat: Chat) => chat.calls.filter((c) => c.method === 'POST' && c.path === 'messages');
-const problem = (status: number, type: string, headers: Record<string, string> = {}) => answer(status, { type, title: type, status }, headers);
 const sse = (body: ReadableStream<Uint8Array> | string) => new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-const shown = (root: ShadowRoot, name: string) => {
-  const node = root.querySelector<HTMLElement>(`[part='${name}']`)!;
-  return node.hidden ? null : node.textContent;
-};
-const input = (root: ShadowRoot) => root.querySelector<HTMLTextAreaElement>("[part='input']")!;
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-};
-
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.innerHTML = '';
@@ -1099,40 +1079,11 @@ describe('the logo', () => {
 
 const TOKEN_KEY = `agentflow-chat:${PUBLIC_KEY}`;
 const MARKS_KEY = `${TOKEN_KEY}:marks`;
-const VERIFY_FIRST = { ...CHAT_CONFIG, verify_methods: ['email_code'], verify_before_first_message: true };
-const SITE = { ...CHAT_CONFIG, verify_methods: ['site'] };
 const SITE_FIRST = { ...VERIFY_FIRST, verify_methods: ['site', 'email_code'] };
-const encoded = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const siteToken = (sub: string) => `${encoded({ alg: 'HS256', typ: 'JWT' })}.${encoded({ sub, exp: 4_102_444_800 })}.c2lnbmF0dXJl`;
 const subOf = (identity: string | undefined) => (identity ? (JSON.parse(Buffer.from(identity.split('.')[1]!, 'base64url').toString()) as { sub: string }).sub : null);
-const statusOf = (bubble: HTMLElement) => bubble.querySelector("[part='status']")?.textContent;
-const sheetOf = (root: ShadowRoot) => root.querySelector<HTMLElement>("[part='sheet']")!;
 const identityCalls = (chat: Chat) => chat.calls.filter((c) => c.path === 'session/identity');
 const deletes = (chat: Chat) => chat.calls.filter((c) => c.method === 'DELETE' && c.path === 'session');
 const storedMarks = () => JSON.parse(localStorage.getItem(MARKS_KEY) ?? 'null') as Record<string, unknown> | null;
-
-function chatWith(config: object, override: Route = () => undefined): Chat {
-  return fakeChat((call) => override(call) ?? (call.path === 'config' ? answer(200, config) : undefined));
-}
-
-function askCode(root: ShadowRoot) {
-  const email = root.querySelector<HTMLInputElement>('#sheet-email')!;
-  email.value = 'ada@example.org';
-  email.form!.dispatchEvent(new Event('submit', { cancelable: true }));
-}
-
-async function enterCode(root: ShadowRoot) {
-  const field = (name: string) => root.querySelector<HTMLInputElement>(`#sheet-${name}`)!;
-  askCode(root);
-  await until(() => !field('code').closest('form')!.hidden, 'the code form');
-  field('code').value = '123456';
-  field('code').form!.dispatchEvent(new Event('submit', { cancelable: true }));
-}
-
-async function confirmByEmail(root: ShadowRoot) {
-  await enterCode(root);
-  await until(() => sheetOf(root).hidden === true, 'the form closed');
-}
 
 describe('a chat that is verified before its first message', () => {
   it.each([

@@ -112,10 +112,10 @@ describe("checkPayload", () => {
 
   it("holds the limits", () => {
     const tooMany = files();
-    for (let i = 0; i < 1998; i++) tooMany.set(`ui/f${i}.js`, Buffer.alloc(0));
+    for (let i = 0; i < 4998; i++) tooMany.set(`ui/f${i}.js`, Buffer.alloc(0));
     expect(() => checkPayload(tooMany)).toThrow(refusal("SEAL_LIMIT_EXCEEDED"));
     const nearly = files();
-    for (let i = 0; i < 1997; i++) nearly.set(`ui/f${i}.js`, Buffer.alloc(0));
+    for (let i = 0; i < 4997; i++) nearly.set(`ui/f${i}.js`, Buffer.alloc(0));
     expect(checkPayload(nearly).id).toBe("acme/case-desk");
 
     const big = files();

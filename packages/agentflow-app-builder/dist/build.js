@@ -21,7 +21,7 @@ import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "
 import { notificationsOf } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
 import { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS, usesConnectionSet } from "./manifest.js";
-import { actionObject, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkChannelThreadEntities, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
+import { actionObject, AGENT_FILES_PLATFORM, CHAT_CAPTURE_PLATFORM, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkChannelThreadEntities, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAgentFiles, holdsChatCapture, readsChatCapture, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
 // The sections merged, with the workflows' build-local names in publish order (a workflow comes after
 // every workflow it calls). Every graph passes its checks, or this throws.
 export function merge(sectionModules, order) {
@@ -451,6 +451,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     [sendsNotices, NOTIFICATIONS_PLATFORM, "a Notify step"],
                     [order.some((name) => holdsMessage(workflows[name].graph)), MESSAGE_PLATFORM, "a Message step"],
                     [order.some((name) => holdsToolSettings(workflows[name].graph)), TOOL_SETTINGS_PLATFORM, "an Agent step's toolSettings"],
+                    [order.some((name) => holdsAgentFiles(workflows[name].graph)), AGENT_FILES_PLATFORM, "an Agent step's attachments"],
                     [order.some((name) => holdsKnowledgeRecall(workflows[name].graph)), KNOWLEDGE_RECALL_PLATFORM, "an Agent step's knowledge or memory searchTool"],
                     [order.some((name) => holdsDocumentNarrowing(workflows[name].graph)), DOCUMENT_NARROWING_PLATFORM, "an Agent step's agentRef.narrowing.documents"],
                     [toolOrder, WORKFLOW_TOOL_ORDER_PLATFORM, "a workflow tool listed after the workflow that binds it in ORDER"],
@@ -462,6 +463,11 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                         order.some((name) => holdsChannelThreadNames(workflows[name])) || Object.values(triggers).some(readsChannelThreadId),
                         CHANNEL_THREAD_PLATFORM,
                         "the channel thread's new names",
+                    ],
+                    [
+                        order.some((name) => holdsChatCapture(workflows[name])) || Object.values(triggers).some(readsChatCapture),
+                        CHAT_CAPTURE_PLATFORM,
+                        "a website chat message's captured or capture",
                     ],
                     [Object.values(triggers).some(triggersOnThreadClosed), THREAD_CLOSED_PLATFORM, "a trigger on message.thread_closed"],
                     [

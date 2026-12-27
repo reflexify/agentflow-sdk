@@ -3,7 +3,7 @@ import { buildPackage } from "../src/build.js";
 import { actionObject, CONNECTION_SET_PLATFORM, merge, triggerObject } from "../src/index.js";
 import {
   autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, CONVERSATION_CHANNEL_PLATFORM, checkGraph, holdsConversationReply, EMAIL_CHANNEL_PLATFORM, isOneMailbox, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
-  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
+  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, CHAT_CAPTURE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
   type CodeOptions, type SigningOptions,
 } from "../src/workflow.js";
 import fs from "node:fs";
@@ -841,6 +841,24 @@ describe("a step's connection is a parameter", () => {
       "trigger inbound#/config/input_mappings/0/from: properties.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write properties.channel_thread_id",
     );
     expect(triggered({ input_mappings: [{ from: "properties.thread_id", to: "thread" }] }, "entity.updated", "inbox")).not.toThrow();
+  });
+  it("a read of how a chat visitor's picture was made raises the month, in a trigger and in a step", () => {
+    const month = (config: Record<string, unknown>, text: string) => {
+      const w = workflow(
+        "one", "Tiny", "A one step workflow", servicePrincipal("automation_principal_id"), restricted("support_group_id"),
+        graph("Tiny", [start(), setvar("say", "Say", [["say", tpl(text)]]), end("done", "Done")], edges(["e1", "start", "say"], ["e2", "say", "done"])),
+      );
+      const files = buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w }, triggers: { inbound: { workflow: "one", kind: "connected_app",
+        config: { connection: "${param:chat}", object_type: "message.received", change_kind: "created", ...config } } } }], ["one"]) });
+      return JSON.parse(files["manifest.json"]!).minPlatformVersion;
+    };
+    const captured = (member: string) => ({ filter: { "==": [{ var: `properties.channel_data.${member}` }, "x"] } });
+    expect(CHAT_CAPTURE_PLATFORM).toBe("2028.03");
+    expect(month(captured("captured"), "hi")).toBe(CHAT_CAPTURE_PLATFORM);
+    expect(month({ input_mappings: [{ from: "event.properties.channel_data.capture.page", to: "page" }] }, "hi")).toBe(CHAT_CAPTURE_PLATFORM);
+    expect(month({}, "On {{ trigger.channel_data.capture.page }}")).toBe(CHAT_CAPTURE_PLATFORM);
+    expect(month({}, "{% for e in trigger.events %}{{ e.channel_data.captured }}{% endfor %}")).toBe(CHAT_CAPTURE_PLATFORM);
+    expect(month(captured("message_type"), "{{ trigger.channel_data.message_type }}")).not.toBe(CHAT_CAPTURE_PLATFORM);
   });
   it("refuses an email.* trigger with lint's fix, and raises the month for email read as message.*", () => {
     const answer = setvar("say", "Say", [["say", lit("hi")]]);

@@ -1,3 +1,4 @@
+import type { Waiting } from './attachment.js';
 import { type ChatLanguage } from './strings.js';
 export type Author = 'visitor' | 'agent' | 'person' | 'system';
 export interface LoggedMessage {
@@ -15,6 +16,8 @@ export interface LoggedMessage {
      * answering the visitor failed having stored nothing. Absent on every other row, and from an older server.
      */
     notice?: string;
+    /** The message came with a file, which the window cannot show again. */
+    file?: 'file' | 'screenshot';
     created_at: string;
 }
 export interface ChatConfig {
@@ -27,6 +30,13 @@ export interface ChatConfig {
     verify_methods: string[];
     /** Absent from an older API, which never holds a first message. */
     verify_before_first_message?: boolean;
+    /** Only while the chat takes files. */
+    files?: {
+        types: string[];
+        max_bytes: number;
+    };
+    /** Only while the chat takes captures of the page. */
+    capture?: true;
 }
 export interface OpenedSession {
     token: string;
@@ -58,7 +68,15 @@ export type ReplyEvent = {
     segment: number;
 };
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
+export interface Upload {
+    headers: Record<string, string>;
+    body: FormData;
+    signal?: AbortSignal;
+    onProgress(fraction: number): void;
+}
+export type UploadImpl = (url: string, upload: Upload) => Promise<Response>;
 export interface ChatApiOptions {
+    upload?: UploadImpl;
     sleep?: Sleep;
     random?: () => number;
 }
@@ -89,6 +107,7 @@ export declare function chatApi(origin: string, publicKey: string, fetchImpl: ty
     post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) => Promise<{
         position: number;
     }>;
+    postFile: (token: string, text: string, clientMessageId: string, file: Waiting, onProgress: (fraction: number) => void, signal?: AbortSignal) => Promise<void>;
     history: (token: string, after: number) => Promise<LoggedMessage[]>;
     close: (token: string) => Promise<void>;
     identify: (token: string, identityToken: string, signal?: AbortSignal) => Promise<void>;

@@ -19,6 +19,9 @@ export declare class Refusal extends CliError {
     readonly status: number;
     constructor(code: string, message: string, status: number);
 }
+/** The request ended with no answer read: the address is wrong, the network failed, or the connection closed first. */
+export declare class NoAnswer extends CliError {
+}
 export declare class Platform {
     readonly root: string;
     private readonly token;
@@ -35,6 +38,7 @@ export declare class Platform {
     patchJson(path: string, body: unknown, signal?: AbortSignal): Promise<Answer>;
     putJson(path: string, body: unknown): Promise<Answer>;
     postPackage(path: string, bytes: Uint8Array, fileName: string, signal?: AbortSignal): Promise<Answer>;
+    postForm(path: string, body: FormData, size: number, timeoutMs?: number): Promise<Answer>;
     unexpected(what: string): CliError;
     private hide;
     private refusal;

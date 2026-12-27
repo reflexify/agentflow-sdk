@@ -1,4 +1,5 @@
 import { readSse, type SseFrame } from '@reflexify/agentflow-sdk';
+import type { Waiting } from './attachment.js';
 import { CHAT_LANGUAGES, type ChatLanguage } from './strings.js';
 
 export type Author = 'visitor' | 'agent' | 'person' | 'system';
@@ -18,6 +19,8 @@ export interface LoggedMessage {
    * answering the visitor failed having stored nothing. Absent on every other row, and from an older server.
    */
   notice?: string;
+  /** The message came with a file, which the window cannot show again. */
+  file?: 'file' | 'screenshot';
   created_at: string;
 }
 
@@ -31,6 +34,10 @@ export interface ChatConfig {
   verify_methods: string[];
   /** Absent from an older API, which never holds a first message. */
   verify_before_first_message?: boolean;
+  /** Only while the chat takes files. */
+  files?: { types: string[]; max_bytes: number };
+  /** Only while the chat takes captures of the page. */
+  capture?: true;
 }
 
 export interface OpenedSession {
@@ -68,7 +75,17 @@ export type ReplyEvent =
 
 export type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
+export interface Upload {
+  headers: Record<string, string>;
+  body: FormData;
+  signal?: AbortSignal;
+  onProgress(fraction: number): void;
+}
+
+export type UploadImpl = (url: string, upload: Upload) => Promise<Response>;
+
 export interface ChatApiOptions {
+  upload?: UploadImpl;
   sleep?: Sleep;
   random?: () => number;
 }
@@ -133,6 +150,23 @@ export function apiOrigin(attribute: string | null, scriptOrigin: string | null,
   return scriptOrigin ?? pageOrigin;
 }
 
+/** `fetch` tells nothing of how much of a body has gone. */
+const xhrUpload: UploadImpl = (url, { headers, body, signal, onProgress }) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const request = new XMLHttpRequest();
+    const stop = () => request.abort();
+    request.open('POST', url);
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.upload.addEventListener('progress', (event) => event.lengthComputable && onProgress(event.loaded / event.total));
+    request.addEventListener('load', () => resolve(new Response(request.responseText || null, { status: request.status })));
+    request.addEventListener('error', () => reject(new TypeError('The upload got no answer')));
+    request.addEventListener('abort', () => reject(signal?.reason));
+    request.addEventListener('loadend', () => signal?.removeEventListener('abort', stop));
+    signal?.addEventListener('abort', stop, { once: true });
+    request.send(body);
+  });
+
 function backoffFrom(random: () => number) {
   let next = BACKOFF_MIN_MS;
   return {
@@ -162,6 +196,7 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
   const root = `${origin}/api/v1/chat/${encodeURIComponent(publicKey)}`;
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
+  const upload = options.upload ?? xhrUpload;
 
   async function call<T>(method: string, path: string, token?: string, body?: unknown, language?: ChatLanguage, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = {};
@@ -205,6 +240,21 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
       if (messages.length < PAGE) return rows;
       cursor = messages[messages.length - 1]!.position;
     }
+  }
+
+  /** Sent once: a file is not sent again behind the visitor's back, so a `429` is the answer. */
+  async function postFile(token: string, text: string, clientMessageId: string, file: Waiting, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
+    const body = new FormData();
+    body.append('text', text);
+    // Last: the server reads the parts in order, and the words before the file.
+    body.append('file', file.blob, file.name);
+    const response = await upload(`${root}/messages/file?client_message_id=${clientMessageId}`, {
+      headers: { authorization: `Bearer ${token}` },
+      body,
+      signal,
+      onProgress,
+    });
+    if (!response.ok) throw await refusalOf(response);
   }
 
   function follow(token: string, after: number, on: FollowHandlers): Follow {
@@ -314,6 +364,7 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
       call<OpenedSession>('POST', 'sessions', undefined, identityToken ? { identity_token: identityToken } : {}, undefined, signal),
     post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) =>
       call<{ position: number }>('POST', 'messages', token, { text, client_message_id: clientMessageId }, undefined, signal),
+    postFile,
     history,
     close: (token: string) => call<void>('DELETE', 'session', token),
     identify: (token: string, identityToken: string, signal?: AbortSignal) =>

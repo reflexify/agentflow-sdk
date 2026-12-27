@@ -3627,6 +3627,16 @@ var $a = class {
 		idempotent: !1
 	},
 	{
+		method: "GET",
+		path: "/entities/{entity_id}/records/{record_id}/document",
+		idempotent: !1
+	},
+	{
+		method: "POST",
+		path: "/entities/{entity_id}/records/{record_id}/document/retry",
+		idempotent: !1
+	},
+	{
 		method: "POST",
 		path: "/entities/{entity_id}/records/{record_id}/list-ops",
 		idempotent: !0
@@ -4449,7 +4459,7 @@ var qo = {
 };
 //#endregion
 //#region src/version.ts
-var Yo = "0.27.0";
+var Yo = "0.28.0";
 function Xo(e, t) {
 	if (typeof e != "string") return !0;
 	let n = e.split(".").map((e) => Number.parseInt(e, 10) || 0), r = t.split(".").map((e) => Number.parseInt(e, 10) || 0);

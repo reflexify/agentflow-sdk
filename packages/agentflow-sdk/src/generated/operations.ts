@@ -231,6 +231,16 @@ export const PUBLISHED_OPERATIONS = [
     "idempotent": false
   },
   {
+    "method": "GET",
+    "path": "/entities/{entity_id}/records/{record_id}/document",
+    "idempotent": false
+  },
+  {
+    "method": "POST",
+    "path": "/entities/{entity_id}/records/{record_id}/document/retry",
+    "idempotent": false
+  },
+  {
     "method": "POST",
     "path": "/entities/{entity_id}/records/{record_id}/list-ops",
     "idempotent": true

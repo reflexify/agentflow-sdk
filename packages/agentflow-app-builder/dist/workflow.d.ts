@@ -538,6 +538,11 @@ export declare const CHANNEL_THREAD_PLATFORM = "2028.02";
 export declare function holdsChannelThreadNames(workflow: WorkflowSource): boolean;
 export declare const TOOL_SETTINGS_PLATFORM = "2027.08";
 export declare function holdsToolSettings(graph: unknown): boolean;
+export type AgentFile = {
+    message: true;
+} | MessageAttachment;
+export declare const AGENT_FILES_PLATFORM = "2028.03";
+export declare function holdsAgentFiles(graph: unknown): boolean;
 export declare const KNOWLEDGE_RECALL_PLATFORM = "2027.08";
 export declare function holdsKnowledgeRecall(graph: unknown): boolean;
 export declare const EXPECT_EACH_PLATFORM = "2027.10";
@@ -593,6 +598,9 @@ export declare function workflowObject(w: WorkflowSource, configDir: string, exp
 export declare function startGrants(w: WorkflowSource): Grant[];
 export declare function triggerObject(name: string, trigger: TriggerSource, workflowKeys: ReadonlySet<string>, connections?: Connections): Record<string, unknown>;
 export declare function readsChannelThreadId(trigger: TriggerSource): boolean;
+export declare const CHAT_CAPTURE_PLATFORM = "2028.03";
+export declare function holdsChatCapture(workflow: WorkflowSource): boolean;
+export declare function readsChatCapture(trigger: TriggerSource): boolean;
 export declare function readsEmailChannel(trigger: TriggerSource, connections: Connections): boolean;
 export declare const THREAD_CLOSED_PLATFORM = "2028.02";
 export declare function triggersOnThreadClosed(trigger: TriggerSource): boolean;

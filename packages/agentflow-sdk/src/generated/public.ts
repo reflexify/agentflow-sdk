@@ -997,6 +997,52 @@ export interface paths {
         patch: operations["update_record_comment"];
         trace?: never;
     };
+    "/entities/{entity_id}/records/{record_id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read where a record's document stands.
+         * @description The state of the file the record holds now, the steps of its processing in
+         *     order, and how many warnings it left. Why a failed one failed is told only
+         *     to a caller who may change the file, since the reason may quote the file.
+         *     Read it again while `state` is `processing`; a replaced file answers for the
+         *     new one at once.
+         */
+        get: operations["get_record_document"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/entities/{entity_id}/records/{record_id}/document/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Process a record's failed document again.
+         * @description It resumes at the step that failed and keeps what the earlier steps made, so
+         *     the file is not read again when reading it succeeded. Only a failed document
+         *     is retried: a repeated call is refused once the first has started it.
+         */
+        post: operations["retry_record_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/entities/{entity_id}/records/{record_id}/list-ops": {
         parameters: {
             query?: never;
@@ -3704,6 +3750,13 @@ export interface components {
             /** Format: int64 */
             byte_size: number;
             content_type: string;
+            /**
+             * Format: date-time
+             * @description When the file itself was deleted. A file that a visitor of a website
+             *     chat sent goes after its time, and its download then answers
+             *     `ATTACHMENT_EXPIRED`. Absent while the file is there.
+             */
+            expired_at?: string;
             /** Format: uuid */
             id: string;
             original_filename: string;
@@ -7560,6 +7613,12 @@ export interface components {
         NodeRunDto: {
             /** Format: date-time */
             completed_at?: string | null;
+            /**
+             * @description Why the step failed. On a `failed` visit the failure ended the attempt.
+             *     A `completed` visit may hold one too: the step failed, its error
+             *     handling is `continue`, and the run went on with its default output,
+             *     which is the `output` here. Only `status` says whether a visit failed.
+             */
             error?: string | null;
             /**
              * @description The catalogue code of the failure `error` describes. Told even where
@@ -8227,6 +8286,52 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        /**
+         * @description Where a record's document stands: the processing of the file the record
+         *     holds now, and what the caller may do about it.
+         */
+        RecordDocument: {
+            /** @description True for a failed document whose file the caller may change. */
+            can_retry: boolean;
+            /**
+             * @description True exactly when the caller may update the record and set its file,
+             *     and, through an installed app, the app may too: a screen shows Upload and
+             *     Replace only then.
+             */
+            can_upload: boolean;
+            failure?: null | components["schemas"]["RecordDocumentFailure"];
+            state: components["schemas"]["RecordDocumentState"];
+            steps: components["schemas"]["RecordDocumentStep"][];
+            /** @description How many warnings the processing left. */
+            warnings_count: number;
+        };
+        RecordDocumentFailure: {
+            /** @description The failure's stable code, for the screen to put in its own words. */
+            code: string;
+            /**
+             * @description What the run recorded about the failure. It may quote the file or a
+             *     provider's error, so it goes only to a caller who may change the file.
+             */
+            reason: string;
+            /** @description The key of the step that failed. */
+            step: string;
+        };
+        /**
+         * @description `no_file` until the record holds a file, `processing` while it is read,
+         *     then `ready` or `failed`.
+         * @enum {string}
+         */
+        RecordDocumentState: "no_file" | "processing" | "ready" | "failed";
+        RecordDocumentStep: {
+            /**
+             * @description `parse`, `structure`, `chunk`, `header`, `metadata`, `embed` or `write`,
+             *     in this order; a later release may add one.
+             */
+            key: string;
+            state: components["schemas"]["RecordDocumentStepState"];
+        };
+        /** @enum {string} */
+        RecordDocumentStepState: "done" | "running" | "failed" | "pending";
         /**
          * @description A single picked filter over a record field — equality on any field, range
          *     (`gt`/`gte`/`lt`/`lte`/`between`) on number/date fields, membership
@@ -12907,6 +13012,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description `ATTACHMENT_EXPIRED`: the file was deleted, and only its metadata is left. Asked for `text/html`, the body is one readable line */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -15053,6 +15168,125 @@ export interface operations {
             };
             /** @description No `If-Match` (`PRECONDITION_REQUIRED`) */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_record_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entity id */
+                entity_id: string;
+                /** @description Record id */
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the document stands, and what the caller may do about it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordDocument"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller lacks `entity.read` (`FORBIDDEN`). Through an installed app, `APP_CEILING_DENIED` for a package that does not list the entity's `document_status`; an entity outside the ceiling is `404`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such record, the caller may not read it, or its entity has no document, which is one answer (`ENTITY_RECORD_NOT_FOUND`); `NOT_FOUND` for an entity that does not exist or that the caller may not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    retry_record_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entity id */
+                entity_id: string;
+                /** @description Record id */
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Processing starts again; read the document to follow it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller lacks `entity.read` (`FORBIDDEN`), or may read the record and not update it (`ENTITY_ACCESS_DENIED`). Through an installed app, `APP_CEILING_DENIED` for a package that may not write the entity's `document_file`; an entity outside the ceiling is `404`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such record, the caller may not read it, or its entity has no document, which is one answer (`ENTITY_RECORD_NOT_FOUND`); `NOT_FOUND` for an entity that does not exist or that the caller may not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The document has not failed (`DOCUMENT_NOT_FAILED`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

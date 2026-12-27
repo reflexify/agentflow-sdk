@@ -1,3 +1,4 @@
+import type { Waiting } from './attachment.js';
 import type { LoggedMessage, ReplyEvent } from './transport.js';
 
 /**
@@ -10,6 +11,9 @@ export interface Pending {
   clientId: string;
   text: string;
   state: PendingState;
+  file?: Waiting;
+  /** What a file the window no longer holds was. */
+  fileGone?: Waiting['kind'];
 }
 
 export interface Reply {
@@ -33,7 +37,7 @@ export interface Conversation {
 }
 
 export type ConversationAction =
-  | { type: 'write'; clientId: string; text: string; held?: boolean }
+  | { type: 'write'; clientId: string; text: string; held?: boolean; file?: Waiting }
   | { type: 'posted' | 'failed' | 'refused' | 'retry' | 'hold'; clientId: string }
   | { type: 'release' }
   | { type: 'logged'; row: LoggedMessage }
@@ -41,6 +45,7 @@ export type ConversationAction =
   | { type: 'typing'; until: number | null }
   | { type: 'reconnected' }
   | { type: 'reset' }
+  | { type: 'forgetFiles' }
   | { type: 'clear'; keep?: readonly string[] }
   | { type: 'drop'; clientIds: readonly string[] };
 
@@ -126,7 +131,7 @@ function onStoredRow(c: Conversation, row: LoggedMessage): Conversation {
 export function reduce(c: Conversation, action: ConversationAction): Conversation {
   switch (action.type) {
     case 'write':
-      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: action.held ? 'held' : 'sending' }] };
+      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: action.held ? 'held' : 'sending', file: action.file }] };
     case 'posted':
     case 'failed':
     case 'refused':
@@ -161,6 +166,8 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
       return { ...c, replies: c.replies.filter((r) => r.shown !== 'live' || r.done || r.parked) };
     case 'reset':
       return { rows: [], pending: c.pending.filter((p) => p.state !== 'sent'), typingUntil: null, replies: [] };
+    case 'forgetFiles':
+      return { ...c, pending: c.pending.map(({ file, ...p }) => (file ? { ...p, fileGone: file.kind } : p)) };
     case 'clear':
       return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => action.keep?.includes(p.clientId)) };
     case 'drop':

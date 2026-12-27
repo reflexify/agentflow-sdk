@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeStubs, runCli, stub, type Reply, type Seen } from "./http-stub.js";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { closeStubs, filePart, runCli, stub, type Reply, type Seen } from "./http-stub.js";
 import { tempPathFor } from "../src/sandbox/state.js";
 import { readState, updateState, writeState, stateFromCreated, type ChatSession, type SandboxState } from "../src/sandbox/state.js";
 import { appDir, CREATED, CREATED_2, DEPLOY, DEPLOY_2, envWith, noSecrets, OLD, OWNER, OWNER_2, PARENT, SANDBOX, SPEC, writeFixtureState } from "./sandbox-fixtures.js";
@@ -716,7 +716,7 @@ describe("sandbox message-in", () => {
     const help = await runCli(dir, ["sandbox", "--help"], { env: {} });
     expect(help.stdout).toContain("sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]");
     expect(help.stdout).toContain("[--verified-email <address>] [--verified-phone <number>] [--file <path>]...");
-    expect(help.stdout).toContain("sandbox message-in --connection <key> --text <text> [--thread-key <key>] [--verified-email <address>]");
+    expect(help.stdout).toContain("sandbox message-in --connection <key> [--text <text>] [--file <path> [--capture [--page <path>] [--release <release>]]]");
     expect(help.stdout).toContain("sandbox message-out --connection <key> [--thread-key <key>] [--follow]");
   });
 });
@@ -731,6 +731,7 @@ describe("sandbox message-in and message-out on a chat connection", () => {
   const STORED = `afv_${"storedTok9".repeat(4)}abc`;
   const ORDER = `afv_${"orderTok99".repeat(4)}abc`;
   const ENDED = `afv_${"endedTok99".repeat(4)}abc`;
+  const EMPTY = `afv_${"emptyTok99".repeat(4)}abc`;
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const WITH_CHAT = {
     ...CREATED,
@@ -873,11 +874,26 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       ],
       after: { default: opened() },
     },
+    ...(
+      [
+        ["a --file that is not there is refused", ["--file", "missing.png"], "--file missing.png cannot be read: there is no such file"],
+        ["a --file that is a folder is refused", ["--file", ".agentflow"], "--file .agentflow cannot be read: it is a folder, not a file"],
+        ["a second --file is refused", ["--file", "a.png", "--file", "b.png"], "a chat message carries one file: send each --file in a message of its own"],
+        ["--capture without a file is refused", ["--text", "Hi", "--capture"], "--capture sends a picture of the visitor's screen: pass the picture with --file"],
+        [
+          "--capture with a file that is no picture is refused",
+          ["--file", "a.pdf", "--capture"],
+          "--capture sends a picture of the visitor's screen, and a.pdf is not one: pass a .png, .jpg, .jpeg or .webp file, or leave out --capture",
+        ],
+        ["--page without --capture is refused", ["--file", "a.png", "--page", "/x"], "--page goes with --capture: it is the page the visitor captured"],
+        ["--release without --capture is refused", ["--file", "a.png", "--release", "1.4"], "--release goes with --capture: it is the site's release the visitor captured"],
+      ] as const
+    ).map(([name, flags, stderr]) => ({ name, args: ["message-in", "--connection", "site_chat", ...flags], code: 2, stderr, sent: [] })),
     {
-      name: "--file is refused",
-      args: ["message-in", "--connection", "site_chat", "--text", "Hi", "--file", "a.pdf"],
+      name: "--capture is refused on a connection that is not chat",
+      args: ["message-in", "--connection", "sms", "--from", "+84900000000", "--text", "Hi", "--capture"],
       code: 2,
-      stderr: "a chat visitor writes text only, so a chat connection takes no --file",
+      stderr: "sms is not a chat connection, and only a website chat's visitor sends a capture: leave out --capture",
       sent: [],
     },
     {
@@ -899,7 +915,7 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       name: "a blank text is refused",
       args: ["message-in", "--connection", "site_chat", "--text", " "],
       code: 2,
-      stderr: "sandbox message-in needs --text <text> on a chat connection",
+      stderr: "sandbox message-in needs --text <text>, a --file, or both on a chat connection",
       sent: [],
     },
     {
@@ -941,6 +957,13 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       stdout: `${JSON.stringify({ messages: [{ thread_key: "order-17", ...LOGS[ORDER]![0] }] })}\n`,
       sent: [{ method: "GET", path: `${base}/messages?after=0&limit=100`, token: ORDER }],
       after: { default: { token: STORED, expires_at: LATER }, "order-17": { token: ORDER, expires_at: LATER } },
+    },
+    {
+      name: "message-out --thread-key names the thread that holds no message",
+      args: ["message-out", "--connection", "site_chat", "--thread-key", "empty"],
+      before: { empty: { token: EMPTY, expires_at: LATER }, "order-17": { token: ORDER, expires_at: LATER } },
+      stdout: "the chat on thread empty of site_chat holds no messages yet\n",
+      sent: [{ method: "GET", path: `${base}/messages?after=0&limit=100`, token: EMPTY }],
     },
     {
       name: "message-out before any chat says how to start one",
@@ -991,6 +1014,128 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       expect(JSON.parse(Buffer.from(header!, "base64url").toString())).toEqual({ alg: "HS256", typ: "JWT" });
       expect(JSON.parse(Buffer.from(claims!, "base64url").toString())).toEqual({ sub: r.signedFor, email: r.signedFor, exp: NOW / 1000 + 300 });
     }
+  });
+
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(300, 7)]);
+  const chatDir = (url: string, session?: ChatSession): string => {
+    const dir = appDir();
+    writeState(dir, { ...stateFromCreated(url, WITH_CHAT), ...(session ? { chat_sessions: { site_chat: { default: session } } } : {}) });
+    fs.writeFileSync(path.join(dir, "photo.png"), PNG);
+    return dir;
+  };
+  const sendFile = (dir: string, url: string, ...flags: string[]) =>
+    runCli(dir, ["sandbox", "message-in", "--connection", "site_chat", "--file", "./photo.png", ...flags], { env: envWith(url), now: () => NOW });
+  const partNames = (request: Seen): string[] =>
+    [...request.body.toString("latin1").matchAll(/^content-disposition: form-data; name="([^"]*)"/gim)].map((m) => m[1]!);
+  const isFile = (request: Seen): boolean => request.path.startsWith(`${base}/messages/file?`);
+
+  it.each([
+    { name: "a file with no words", flags: [], text: "", capture: undefined },
+    { name: "a file with words", flags: ["--text", "my invoice"], text: "my invoice", capture: undefined },
+    {
+      name: "a capture with its page and the site's release",
+      flags: ["--capture", "--page", "/orders/17", "--release", "2026.12.1"],
+      text: "",
+      capture: { page: "/orders/17", site: { release: "2026.12.1", values: {} } },
+    },
+    { name: "a capture alone, taken on the first page", flags: ["--capture"], text: "", capture: { page: "/", site: null } },
+  ])("$name is posted as a form", async ({ flags, text, capture }) => {
+    const server = await stub((req) => (isFile(req) ? { status: 200, json: { position: 7 } } : answer(req)));
+    const dir = chatDir(server.url);
+    const out = await sendFile(dir, server.url, ...flags);
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toBe("posted at position 7 on chat thread default\n");
+    const [, post] = server.seen;
+    expect(server.seen).toHaveLength(2);
+    expect(new URL(post!.path, "http://stub").searchParams.get("client_message_id")).toMatch(UUID);
+    expect(post!.headers).toMatchObject({ authorization: `Bearer ${OPENED}`, origin: ORIGIN });
+    expect(partNames(post!)).toEqual(capture ? ["text", "capture", "file"] : ["text", "file"]);
+    expect(filePart(post!, "text").toString()).toBe(text);
+    expect(filePart(post!, "file")).toEqual(PNG);
+    expect(post!.body.toString("latin1")).toContain('filename="photo.png"');
+    if (capture) {
+      expect(JSON.parse(filePart(post!, "capture").toString())).toEqual({
+        ...capture,
+        browser: expect.any(String),
+        window: expect.stringMatching(/^\d+x\d+$/),
+        language: "en",
+      });
+    }
+  });
+
+  const TOO_OLD = "SANDBOX_CHAT_FILES_UNSUPPORTED: this AgentFlow takes no file from a website's visitor yet: upgrade it, or write with --text alone";
+  it.each([
+    { name: "a file the server refuses", reply: { status: 422, problem: { type: "VISITOR_FILE_TYPE", detail: "this kind of file is not taken" } }, stderr: "VISITOR_FILE_TYPE: this kind of file is not taken" },
+    {
+      name: "a chat that takes no files",
+      reply: { status: 409, problem: { type: "VISITOR_FILES_OFF", detail: "this chat takes no files" } },
+      stderr: "VISITOR_FILES_OFF: this chat takes no files\nset \"files\": true in site_chat's settings in sandbox.json and make the sandbox again",
+    },
+    { name: "an older AgentFlow, whose sign-in answers", reply: { status: 401, problem: { type: "INVALID_TOKEN", detail: "bad" } }, stderr: TOO_OLD },
+    { name: "an older AgentFlow with no such route", reply: { status: 404, problem: { type: "ROUTE_NOT_FOUND", detail: "no operation matches this path" } }, stderr: TOO_OLD },
+  ] satisfies { name: string; reply: Reply; stderr: string }[])("$name exits 1 and says why", async ({ reply, stderr }) => {
+    const server = await stub((req) => (isFile(req) ? reply : answer(req)));
+    const out = await sendFile(chatDir(server.url), server.url);
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain(stderr);
+  });
+
+  it("opens a new chat for a file when the stored one ended", async () => {
+    const server = await stub((req) => {
+      if (!isFile(req)) return answer(req);
+      return req.headers.authorization === `Bearer ${ENDED}`
+        ? { status: 401, problem: { type: "CHAT_SESSION_INVALID", detail: "this chat session is not valid" } }
+        : { status: 200, json: { position: 1 } };
+    });
+    const out = await sendFile(chatDir(server.url, { token: ENDED, expires_at: LATER }), server.url);
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stderr).toContain("the chat on thread default had ended; opened a new one");
+  });
+
+  // AgentFlow may refuse before it has read the file and close, which loses its answer to a client still sending.
+  it.each([
+    { name: "the refusal", second: { status: 429, problem: { type: "VISITOR_FILE_LIMIT", detail: "too many files" } }, code: 1, stderr: "VISITOR_FILE_LIMIT: too many files" },
+    { name: "the position of a file that did arrive", second: { status: 200, json: { position: 7 } }, code: 0, stdout: "posted at position 7 on chat thread default\n", stderr: "" },
+    {
+      name: "that the file did not arrive, when only the missing bytes are refused",
+      second: { status: 422, problem: { type: "VISITOR_FILE_UNREADABLE", detail: "empty" } },
+      code: 1,
+      stderr: "DEPLOY_UNREACHABLE: the connection was lost while the file was being sent, and the file did not arrive: try again, or send a smaller file\n",
+    },
+    {
+      name: "that a file past 5 MB is too large, which the missing bytes cannot show",
+      second: { status: 422, problem: { type: "VISITOR_FILE_UNREADABLE", detail: "empty" } },
+      code: 1,
+      stderr: "VISITOR_FILE_TOO_LARGE: a file is at most 5 MB",
+      size: 5 * 1024 * 1024 + 1,
+    },
+  ] satisfies { name: string; second: Reply; code: number; stdout?: string; stderr: string; size?: number }[])("a connection lost while sending is asked again without the bytes, and gives $name", async ({ second, code, stdout = "", stderr, size }) => {
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    onTestFinished(() => limit.mockRestore());
+    let tries = 0;
+    const server = await stub((req) => (isFile(req) ? (tries++ === 0 ? { hangUp: true } : second) : answer(req)));
+    const dir = chatDir(server.url);
+    if (size) fs.writeFileSync(path.join(dir, "photo.png"), Buffer.alloc(size));
+    const out = await sendFile(dir, server.url);
+    expect(out.code).toBe(code);
+    expect(out.stdout).toBe(stdout);
+    if (stderr === "") expect(out.stderr).toBe("");
+    else expect(out.stderr).toContain(stderr);
+    expect(limit.mock.calls.slice(-2)).toEqual([[190_000], [15_000]]);
+    const [first, again] = server.seen.filter(isFile);
+    expect(again!.path).toBe(first!.path);
+    expect(filePart(again!, "file")).toHaveLength(0);
+  });
+
+  it("says an older AgentFlow lacks the chat setting it refuses as unknown", async () => {
+    const detail = "connections[0].settings.files: unknown field `files`, expected one of `from`, `origins`";
+    const server = await stub(() => ({ status: 422, problem: { type: "VALIDATION_ERROR", detail } }));
+    const spec = { ...SPEC, connections: [{ key: "site_chat", kind: "chat", settings: { files: true } }] };
+    const out = await runCli(appDir(spec), ["sandbox", "create"], { env: envWith(server.url) });
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain(
+      "SANDBOX_CHAT_FILES_UNSUPPORTED: this AgentFlow does not know a chat connection's `files` setting yet: upgrade it, or leave `files` and `capture` out of sandbox.json",
+    );
   });
 
   it("--follow prints the thread's stream as it comes, until the chat closes", async () => {

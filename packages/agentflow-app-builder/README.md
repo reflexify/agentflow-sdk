@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.27.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.28.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.28.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -57,7 +57,7 @@ pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/age
 | `sandbox open --as <handle>` | Opens your browser signed in as one of the sandbox's people. It never prints the sign-in link (good once, for 5 minutes) and fails with `SANDBOX_OPEN_FAILED` where no browser can start. |
 | `sandbox mail-in --connection <key> --file <message.json>` | Delivers the message in the file (`from`, `to`, `subject`, and optionally `cc`, `text`, `html` and `headers`) to the sandbox's `loopback` connection `<key>` as received mail, which starts the app's `message.received` workflows on that connection. Prints `recorded`, or `discarded (auto_submitted)` for a message carrying `Auto-Submitted`; `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox mail-out --connection <key>` | Lists what the sandbox's `loopback` connection `<key>` sent, newest first, one line each (time, recipient, subject, Message-ID); `--json` gives `{ "sends": [...] }`, never with blind copies. |
-| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--to <address>` (the business address it was sent to), `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a `chat` connection it writes `--text` as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--to`, `--file` and `--verified-phone` are refused. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
+| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--file <path>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--to <address>` (the business address it was sent to), `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a `chat` connection it writes `--text`, one `--file` or both as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--to` and `--verified-phone` are refused. `--capture` sends the picture `--file` names as a captured screen, taken on the page `--page` names (`/` when absent) of the site's `--release`; a second `--file`, `--capture` without a picture, and `--page` or `--release` without `--capture` are refused (`USAGE`). AgentFlow judges the file, and its `VISITOR_FILE…` code is printed. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
 | `sandbox message-out --connection <key>` | Lists what the app's Message steps sent on the sandbox's `loopback` connection `<key>` with a channel, newest first, one line each (time, thread, the recipient when the step named one rather than replying, the text on one line); `--json` gives `{ "sends": [{ "outbound_id", "sent_at", "thread_id", "channel", "to", "text", "attachment_ids", "instance_id" }] }`. On a `chat` connection it prints the chats `message-in` opened, or the one `--thread-key` names, oldest first, and `--follow` prints that thread's stream (`default` when absent) until the chat closes (the release skill's `sandbox-testing.md`). |
 | `sandbox records-in --connection <key> --stream <stream> --file <records.json>` | Records the file's canonical ERP records on the sandbox's `sandbox_erp` connection `<key>` as an ERP read of `<stream>` would (`company`, `currency`, `uom`, `tax_code`, `vendor`, `item`, `purchase_order`, `goods_receipt` or `vendor_bill`), so erp-core's sources and the app's triggers read them. The file is a list of records, or `{ "stream", "records" }` (then `--stream` may be left out). A record's key defaults to its `company_erp_id` (or `""`) and `erp_id`, its stamp to its `source_changed_at`; an entry `{ "key", "stamp", "record" }` or `{ "key", "stamp", "deleted": true }` gives them. It sends at most 500 records, and under 2 MiB, per request, and prints one line each (`records 1-500: recorded 499, 1 already there`); the same record with the same stamp records nothing. `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox records-out --connection <key>` | Lists the bills apps wrote to the sandbox's `sandbox_erp` connection `<key>`, oldest first, one line each (time, object, `external_ref`, `erp_id`); `--json` gives `{ "writes": [{ "object_type", "external_ref", "erp_id", "written_at", "record" }] }`, where `record.status` is `draft` until `record-status` sets another. |
@@ -147,7 +147,7 @@ After `init`: `cd <dir> && pnpm install && pnpm build`.
 | `SEAL_MANIFEST_INVALID` | `seal`, `deploy` | The manifest is not a JSON object, or its `id` is not `<prefix>/<key>`. |
 | `SEAL_VERSION_INVALID` | `seal`, `deploy` | The manifest's `version` is not SemVer 2.0. |
 | `SEAL_JSON_INVALID` | `seal` | A file under `objects/` is not JSON. |
-| `SEAL_LIMIT_EXCEEDED` | `seal` | More than 1998 files, a file over 5,000,000 bytes, more than 100,000,000 bytes in all, or an archive over 20,000,000 bytes. |
+| `SEAL_LIMIT_EXCEEDED` | `seal` | More than 4998 files, a file over 5,000,000 bytes, more than 100,000,000 bytes in all, or an archive over 20,000,000 bytes. |
 | `SEAL_OUT_EXISTS` | `seal` | The `.afpkg` exists with other contents: raise `version`, or, if that version never reached a deployment or the catalog, or every upload of it was deleted (an admin's Packages page; a sandbox's with `deploy --sandbox --replace`), delete the file and seal again. Or it holds the same package sealed by another key: delete the file and seal again. |
 | `SEAL_ARCHIVE_INVALID` | none today | Reserved for an archive that cannot be read. |
 | `INIT_DIR_NOT_EMPTY` | `init` | The folder exists and is not empty. |
@@ -1225,6 +1225,9 @@ above; these only save typing.
   Message step's `channelThread`, `trigger.channel_thread_id`, `workflow.sender.channel_thread_id`, a Message step's
   `nodes.<id>.output.channel_thread_id` or `.channel`, and a `message.*` trigger's `properties.channel_thread_id`
   (`holdsChannelThreadNames`, `readsChannelThreadId`).
+  It raises it to `CHAT_CAPTURE_PLATFORM` (`2028.03`) for a workflow that reads `trigger.channel_data.captured` or
+  `trigger.channel_data.capture`, or a `message.*` trigger that reads either under `properties.`
+  (`holdsChatCapture`, `readsChatCapture`).
   A `connection_ref` parameter with `"multiple": true` in `package-manifest.json` holds a set of connections. A
   `connected_app` trigger's and a Message step's `connection` may name one; the build refuses it on an Email step,
   an Integration step and a source, which use one connection, refuses `multiple` on any other type or written as
@@ -1233,7 +1236,13 @@ above; these only save typing.
   An Agent step written with `node(id, name, "agent", { …, toolSettings })` that sets a non-empty `toolSettings`
   raises `minPlatformVersion` to `TOOL_SETTINGS_PLATFORM` (`2027.08`), at any For Each depth (`holdsToolSettings`).
   One that sets `knowledge` or `memory.searchTool` raises it to `KNOWLEDGE_RECALL_PLATFORM` (`2027.08`), at any For
-  Each depth (`holdsKnowledgeRecall`). One whose `stream` sets `text: true` beside an `outputSchema`, or that sets
+  Each depth (`holdsKnowledgeRecall`). One that lists files to send, `attachments`, raises it to
+  `AGENT_FILES_PLATFORM` (`2028.03`), at any For Each depth (`holdsAgentFiles`). The build refuses an entry
+  that is not an `AgentFile` or holds another member, the message listed twice or by a path (a filter after it included), braces
+  in a `fromExpr`, a
+  `nodeId` or a `nodes.<id>` path that names no step before this one in the same graph, and a `nodeId` of a step other than
+  a Document, Human, Signature or Call step. `lint` refuses those steps too, and a document or a format that a Document or
+  Human step does not make; it does not check the document of a Signature or Call step. One whose `stream` sets `text: true` beside an `outputSchema`, or that sets
   `stream` beside any `sensitiveFieldPaths`, is refused at any For Each depth (`checkStream`); `stream` raises no
   month.
   `checkWorkflowTools(workflows)`, which the build runs over each workflow's key and built body in `ORDER`, refuses a

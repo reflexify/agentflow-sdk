@@ -4,7 +4,7 @@ import path from "node:path";
 import { hideSecret, stringFlag, stringFlags, usage } from "../command.js";
 import { sleepFor } from "../deploy.js";
 import { CliError } from "../errors.js";
-import { isRecord, OFFLINE_CHECKS, Platform, Refusal } from "../platform.js";
+import { isRecord, NoAnswer, OFFLINE_CHECKS, Platform, Refusal } from "../platform.js";
 import { openInBrowser } from "./browser.js";
 import { requireFieldSecurityFits } from "./field-security.js";
 import { liveness, madeElsewhere } from "./liveness.js";
@@ -19,7 +19,7 @@ const ACTIONS = {
     list: ["url", "json"],
     "mail-in": ["connection", "file", "url", "json"],
     "mail-out": ["connection", "url", "json"],
-    "message-in": ["connection", "from", "to", "thread-key", "text", "verified-email", "verified-phone", "file", "url", "json"],
+    "message-in": ["connection", "from", "to", "thread-key", "text", "verified-email", "verified-phone", "file", "capture", "page", "release", "url", "json"],
     "message-out": ["connection", "thread-key", "follow", "url", "json"],
     "records-in": ["connection", "stream", "file", "url", "json"],
     "records-out": ["connection", "url", "json"],
@@ -108,7 +108,12 @@ export function readSecrets(spec, io) {
 // whose keys were never recorded.
 export async function makeSandbox(platform, io, request) {
     ignoreFolder(io.cwd);
-    const { body } = await platform.postJson("/sandboxes", request);
+    const { body } = await platform.postJson("/sandboxes", request).catch((error) => {
+        if (error instanceof Refusal && /unknown field `(files|capture)`/.test(error.message)) {
+            throw new CliError("SANDBOX_CHAT_FILES_UNSUPPORTED", "this AgentFlow does not know a chat connection's `files` setting yet: upgrade it, or leave `files` and `capture` out of sandbox.json");
+        }
+        throw error;
+    });
     const state = {
         ...stateFromCreated(platform.root, body),
         spec_sha256: specDigest(request.spec),
@@ -362,6 +367,8 @@ export const MESSAGE_FILES_MAX_BYTES = 5 * 1024 * 1024;
 // The request body the inject route takes (AgentFlow's INLINE_FILES_BODY_LIMIT): those files as base64, and a megabyte
 // for the rest of the message.
 const MESSAGE_BODY_MAX_BYTES = Math.ceil(MESSAGE_FILES_MAX_BYTES / 3) * 4 + 1024 * 1024;
+// The most one file of a chat visitor may be.
+const VISITOR_FILE_MAX_BYTES = 5 * 1024 * 1024;
 const CONTENT_TYPES = {
     ".pdf": "application/pdf",
     ".png": "image/png",
@@ -454,6 +461,9 @@ const messageIn = async (values, io) => {
     const chat = chatOf(state, key);
     if (chat)
         return chatMessageIn(values, io, state, key, chat);
+    const captured = CAPTURE_FLAGS.find((flag) => values[flag] !== undefined);
+    if (captured)
+        usage(`${key} is not a chat connection, and only a website chat's visitor sends a capture: leave out --${captured}`);
     const message = readInjectedMessage(values, io.cwd);
     const route = connectionPath(state, key, "messages");
     learn(io, state);
@@ -497,9 +507,87 @@ const IDENTITY_TOKEN_SECONDS = 300;
 const CHAT_REFUSED_FLAGS = [
     ["from", "a chat visitor has no sender address: leave out --from, and prove an email with --verified-email"],
     ["to", "a chat visitor writes to the site, which has no business address, so a chat connection takes no --to"],
-    ["file", "a chat visitor writes text only, so a chat connection takes no --file"],
     ["verified-phone", "a chat visitor proves an email, not a phone, so a chat connection takes no --verified-phone"],
 ];
+const CAPTURE_FLAGS = ["capture", "page", "release"];
+const PICTURE = /\.(png|jpe?g|webp)$/i;
+const UNREADABLE = { ENOENT: "there is no such file", ENOTDIR: "there is no such file", EISDIR: "it is a folder, not a file" };
+// The one file a visitor's message carries. What AgentFlow judges in it, its type, size and pages, is left to AgentFlow.
+function visitorFile(values, cwd) {
+    const [file, ...more] = stringFlags(values, "file");
+    if (more.length)
+        usage("a chat message carries one file: send each --file in a message of its own");
+    if (file === "")
+        usage("--file needs a path");
+    const page = stringFlag(values, "page");
+    const release = stringFlag(values, "release");
+    if (values["capture"] !== true) {
+        if (page !== undefined)
+            usage("--page goes with --capture: it is the page the visitor captured");
+        if (release !== undefined)
+            usage("--release goes with --capture: it is the site's release the visitor captured");
+    }
+    else if (file === undefined) {
+        usage("--capture sends a picture of the visitor's screen: pass the picture with --file");
+    }
+    else if (!PICTURE.test(file)) {
+        usage(`--capture sends a picture of the visitor's screen, and ${file} is not one: pass a .png, .jpg, .jpeg or .webp file, or leave out --capture`);
+    }
+    if (file === undefined)
+        return undefined;
+    let bytes;
+    try {
+        bytes = fs.readFileSync(path.resolve(cwd, file));
+    }
+    catch (error) {
+        const { code, message } = error;
+        return usage(`--file ${file} cannot be read: ${UNREADABLE[code ?? ""] ?? message}`);
+    }
+    const capture = {
+        page: page ?? "/",
+        browser: "agentflow-app sandbox",
+        window: "1280x800",
+        language: "en",
+        site: release === undefined ? null : { release, values: {} },
+    };
+    return { name: path.basename(file), bytes, capture: values["capture"] === true ? JSON.stringify(capture) : undefined };
+}
+// AgentFlow reads the parts in this order and refuses any other.
+function fileForm(text, { name, bytes, capture }) {
+    const form = new FormData();
+    form.append("text", text);
+    if (capture !== undefined)
+        form.append("capture", capture);
+    form.append("file", new Blob([new Uint8Array(bytes)]), name);
+    return form;
+}
+const WITHOUT_BYTES_TIMEOUT_MS = 15_000;
+// A client still sending when the connection closes loses the refusal that closed it. An older AgentFlow closes as soon
+// as it refuses, and a later one after reading 10 s more, which a slow link can outlast. The same message without the file's bytes is short enough to be answered: with the refusal, or with the
+// position when the file had arrived. It is never taken itself, since AgentFlow refuses an empty file.
+async function postFile(as, route, text, file) {
+    try {
+        return (await as.postForm(route, fileForm(text, file), file.bytes.length)).body;
+    }
+    catch (error) {
+        if (!(error instanceof NoAnswer))
+            throw error;
+        try {
+            return (await as.postForm(route, fileForm(text, { ...file, bytes: Buffer.alloc(0) }), 0, WITHOUT_BYTES_TIMEOUT_MS)).body;
+        }
+        catch (again) {
+            if (again instanceof NoAnswer)
+                throw error;
+            if (!(again instanceof Refusal) || again.code !== "VISITOR_FILE_UNREADABLE")
+                throw again;
+            if (file.bytes.length > VISITOR_FILE_MAX_BYTES)
+                throw new Refusal("VISITOR_FILE_TOO_LARGE", "a file is at most 5 MB", 413);
+            throw new CliError("DEPLOY_UNREACHABLE", "the connection was lost while the file was being sent, and the file did not arrive: try again, or send a smaller file");
+        }
+    }
+}
+// An AgentFlow without the route hands the request to its own sign-in, which does not know a visitor's token.
+const noFileRoute = (error) => (error.status === 401 && error.code !== "CHAT_SESSION_INVALID") || (error.status === 404 && error.code === "ROUTE_NOT_FOUND");
 const own = (map, key) => map !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
 const chatOf = (state, key) => own(state.chat, key);
 const chatPath = (chat, leaf) => `/chat/${encodeURIComponent(chat.public_key)}/${leaf}`;
@@ -530,9 +618,10 @@ async function chatMessageIn(values, io, recorded, key, chat) {
     for (const [flag, why] of CHAT_REFUSED_FLAGS)
         if (values[flag] !== undefined)
             usage(why);
-    const text = stringFlag(values, "text");
-    if (text === undefined || text.trim() === "")
-        usage("sandbox message-in needs --text <text> on a chat connection");
+    const file = visitorFile(values, io.cwd);
+    const text = stringFlag(values, "text") ?? "";
+    if (text.trim() === "" && file === undefined)
+        usage("sandbox message-in needs --text <text>, a --file, or both on a chat connection");
     const threadKey = givenThreadKey(values) ?? DEFAULT_THREAD;
     const email = stringFlag(values, "verified-email");
     if (email !== undefined && chat.identity_secret === undefined) {
@@ -564,9 +653,21 @@ async function chatMessageIn(values, io, recorded, key, chat) {
     };
     const clientMessageId = randomUUID();
     const post = async (as) => {
-        const { body } = await as.postJson(chatPath(chat, "messages"), { text, client_message_id: clientMessageId }).catch((error) => {
-            if (error instanceof Refusal && error.status === 409 && error.code === "CHAT_VERIFICATION_REQUIRED") {
+        const sending = file === undefined
+            ? as.postJson(chatPath(chat, "messages"), { text, client_message_id: clientMessageId }).then((answer) => answer.body)
+            : postFile(as, `${chatPath(chat, "messages/file")}?client_message_id=${clientMessageId}`, text, file);
+        const body = await sending.catch((error) => {
+            if (!(error instanceof Refusal))
+                throw error;
+            if (error.status === 409 && error.code === "CHAT_VERIFICATION_REQUIRED") {
                 throw new Refusal(error.code, verificationRequired(key, chat), error.status);
+            }
+            if (error.code === "VISITOR_FILES_OFF") {
+                const setting = file?.capture === undefined ? '"files": true' : '"files": true and "capture": true';
+                throw new Refusal(error.code, `${error.message}\nset ${setting} in ${key}'s settings in sandbox.json and make the sandbox again`, error.status);
+            }
+            if (file !== undefined && noFileRoute(error)) {
+                throw new CliError("SANDBOX_CHAT_FILES_UNSUPPORTED", "this AgentFlow takes no file from a website's visitor yet: upgrade it, or write with --text alone");
             }
             throw error;
         });
@@ -646,7 +747,7 @@ async function chatMessagesOut(values, io, state, key, chat) {
     }
     return {
         data: { messages, ...(ended.length ? { ended_threads: ended } : {}) },
-        text: text.length ? text : [`the chats on ${key} hold no messages yet`],
+        text: text.length ? text : [only === undefined ? `the chats on ${key} hold no messages yet` : `the chat on thread ${only} of ${key} holds no messages yet`],
     };
 }
 const jsonOr = (data) => {

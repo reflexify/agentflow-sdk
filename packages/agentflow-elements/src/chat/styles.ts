@@ -131,7 +131,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [part='author'] { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; color: var(--afc-muted); }
 [part='text'] { margin: 0; }
 [part='status'] { display: block; margin-top: 2px; font-size: 12px; opacity: 0.85; text-align: end; }
-[part='retry'], [part='confirm-send'] {
+[part='retry'], [part='confirm-send'], [part='file-cancel'] {
   display: block;
   margin: 4px 0 0 auto;
   padding: 0;
@@ -208,6 +208,52 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [part='sheet-error'] { color: var(--afc-danger); font-size: 13px; }
 [part='later'] { align-self: flex-start; }
 [part='typing'], [part='notice'] { margin: 0; padding: 4px 16px 8px; font-size: 13px; color: var(--afc-muted); }
+[part='file'] { display: block; }
+/* The bubble would take the width of the canvas before it is scaled down. */
+[part='file']:has([part='picture']) { max-width: 260px; }
+[part='file'] + [part='text'] { margin-top: 8px; }
+[part='picture'] { display: block; width: auto; height: auto; max-width: min(260px, 100%); max-height: 260px; margin-top: 2px; border-radius: 7px; }
+[part='document'], [part='file-gone'] { display: flex; align-items: center; gap: 8px; }
+[part='document'] { font-weight: 600; }
+[part='file-gone'] { font-size: 13px; }
+[part='document'] svg, [part='file-gone'] svg { flex: none; width: 18px; height: 18px; }
+[part='progress'] { display: block; width: 100%; height: 6px; margin-top: 6px; appearance: none; border: 0; background: color-mix(in srgb, currentColor 30%, transparent); border-radius: 3px; overflow: hidden; }
+[part='progress']::-webkit-progress-bar { background: transparent; }
+[part='progress']::-webkit-progress-value { background: currentColor; }
+[part='progress']::-moz-progress-bar { background: currentColor; }
+[part='file-note'] { margin: 0; padding: 10px 16px; border-top: 1px solid var(--afc-line); font-size: 13px; color: var(--afc-danger); }
+[part='tray'] { display: flex; align-items: center; gap: 10px; padding: 12px 12px 0; border-top: 1px solid var(--afc-line); }
+[part='file-note']:not([hidden]) + [part='tray'] { border-top: 0; padding-top: 0; }
+[part='tray']:not([hidden]) + [part='composer'] { border-top: 0; }
+[part='file-preview'] {
+  flex: none;
+  width: 64px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--afc-line);
+  border-radius: 8px;
+  color: var(--afc-muted);
+}
+[part='file-preview'] canvas { width: 62px; height: 46px; object-fit: cover; }
+[part='file-about'] { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
+[part='file-name'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[part='file-size'] { font-size: 12.5px; color: var(--afc-muted); }
+[part='file-remove'], [part='attach'] {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--afc-line);
+  border-radius: 10px;
+  background: transparent;
+}
+[part='file-remove'] { width: 36px; height: 36px; border: 0; color: var(--afc-muted); }
+[part='file-remove'] svg { width: 18px; height: 18px; }
+[part='attach'] svg { width: 21px; height: 21px; }
 [part='composer'] {
   display: flex;
   align-items: flex-end;
@@ -244,7 +290,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--afc-accent);
   color: var(--afc-on-accent);
 }
-[part='input']:disabled, [part='send']:disabled { opacity: 0.5; cursor: not-allowed; }
+[part='input']:disabled, [part='send']:disabled, [part='attach']:disabled { opacity: 0.5; cursor: not-allowed; }
 .label, [part='live'] {
   position: fixed;
   top: 0;
@@ -264,5 +310,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     border: 0;
     border-radius: 0;
   }
+  [part='file-remove'], [part='attach'], [part='attach']:not([hidden]) ~ [part='send'] { width: 44px; height: 44px; }
+  [part='attach']:not([hidden]) ~ [part='input'] { min-height: 44px; }
 }
 `;

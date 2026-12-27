@@ -24,7 +24,10 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    - <two group parameters that carry grants on the same entity> must be different groups (people may be in both).
    - <If a parameter takes a website chat:> The chat connection for <parameter label>: Allowed websites <the site's
      origins>; How visitors prove who they are: <Signed in on your website / A code by email / AgentFlow sign-in>;
-     <and Verify visitors before their first message turned on>. Please send <the web
+     <and Verify visitors before their first message turned on>.
+     <If the app reads what visitors send:> Turn on Visitors can attach files, so that <what the app does with a file:
+     the assistant reads a visitor's invoice>. <If it handles captures:> Turn on captures of the screen too, which needs
+     files on, so that <what the app does with one>. Both are off until you turn them on. Please send <the web
      developer> its public key and, when it offers website sign-in, its identity secret, which AgentFlow shows once.
    - Names: the app creates the workflows <workflow names> and the agents <agent names>. An organization holds one
      workflow and one agent per name, whatever the case and even archived ones. If one of those names is taken, the
@@ -103,6 +106,12 @@ The link: <approve link>. If it does not open for you, use <your AgentFlow addre
   ask them to give the roles first. The plan's review and needs attention list the carried grants, and the installed
   app's page shows them under "Carried access" and drops each one there. They stay through a detach and a reattach;
   only undoing the install removes them.
+- **Visitors' files.** Both settings are the chat connection's (Admin → Integrations, the connection), off by default,
+  and a package can neither turn them on nor see that they are off: nothing in `config/` names them, setup and `lint`
+  say nothing, and a workflow whose trigger waits for a file never starts. `sandbox.json` turns them on for a sandbox,
+  so a green sandbox test says nothing about this step. Say what the app does with a file, since the admin decides
+  whether to take files from anyone on the website: they are not scanned for viruses, and the chat's own copy is deleted
+  after 180 days. Leave the setting for captures out unless the app handles them.
 - **The emails with buttons.** They go by default to people who never asked for email, and the organization's only switch
   for them is its whole Email channel, so tell the admin before the install, and again for an upgrade that adds the
   first of them. Both settings on that page need `deployment.admin`, which the person who approves the install may not

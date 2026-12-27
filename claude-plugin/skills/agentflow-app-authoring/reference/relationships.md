@@ -73,8 +73,12 @@ a relationship of its own: do not declare a second one for it.
 - **`attribute_schema`** (optional): the data a link carries. Each attribute has a `title` and is text (`string`, or
   with `format` `date` or `date-time`), a `number`, a `boolean`, one option (`string` with `oneOf` or `enum`) or
   several (`array`, whose `items` name the options). There are no whole-number, nested or record attributes.
-  `x-order` lists the keys in the order to show them. AgentFlow checks that the attributes a step writes are declared
-  and the `required` ones present, never that a value has its type or is one of the options: check that in the workflow.
+  `x-order` lists the keys in the order to show them. "What an attribute's value must be", below, says what a step may write.
+  An attribute's key starts with a lowercase letter and holds lowercase letters, digits and `_`. **These keys are taken**: `id`,
+  `metadata`, `owner`, `unit`, `created_at`, `updated_at`, `created_by`, `event`, `ref`, `record`, and every key that starts with
+  `link_`. Neither `build` nor `lint` refuses one. The install does, and so does an upgrade that adds one: the setup page shows
+  `APP_STEP_FAILED  relationship:<key> · RELATIONSHIP_ATTRIBUTE_RESERVED`, which does not say which attribute it is.
+  Choose another key, for example `contact_owner` for `owner`.
 - **`deprecated: true`** marks the relationship as one the app no longer uses; steps can still write it. An admin then
   removes it for good on the installed app's page, which is refused while a published workflow names it, so ship the
   release that marks it without the steps that wrote it.
@@ -95,8 +99,8 @@ relationship("link", "Link the contact", "case_contact", "create", {
 - **`start`, `end`**: each a context path to a record's id, as a string, or `ref(...)` or `tpl(...)`. The start is a
   record of `start_entity` and the end one of `end_entity`; the other way round fails the step.
 - **`attributes`** (not on a `retire`): attribute key to `ref(...)`, `tpl(...)` or `lit(...)`. `build` refuses one the relationship does not
-  declare, and a create or update that leaves out a required one. A required attribute that is null or missing at
-  run time fails the step; empty text passes.
+  declare, and a create or update that leaves out a required one. A value that does not fit its
+  attribute fails the step at run time (below).
 - **`captureTo`**: a path under `vars.` or `input.` that keeps the output.
 - **`expectedUpdatedAt`** (`update` and `retire`): the time the link was last written, as RFC 3339 text; the step fails
   when the link was written since, or when the value is not such a time. The step's output does not carry that time, so
@@ -111,6 +115,28 @@ relationship("link", "Link the contact", "case_contact", "create", {
   let that branch say the link could not be ended, never "there was nothing to end".
 
 The helper writes the step's `relationshipTypeKey` as `${relationship:<key>}`, the one member that takes that reference.
+
+### What an attribute's value must be
+
+AgentFlow checks every value that a `create` or an `update` writes. One that does not fit fails the step, and no link is
+written or changed. It converts nothing.
+
+| Attribute | Its value |
+|---|---|
+| `string` | text; empty text passes |
+| `number` | a number: `5`, never the text `"5"` |
+| `boolean` | `true` or `false`, never the text `"true"` |
+| `format: "date"` | a real day as `YYYY-MM-DD`: `"2026-12-25"`. Today is `tpl("{{ today() }}")`, in the organization's time zone. Not a date with a time, so not `NOW` |
+| `format: "date-time"` | a day and time with an uppercase `T`, and `Z` or an offset: `"2026-12-25T10:00:00Z"`, `"2026-12-25T17:00:00+07:00"`. `NOW` fits; a time without a zone does not |
+| one option | one of the declared `const` or `enum` values, never its title |
+| several options | a list of declared values, none of them twice; an empty list passes |
+
+`null` is no value, and so is empty text (`""`) for every kind but plain text. An optional attribute then has no value,
+and a required one fails the step. So a form field that a person left empty is safe to bind to an optional attribute.
+
+An installed app's run does not show which attribute was wrong (`pitfalls.md`, `STEP_FAILED`). Give the workflow's input
+the same type and options as the attribute, so that a wrong value is refused at the start. Check a value that an
+agent, a Code step or another system made before you bind it.
 
 What each operation does:
 

@@ -183,6 +183,14 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
     readonly path: "/entities/{entity_id}/records/{record_id}/comments/{comment_id}";
     readonly idempotent: false;
 }, {
+    readonly method: "GET";
+    readonly path: "/entities/{entity_id}/records/{record_id}/document";
+    readonly idempotent: false;
+}, {
+    readonly method: "POST";
+    readonly path: "/entities/{entity_id}/records/{record_id}/document/retry";
+    readonly idempotent: false;
+}, {
     readonly method: "POST";
     readonly path: "/entities/{entity_id}/records/{record_id}/list-ops";
     readonly idempotent: true;

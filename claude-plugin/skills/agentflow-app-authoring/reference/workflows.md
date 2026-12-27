@@ -1216,6 +1216,60 @@ each as a turn of its author's speaker (`user` or `assistant`). The thread's ent
   what it looked up.
 - Files on a message go with its turn; images go only on `user` turns.
 
+### Files an Agent step sends
+
+`attachments` on an `agent` step lists the files the model gets with the prompt: a picture as a picture, a document as its
+text. An assistant that answers what a customer sent, files included:
+
+```js
+node("answer", "Answer the customer", "agent", {
+  systemPrompt: "You answer customers of the shop. Read the files they send.",
+  model: "${param:assistant_model}",
+  promptTemplate: "{{ trigger.text or 'The customer sent files and no words.' }}",
+  attachments: [{ message: true }],
+}),
+```
+
+An entry is one of three:
+
+| entry | sends |
+|---|---|
+| `{ message: true }` | the files of the message that started the run |
+| `{ fromExpr: "input.contract" }` | the file, or every file, the path holds: a start form's file field, `subject.record.<file field>`, a variable, an earlier step's output. A path, with no braces |
+| `{ nodeId: "docs", documentId: "offer", format: "pdf" }` | a document an earlier step of the same graph made: what a Document step rendered, a Human step's review document, a Signature step's signed one, or one a called workflow made. `format` (`docx` or `pdf`) may be left out |
+
+- **Nothing in the prompt sends a message's files.** `{{ trigger.attachments }}` prints their names and ids; lint warns
+  `message_files_printed`. `trigger.attachments` in a `fromExpr` is refused, with a filter after it too: write `{ message: true }`.
+- **In a grouped run** (`config.group` on the trigger) `{ message: true }` sends the files of every message, oldest first.
+  `{{ trigger.text }}` is the newest message's words alone, so print every message's:
+  `{% for event in trigger.events %}{{ event.text or '' }} {% endfor %}`.
+  A copy made first, by a Set Variable step that reads `trigger.attachments` or a trigger mapping into an input, holds
+  only the newest message's files.
+- **A step that reads a conversation needs `{ message: true }` unless the conversation declares `attachments`**
+  (`entities.md`), the field that holds a message's files. With it, each message brings its own files. Without it, the
+  model gets no file unless the step lists the message, and nothing warns. A file is not sent twice.
+- **A step inside a loop, or in a called workflow, has no message.** List a file that was passed in (the loop's item,
+  `{ fromExpr: "input.<itemAlias>" }`), or list the message's files on a step outside the loop.
+- **A step inside a loop names a step around the loop by path**, never by `nodeId`:
+  `{ fromExpr: "parent.nodes.docs.output" }`, which sends every file of that step.
+- **A listed file that cannot be read does not fail the step.** The model is told which file is missing and why, and the
+  run's page shows it. A file the prompt reads itself fails the step ("A file's text", below), listed or not.
+- **An entry may find no file**: an empty field, a step the run did not take, a document its Document step did not render.
+  The step answers without it, and the run's page says so. A value that can never be a file, such as a number, fails the
+  step (`AGENT_PREPROCESS_FAILED`).
+- **A file the prompt prints whole is not sent again.** One it prints through a filter that changes the text is.
+- **Pictures** are PNG, JPEG, GIF or WebP. A model that is not sent pictures is told that there was one, and answers the
+  words. These include every Claude model used with an Anthropic key or as an Anthropic model of the gateway, every
+  Gemini model on a deployment without the gateway, and any model the deployment's catalogue marks as not reading pictures.
+  Documents are read by every model.
+- **Limits.** The documents on one list share 512 KiB of text, and a call carries 10 pictures of up to 5 MiB each, by
+  default. A file that does not fit is not sent, and the model is told.
+- `build` checks the shape of each entry, that the message is listed once and never by a path, that a step named by
+  `nodeId` or by a `nodes.<id>` path is in the same graph and comes before this one, and that a `nodeId` names a Document,
+  Human, Signature or Call step. `lint` checks all of that again, as publish does (`workflow_invalid`), and that a Document
+  or Human step makes that `documentId`, in that `format`. Nothing checks the `documentId` of a Signature or Call step: a
+  wrong one finds no file. `build` raises `minPlatformVersion` to `2028.03` (`manifest.md`).
+
 ### Agent steps that stream
 
 `stream: { label?, text? }` on an `agent` step makes the step publish its progress while it works: its label, an
@@ -1281,6 +1335,63 @@ export const triggers = {
 The run's `trigger.*` holds the event's fields (`message-events.md`) with no mapping: `{{ trigger.text }}`,
 `{{ trigger.channel_thread_id }}`, `trigger.from_value` and `trigger.from_kind`. A `filter` reads them as
 `{ "var": "properties.from_kind" }`, and `filter: {}` admits every message.
+
+**Write a `connected_app` filter with `==` and `in` alone.** AgentFlow's designer reads `{ "==": [{ "var": … }, <value>] }`,
+`{ "in": [<value>, { "var": … }] }` and an `and` of those. It shows no other condition, and saving the trigger there drops
+each one it did not show: a filter of `!!`, `!` or `or` becomes `{}`, and every message starts the workflow. Test anything
+else in a Decision after Start, which reads the same values as `trigger.*`.
+
+**A chat message can carry one file.** Where the chat connection takes files, a visitor's message brings a picture, a
+PDF, a Word, Excel, text or CSV file, with or without words. With none, `trigger.text` is `""`, not `null`, so test
+whether it is true and not whether it is null: `{{ trigger.text or 'nothing' }}` in a prompt (`trigger.text is none`
+never matches), and in a trigger's `filter` `{ "==": [{ "var": "properties.text" }, ""] }` for messages
+without words (it matches `null` too). For those with words, test `{ "!!": [{ "var": "trigger.text" }] }` in a
+Decision. The file is in `trigger.attachments`, and three members of `channel_data` say what came (`message-events.md`, "The website chat channel"):
+
+- `message_type`: `text`, `image` for a picture, a captured screen included, or `file`.
+- `captured`: `true` when the picture came as a capture of the visitor's screen.
+- `capture`: what came with a capture, else `null`: `page` (a path with no query), `browser`, `window`, `language` and
+  `site`, which is `{ release, values }` or `null`.
+
+An Agent step gets the file when its `attachments` lists the message ("Files an Agent step sends", above). To keep the
+file on a record, bind a File field to it: `bind("photo", ref("trigger.attachments"))`. The record gets its own copy, and
+`copy: true` is not needed. An update from a message with no file would clear the field, so put a Decision on
+`{ "!!": [{ "var": "trigger.attachments" }] }` before it. In a grouped run these are the newest message's files. To start a
+workflow of its own on what came, filter its trigger. This one takes captures alone:
+
+```js
+export const triggers = {
+  screen_in: { workflow: "screens", kind: "connected_app", config: {
+    connection: "${param:channel}", object_type: "message.received", change_kind: "created",
+    filter: { "==": [{ "var": "properties.channel_data.captured" }, true] }, input_mappings: [],
+    group: { by: { kind: "template", template: "{{ event.properties.channel_thread_id }}" } } } },
+};
+```
+
+and its Agent step reads the picture and the page:
+
+```js
+node("read", "Read the captured screen", "agent", {
+  systemPrompt: "You help visitors of the shop's website. Say what the picture shows and what to do next.",
+  model: "${param:assistant_model}",
+  promptTemplate:
+    "The visitor was on {{ trigger.channel_data.capture.page }}. They wrote: {{ trigger.text or 'nothing' }}",
+  attachments: [{ message: true }],
+}),
+```
+
+- The trigger is grouped by the thread because the workflow replies on it (`lint` warns `message_trigger_not_grouped`
+  otherwise). A run that starts on several captures gets every picture, and `trigger.channel_data` is the newest one's.
+- `{ "==": [{ "var": "properties.channel_data.message_type" }, "image"] }` admits every picture. A filter on `file`
+  leaves pictures out.
+- Everything in `capture` comes from the visitor's browser and proves nothing: use it to help, never to decide what the
+  visitor may see or do.
+- A workflow with no filter starts on the same message too, so filter both when only one should answer.
+- The connection takes files only once an admin turns that on, and captures by a second setting; neither is the
+  package's to set (the release skill's `admin-message.md`). `sandbox.json` sets both for a sandbox, and `agentflow-app
+  sandbox message-in --file` sends one (`sandbox-testing.md`, "A visitor's file").
+- A package that reads `captured` or `capture` needs platform `2028.03`, which the builder writes; `message_type` needs
+  no month of its own.
 
 **The channel thread is `channel_thread_id`.** The platform's thread a message came on is the event's
 `channel_thread_id`, which a reply names as `channelThread: "{{ trigger.channel_thread_id }}"`, and so are
@@ -1478,10 +1589,11 @@ Integrations**, the connection) shows its public key and the snippet the website
   The setting is the connection's, not the package's: nothing in `config/` sets or requires it, and `lint` cannot see
   it. An app that must never act on an unverified visitor asks for it in the parameter's `help` and the admin message
   (the release skill's `admin-message.md`), and filters its `message.received` trigger on the sender, which also holds
-  if the connection is changed later: `filter: { "!!": [{ "var": "properties.from.verified" }] }` (`from.verified` is
-  null for a sender nobody proved, `message-events.md`); to admit only visitors the site signed in, test the method:
-  `{ "==": [{ "var": "properties.from.verified.method" }, "site"] }`. A message the filter turns away starts nothing, and nothing
-  starts it again once the visitor confirms.
+  if the connection is changed later: `filter: { "==": [{ "var": "properties.from.verified.method" }, "site"] }` admits
+  only visitors the site signed in (`from.verified` is null for a sender nobody proved, `message-events.md`). To admit
+  every method, test `{ "!!": [{ "var": "workflow.sender.verified" }] }` in a Decision: as a filter, `!!` is dropped when
+  someone saves the trigger in AgentFlow's designer ("Write a `connected_app` filter", above). A message the filter
+  turns away starts nothing, and nothing starts it again once the visitor confirms.
 - When the run answering a chat fails and nothing was sent after the visitor's message it answers, AgentFlow writes "We
   couldn't answer your message. Please try again." into the chat, in the window's language. A run that
   completes or is cancelled gets none, so a workflow that ends without replying says nothing. Only the thread's
@@ -1548,6 +1660,11 @@ inbound: { workflow: "answer", kind: "connected_app", config: {
   bound to) starts nothing, recorded as `conversation_not_linked` in the trigger's fire history; a workflow that
   must hear such events declares no subject entity. A `message.received` workflow on a bound subject must listen
   only on connections the entity is bound to (setup's `conversation_not_bound`).
+- **A visitor's file is on its message's record** when the conversation declares `attachments` (`entities.md`), and an
+  Agent step that reads the conversation then gets it with nothing listed. Without the field the record holds the words
+  alone, so list `attachments: [{ message: true }]` on the step. The record does not say that a picture was a capture,
+  or its page: the run reads `trigger.channel_data` for that ("Tools in a workflow a message starts", above), and in a
+  grouped run `trigger.channel_data` is the newest message's.
 - **A start waits for its conversation.** A run never reads a conversation with a gap: a start whose message, or an
   earlier one, is still being written waits for it (`waiting_for_conversation`), and after the deployment's gap wait
   (120 s by default) reads without an earlier message that never arrived, which the needs-attention entry names. A
@@ -1916,11 +2033,14 @@ An email step's body takes the same template: `"{{ subject.record.contract.name 
 - **An empty file field reads as empty text**, at once, with no wait: `content()` of a field with no file is
   `""`. A step started by a `created` trigger sees the files the record was created with; a file attached later
   is read only by a step that runs after it.
+- **To give a file to an Agent step, list it** ("Files an Agent step sends", above). Read it in the prompt only when the
+  words around it matter, or when the step must not answer without it.
 - **In an Agent step's prompt**, a bare `{{ subject.record.document }}` already renders the file's text, as
   `content(...)` does, and `{{ subject.record.document[0].name }}` its name. An image (PNG, JPEG, GIF or WebP, by
   default up to 5 MiB and 10 a step) is sent to the model as a picture beside the prompt, which reads
   `see the attached image` in its place: the model reads any text in the picture itself, with no OCR. Another image
-  type (TIFF, SVG), an image over a limit, or a provider that cannot send images fails the step. A field with no
+  type (TIFF, SVG), an image over a limit, or a provider that cannot send images fails the step, and so does any file
+  that cannot be read, even one the prompt reads only in a condition. A field with no
   file renders empty. An agent's `read_limit` does not judge
   the files themselves: the run's own access decides whether a file is read, and the limit needs `read` on the
   record's entity so the step can hand the agent the record.
@@ -2028,6 +2148,11 @@ decision("rendered", "Rendered?", [
   address or a redirect), so test `nodes.<step>.output.success` or `.status` (`steps.md`, "Steps that need something
   outside the package"). Only a failure while preparing the request takes the stand-in: a template that does not
   render, a raw body that is not exactly one file, or a secret it cannot read.
+- **To see that a step failed and continued, read its `error_code`, not its `status`.** Its entry in the run's
+  `node_runs[]` is `completed` and carries the `error_code` and `error_meaning` of the failure, and the run's page
+  draws it as "Failed, then continued". The run itself carries no error. In an installed app's run the entry's `error`
+  is null and `withheld` names it, as for a failed step. A Webhook step that kept its own output has none of these:
+  read its `success` and `status`.
 - `continue` does not wait for those retries. The first failure, transient or not, takes the stand-in. So the branch
   after it means "this step did not produce its output", never "the person refused" or "the file has no text". Write
   nothing on it that says more, such as a status `declined`.

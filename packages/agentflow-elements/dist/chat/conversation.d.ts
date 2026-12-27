@@ -1,3 +1,4 @@
+import type { Waiting } from './attachment.js';
 import type { LoggedMessage, ReplyEvent } from './transport.js';
 /**
  * `held`: written while the chat must be verified first, and posted only once it is. `refused`: refused for what it
@@ -8,6 +9,9 @@ export interface Pending {
     clientId: string;
     text: string;
     state: PendingState;
+    file?: Waiting;
+    /** What a file the window no longer holds was. */
+    fileGone?: Waiting['kind'];
 }
 export interface Reply {
     streamId: string;
@@ -32,6 +36,7 @@ export type ConversationAction = {
     clientId: string;
     text: string;
     held?: boolean;
+    file?: Waiting;
 } | {
     type: 'posted' | 'failed' | 'refused' | 'retry' | 'hold';
     clientId: string;
@@ -50,6 +55,8 @@ export type ConversationAction = {
     type: 'reconnected';
 } | {
     type: 'reset';
+} | {
+    type: 'forgetFiles';
 } | {
     type: 'clear';
     keep?: readonly string[];

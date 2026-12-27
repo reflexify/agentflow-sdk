@@ -1,5 +1,6 @@
 import { VERSION } from '../version.js';
-import { h, setAttributes, setText } from './dom.js';
+import { pastedFile, prepare, problemText, refusedFile, type Waiting } from './attachment.js';
+import { h, icon, setText } from './dom.js';
 import {
   EMPTY_CONVERSATION,
   lastPosition,
@@ -15,6 +16,7 @@ import { ChatSheet } from './forms.js';
 import { NO_MARKS, sessionStore, type SessionMarks, type SessionStore } from './session-store.js';
 import { CHAT_LANGUAGES, CHAT_STRINGS, chatLocale, type ChatKey, type ChatLanguage } from './strings.js';
 import { CHAT_CSS } from './styles.js';
+import { FileTray, drawPreview, goneFile, sentFile } from './tray.js';
 import {
   ChatRefusal,
   apiOrigin,
@@ -26,6 +28,7 @@ import {
   type Follow,
   type LoggedMessage,
   type ReplyEvent,
+  type UploadImpl,
   type VerifyMethod,
 } from './transport.js';
 
@@ -58,6 +61,8 @@ const RESTART_ON = new Set(['MESSAGE_THREAD_CLOSED', 'CHAT_SESSION_INVALID']);
  * it with the same id. Longer than the longest 429 the transport waits out, plus the request after it.
  */
 const ANSWER_DEADLINE_MS = 45_000;
+/** The same for a file: the server gives one 180 seconds to arrive and be read. */
+const UPLOAD_DEADLINE_MS = 190_000;
 /** Ends the queue's wait on a request: a leave, or the message's own row logged meanwhile. */
 const GONE = Symbol('gone');
 const TEXT_MAX_BYTES = 4096;
@@ -96,28 +101,6 @@ type Item =
 
 const ITEM_RANK: Record<Item['kind'], number> = { row: 0, draft: 1, note: 1, pending: 2 };
 const draftKey = (streamId: string, segment: number) => `s:${streamId}#${segment}`;
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const ICON_ATTRIBUTES = {
-  'aria-hidden': 'true',
-  viewBox: '0 0 24 24',
-  width: '24',
-  height: '24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': '2',
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-};
-
-function icon(d: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  setAttributes(svg, ICON_ATTRIBUTES);
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', d);
-  svg.append(path);
-  return svg;
-}
 
 function adoptStyles(root: ShadowRoot): void {
   if ('adoptedStyleSheets' in root && typeof CSSStyleSheet.prototype.replaceSync === 'function') {
@@ -177,18 +160,24 @@ function setAttr(node: Element, name: string, value: string | null): void {
   else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
 
-const SLOT_ORDER = ['author', 'text', 'label', 'line', 'email-offer', 'status', 'retry', 'confirm-send', 'resent'];
+const SLOT_ORDER = ['author', 'file', 'text', 'label', 'line', 'email-offer', 'status', 'progress', 'retry', 'confirm-send', 'file-cancel', 'resent'];
+
+const slotted = (node: HTMLElement, part: string) => Array.from(node.children).find((c): c is HTMLElement => c.getAttribute('part') === part);
+
+function place(node: HTMLElement, part: string, tag: string): HTMLElement {
+  const child = document.createElement(tag);
+  child.setAttribute('part', part);
+  const order = SLOT_ORDER.indexOf(part);
+  node.insertBefore(child, Array.from(node.children).find((c) => SLOT_ORDER.indexOf(c.getAttribute('part') ?? '') > order) ?? null);
+  return child;
+}
 
 function slot(node: HTMLElement, part: string, tag: string, text: string | null): void {
-  const children = Array.from(node.children);
-  let child = children.find((c): c is HTMLElement => c.getAttribute('part') === part);
+  let child = slotted(node, part);
   if (text === null) return child?.remove();
   if (!child) {
-    child = document.createElement(tag);
-    child.setAttribute('part', part);
+    child = place(node, part, tag);
     if (tag === 'button') child.setAttribute('type', 'button');
-    const order = SLOT_ORDER.indexOf(part);
-    node.insertBefore(child, children.find((c) => SLOT_ORDER.indexOf(c.getAttribute('part') ?? '') > order) ?? null);
   }
   setText(child, text);
 }
@@ -204,7 +193,11 @@ interface Ui {
   typing: HTMLElement;
   notice: HTMLElement;
   sheet: ChatSheet;
+  fileNote: HTMLElement;
+  tray: FileTray;
   composer: HTMLFormElement;
+  attach: HTMLButtonElement;
+  picker: HTMLInputElement;
   label: HTMLLabelElement;
   input: HTMLTextAreaElement;
   send: HTMLButtonElement;
@@ -217,6 +210,7 @@ export class AgentFlowChat extends HTMLElement {
   static observedAttributes = ['identity-token'];
 
   fetchImpl: typeof fetch | undefined;
+  uploadImpl: UploadImpl | undefined;
 
   #ui: Ui | null = null;
   #api: ChatApi | null = null;
@@ -257,6 +251,15 @@ export class AgentFlowChat extends HTMLElement {
   /** Whether the connection offers `site`, as its config last said, so a config that cannot be read changes nothing. */
   #siteOffered = false;
   #refusedIdentity: string | null = null;
+  #attached: Waiting | null = null;
+  /** The file being read, and whether Send was pressed meanwhile. */
+  #adding: { name: string; send: boolean } | null = null;
+  #fileProblem: ChatKey | null = null;
+  /** The last message's file, for a tool that has it sent again once the visitor confirms who they are. */
+  #lastFile: { clientId: string; file: Waiting } | null = null;
+  #progress: { clientId: string; percent: number } | null = null;
+  /** Words given back that still stand first in the box, which the next given back go after. */
+  #givenBack = '';
   #warned = false;
   #storageChanged = (event: StorageEvent) => {
     if (!this.#store || event.key !== this.#store.marksKey || event.newValue === null || !this.#store.uses(event.storageArea)) return;
@@ -304,7 +307,7 @@ export class AgentFlowChat extends HTMLElement {
     document.addEventListener('visibilitychange', this.#wake);
     if (!this.#api) {
       const origin = apiOrigin(this.getAttribute('api-base'), AgentFlowChat.scriptOrigin, location.origin);
-      this.#api = chatApi(origin, key, this.fetchImpl ?? ((input, init) => fetch(input, init)));
+      this.#api = chatApi(origin, key, this.fetchImpl ?? ((input, init) => fetch(input, init)), { upload: this.uploadImpl });
       this.#store = sessionStore(key, this.getAttribute('storage') === 'session' ? 'session' : 'local');
       this.#marks = this.#store.marks();
       void this.#check();
@@ -333,9 +336,10 @@ export class AgentFlowChat extends HTMLElement {
     // Another user on the page, or none: what the one before wrote and no chat has yet goes nowhere, the draft too.
     const [was, now] = [before, after].map((identity) => (identity?.trim() && this.#takesIdentity ? tokenSubject(identity.trim()) : null));
     if (was && was !== now) {
-      const others = this.#queue().filter((p) => now === null || this.#notes.get(p.clientId)?.by !== now);
+      const others = this.#queue().filter((p) => p.file || now === null || this.#notes.get(p.clientId)?.by !== now);
       this.#dispatch({ type: 'drop', clientIds: others.map((p) => p.clientId) });
       this.#ui!.input.value = '';
+      this.#forgetFiles();
     }
     this.#leaveIfSiteUserChanged();
     this.#pump();
@@ -371,15 +375,22 @@ export class AgentFlowChat extends HTMLElement {
         hidden: () => this.#ui!.input.focus(),
         closed: () => this.#render(),
       }),
+      fileNote: h('p', { part: 'file-note', hidden: '' }),
+      tray: new FileTray(() => {
+        this.#detach();
+        this.#ui!.input.focus();
+      }),
       composer: h('form', { part: 'composer', novalidate: '' }),
+      attach: h('button', { part: 'attach', type: 'button', hidden: '' }, icon('m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551')),
+      picker: h('input', { type: 'file', hidden: '' }),
       label: h('label', { class: 'label', for: 'input' }),
       input: h('textarea', { part: 'input', id: 'input', rows: '1' }),
       send: h('button', { part: 'send', type: 'submit' }, icon('M5 12h14M13 6l6 6-6 6')),
       live: h('div', { part: 'live', 'aria-live': 'polite' }),
     };
     ui.log.append(ui.greeting);
-    ui.composer.append(ui.label, ui.input, ui.send);
-    ui.panel.append(h('header', { part: 'header' }, ui.title, ui.end, ui.close), ui.log, ui.typing, ui.notice, ui.sheet.node, ui.composer);
+    ui.composer.append(ui.picker, ui.attach, ui.label, ui.input, ui.send);
+    ui.panel.append(h('header', { part: 'header' }, ui.title, ui.end, ui.close), ui.log, ui.typing, ui.notice, ui.sheet.node, ui.fileNote, ui.tray.node, ui.composer);
     root.append(ui.launcher, ui.panel, ui.live);
     ui.launcher.addEventListener('click', () => (ui.panel.hidden ? this.#open() : this.#close()));
     ui.close.addEventListener('click', () => this.#close());
@@ -394,10 +405,34 @@ export class AgentFlowChat extends HTMLElement {
       event.preventDefault();
       this.#submit();
     });
+    ui.attach.addEventListener('click', () => ui.picker.click());
+    ui.picker.addEventListener('change', () => {
+      const file = ui.picker.files?.[0];
+      if (file) void this.#add(file);
+      // Or the same file picked again would be no change.
+      ui.picker.value = '';
+    });
+    const take = (event: Event, file: File | null | undefined) => {
+      if (!file) return;
+      event.preventDefault();
+      // The site's own paste and drop handlers do not get the visitor's file.
+      event.stopPropagation();
+      void this.#add(file);
+    };
+    ui.panel.addEventListener('paste', (event) => this.#takesFiles && take(event, pastedFile(event.clipboardData)));
+    ui.panel.addEventListener('drop', (event) => this.#takesFiles && take(event, event.dataTransfer?.files[0]));
+    ui.panel.addEventListener('dragover', (event) => {
+      if (!this.#takesFiles || !event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'copy';
+    });
     ui.log.addEventListener('click', (event) => {
       const target = event.target as Element;
       if (target.closest("[part='email-offer']")) return ui.sheet.askEmail();
       if (target.closest("[part='confirm-send']")) return this.#pump(true);
+      const cancelled = target.closest("[part='file-cancel']")?.parentElement?.getAttribute('data-client-id');
+      if (cancelled) return this.#cancelFile(cancelled);
       const clientId = target.closest("[part='retry']")?.parentElement?.getAttribute('data-client-id');
       if (clientId) this.#retry(clientId);
     });
@@ -447,6 +482,7 @@ export class AgentFlowChat extends HTMLElement {
     this.#config = answer;
     const config = typeof answer === 'object' ? answer : null;
     if (config) this.#siteOffered = config.verify_methods.includes('site');
+    if (config && !config.files && (this.#attached || this.#adding)) this.#detach();
     this.#locale = chatLocale(this.getAttribute('lang'), navigator.languages, config ? config.branding.languages : CHAT_LANGUAGES);
     const color = config?.branding.color;
     const accent = color && HEX_COLOR.test(color) ? color : NEUTRAL_ACCENT;
@@ -472,6 +508,9 @@ export class AgentFlowChat extends HTMLElement {
     ui.label.textContent = this.#t('inputLabel');
     ui.input.placeholder = this.#t('placeholder');
     ui.send.setAttribute('aria-label', this.#t('send'));
+    ui.attach.setAttribute('aria-label', this.#t('attachFile'));
+    ui.attach.title = this.#t('attachFile');
+    ui.picker.accept = config?.files?.types.join(',') ?? '';
     ui.sheet.paint();
     this.#render();
     this.#pump();
@@ -729,9 +768,12 @@ export class AgentFlowChat extends HTMLElement {
     // One id a thread, so another tab that settles too sends the same message, and the server answers it with the row it holds.
     const clientId = resendId(visitor[0]!.client_message_id ?? uuidV4());
     if (rows.some((r) => r.client_message_id === clientId)) return;
+    const file = this.#lastFile?.clientId === last.client_message_id ? this.#lastFile?.file : undefined;
+    if (last.file && !file) return this.#sayFileProblem('fileSendAgain');
     this.#mark((marks) => ({ resentIds: [...marks.resentIds, clientId] }));
     this.#note(clientId, ['restarted']);
-    this.#dispatch({ type: 'write', clientId, text: last.text });
+    if (file) this.#lastFile = { clientId, file };
+    this.#dispatch({ type: 'write', clientId, text: last.text, file });
     this.#pump();
   }
 
@@ -742,6 +784,7 @@ export class AgentFlowChat extends HTMLElement {
     this.#forget();
     this.#session = { kind: 'ended' };
     this.#reconnecting = false;
+    this.#dropFiles();
     this.#dispatch({ type: 'typing', until: null });
   }
 
@@ -752,6 +795,7 @@ export class AgentFlowChat extends HTMLElement {
     this.#forget();
     this.#session = { kind: 'none' };
     this.#reconnecting = false;
+    this.#dropFiles();
     this.#reset();
   }
 
@@ -764,6 +808,95 @@ export class AgentFlowChat extends HTMLElement {
   #reset(): void {
     this.#marks = NO_MARKS;
     this.#dispatch({ type: 'reset' });
+  }
+
+  get #takesFiles(): boolean {
+    return this.#settings?.files !== undefined && !this.#membersOnly;
+  }
+
+  async #add(file: File): Promise<void> {
+    const rules = this.#settings?.files;
+    if (!rules) return;
+    const adding = { name: file.name, send: false };
+    this.#adding = adding;
+    this.#fileProblem = null;
+    this.#render();
+    const ready = await prepare(file, rules).catch((): ChatKey => 'fileUnreadable');
+    if (typeof ready === 'object') await drawPreview(ready).catch(() => undefined);
+    // Removed, replaced or cleared for another person while it was read.
+    if (this.#adding !== adding) return;
+    this.#adding = null;
+    if (typeof ready === 'string') return this.#sayFileProblem(ready);
+    this.#attached = ready;
+    this.#render();
+    if (adding.send) this.#submit();
+    else this.#announce(this.#t('fileAdded'));
+  }
+
+  #detach(): void {
+    this.#attached = null;
+    this.#adding = null;
+    this.#fileProblem = null;
+    this.#render();
+  }
+
+  /** Everything the window holds of a file, the pictures drawn in the log included. */
+  #forgetFiles(): void {
+    this.#lastFile = null;
+    for (const node of this.#nodes.values()) slotted(node, 'file')?.remove();
+    this.#dispatch({ type: 'forgetFiles' });
+    this.#detach();
+  }
+
+  /** A file goes into the chat it was attached in and no other; the words written with one not posted go back to the box. */
+  #dropFiles(): void {
+    const queued = this.#queue().filter((p) => p.file);
+    const lost = queued.length > 0 || this.#attached !== null || this.#adding !== null;
+    this.#forgetFiles();
+    this.#takeBack(queued);
+    if (lost) this.#sayFileProblem('fileChatEnded');
+  }
+
+  #takeBack(messages: Pending[]): void {
+    if (messages.length === 0) return;
+    const input = this.#ui!.input;
+    const first = this.#givenBack !== '' && input.value.startsWith(this.#givenBack) ? this.#givenBack : '';
+    const words = [first, ...messages.map((p) => p.text)].filter((text) => text !== '').join('\n');
+    const since = input.value.slice(first.length).replace(/^\n/, '');
+    input.value = [words, since].filter((text) => text !== '').join('\n');
+    this.#givenBack = words;
+    this.#dispatch({ type: 'drop', clientIds: messages.map((p) => p.clientId) });
+    if (messages.some((p) => p.clientId === this.#lastFile?.clientId)) this.#lastFile = null;
+  }
+
+  #sayFileProblem(problem: ChatKey): void {
+    this.#fileProblem = problem;
+    this.#render();
+    this.#announce(this.#ui!.fileNote.textContent!);
+  }
+
+  #cancelFile(clientId: string): void {
+    this.#takeBack(this.#queue().filter((p) => p.clientId === clientId));
+    this.#pump();
+  }
+
+  #fileRefused(message: Pending, { status, code }: ChatRefusal): void {
+    this.#takeBack([message]);
+    this.#sayFileProblem(refusedFile(status, code));
+    if (code !== 'VISITOR_FILES_OFF' || !this.#settings) return;
+    this.#config = { ...this.#settings, files: undefined };
+    this.#attached = null;
+    this.#adding = null;
+    this.#render();
+  }
+
+  #uploaded(clientId: string, fraction: number): void {
+    const percent = Math.floor(fraction * 100);
+    const before = this.#progress;
+    if (before?.clientId !== clientId || before.percent === percent) return;
+    this.#progress = { clientId, percent };
+    this.#render();
+    if (before.percent < 50 && percent >= 50 && percent < 100) this.#announce(this.#t('sendingPercent').replace('{percent}', String(percent)));
   }
 
   #unavailable(down: Down): void {
@@ -787,11 +920,11 @@ export class AgentFlowChat extends HTMLElement {
     this.#waiting?.stop.abort(GONE);
   }
 
-  /** A chat a site's signed-in user opened or was given ends when the page's user is no longer that one. */
-  #leaveIfSiteUserChanged(keepDraft = false): void {
+  /** A chat a site's signed-in user opened or was given ends when the page's user is no longer that one. Answers as `#leave` does. */
+  #leaveIfSiteUserChanged(keepDraft = false): boolean {
     const session = this.#session;
     // A chat opening with no identity has no user yet; the open checks again when it lands.
-    if (session.kind === 'opening' && session.sub === null) return;
+    if (session.kind === 'opening' && session.sub === null) return false;
     // Opening with the page's identity, or given it with its answer lost or still to come, the chat is taken as that user's.
     const asked = this.#identifying;
     const recorded =
@@ -803,17 +936,20 @@ export class AgentFlowChat extends HTMLElement {
     // kept goes on into the next one; a named user's change still clears an ended chat's log.
     const unnamed = this.#marks.unknownIdentity && session.kind !== 'ended';
     const same = recorded === null ? !unnamed || this.#pageUser() === null : identity !== null && tokenSubject(identity) === recorded;
-    if (!same) this.#leave({ keepOwn: true, keepDraft });
+    return !same && this.#leave({ keepOwn: true, keepDraft });
   }
 
   /**
    * Ends the chat and clears the window as for the next person on the device: the log, the draft and every message
    * not yet logged go. With `keepOwn`, the messages the page's present user wrote and none has posted stay for a new
    * chat to take; one already carried that way once is Not sent instead, so a chat that keeps ending cannot loop.
+   * Answers whether the words of a file not sent went back to the box.
    */
-  #leave({ keepOwn = false, keepDraft = false }: { keepOwn?: boolean; keepDraft?: boolean } = {}): void {
+  #leave({ keepOwn = false, keepDraft = false }: { keepOwn?: boolean; keepDraft?: boolean } = {}): boolean {
     const user = this.#pageUser();
-    const own = keepOwn && user !== null ? this.#queue().filter((p) => p.state !== 'failed' && this.#notes.get(p.clientId)?.by === user) : [];
+    const written = keepOwn && user !== null ? this.#queue().filter((p) => this.#notes.get(p.clientId)?.by === user) : [];
+    const own = written.filter((p) => p.state !== 'failed' && !p.file);
+    const files = written.filter((p) => p.file);
     this.#waiting?.stop.abort(GONE);
     const session = this.#session;
     const token = session.kind === 'open' ? session.token : session.kind === 'none' ? this.#store!.load() : null;
@@ -825,10 +961,19 @@ export class AgentFlowChat extends HTMLElement {
     this.#flash = null;
     this.#answer = null;
     this.#marks = NO_MARKS;
-    if (!keepDraft) this.#ui!.input.value = '';
+    if (keepDraft) this.#lastFile = null;
+    else {
+      this.#ui!.input.value = '';
+      this.#forgetFiles();
+    }
+    if (files.length > 0) {
+      this.#takeBack(files);
+      this.#sayFileProblem('fileChatEnded');
+    }
     this.#dispatch({ type: 'clear', keep: own.map((p) => p.clientId) });
     const carried = own.filter((p) => !this.#first(p.clientId, 'carried'));
     this.#dispatch(...carried.map(({ clientId }): ConversationAction => ({ type: 'failed', clientId })));
+    return files.length > 0;
   }
 
   /** The user the page's identity token names, when the connection takes one. */
@@ -1022,7 +1167,7 @@ export class AgentFlowChat extends HTMLElement {
     this.#mark(() => (sub !== null ? { verified: true, siteSub: sub } : unknown ? { verified: true, unknownIdentity: true } : { verified: true }));
     if (this.#ui!.sheet.verifying) this.#ui!.sheet.hide();
     // The page may name another user, or none, by the time the answer lands.
-    this.#leaveIfSiteUserChanged();
+    this.#leaveIfSiteUserChanged(true);
     this.#pump();
   }
 
@@ -1036,10 +1181,19 @@ export class AgentFlowChat extends HTMLElement {
   #submit(): void {
     const ui = this.#ui!;
     const text = ui.input.value.replace(/\0/g, '').replace(SURROGATE, (pair) => (pair.length === 2 ? pair : '\uFFFD'));
-    if (BLANK.test(text) || this.#down) return;
+    if (this.#down) return;
+    if (this.#adding) {
+      this.#adding.send = true;
+      return;
+    }
+    const blank = BLANK.test(text);
+    if (blank && !this.#attached) return;
     // The text being sent stays in the box if it cannot go yet.
-    this.#leaveIfSiteUserChanged(true);
+    const givenBack = this.#leaveIfSiteUserChanged(true);
     if (this.#membersOnly) return;
+    // The words of a file not sent now stand first in the box, and the visitor may want to attach it again.
+    if (givenBack) return this.#pump();
+    const file = this.#attached ?? undefined;
     if (new TextEncoder().encode(text).length > TEXT_MAX_BYTES) {
       this.#flash = 'tooLong';
       this.#render();
@@ -1050,10 +1204,13 @@ export class AgentFlowChat extends HTMLElement {
     ui.input.value = '';
     ui.input.focus();
     this.#flash = null;
+    this.#givenBack = '';
+    this.#lastFile = file ? { clientId, file } : null;
+    this.#detach();
     this.#answer = { sent: clicked, words: false };
     const held = this.#mustHold && this.#usableIdentity() === null;
     this.#note(clientId);
-    this.#dispatch({ type: 'write', clientId, text, held });
+    this.#dispatch({ type: 'write', clientId, text: blank ? '' : text, held, file });
     this.#pump(held);
   }
 
@@ -1188,17 +1345,30 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   /** Whether the queue may go on: the message was posted, refused for good, or is no longer this window's to send. */
-  async #post(token: string, { clientId, text }: Pending): Promise<boolean> {
+  async #post(token: string, message: Pending): Promise<boolean> {
+    const { clientId, text, file } = message;
     let refusal: unknown = null;
     try {
-      // Logged by the stream or cleared by a leave before its answer: the window has no bubble left to mark.
-      if ((await this.#within((signal) => this.#api!.post(token, text, clientId, signal), clientId, ANSWER_DEADLINE_MS)) === GONE) return true;
+      const post = (signal: AbortSignal): Promise<unknown> =>
+        file ? this.#api!.postFile(token, text, clientId, file, (fraction) => this.#uploaded(clientId, fraction), signal) : this.#api!.post(token, text, clientId, signal);
+      if (file) {
+        this.#progress = { clientId, percent: 0 };
+        this.#render();
+      }
+      if ((await this.#within(post, clientId, file ? UPLOAD_DEADLINE_MS : ANSWER_DEADLINE_MS)) === GONE) {
+        // Logged by the stream or cleared by a leave before its answer: the window has no bubble left to mark.
+        if (file && this.#conversation.rows.some((r) => r.client_message_id === clientId)) this.#announce(this.#t('sent'));
+        return true;
+      }
     } catch (error) {
       refusal = error;
+    } finally {
+      this.#progress = null;
     }
     const pending = this.#conversation.pending.some((p) => p.clientId === clientId);
     if (refusal === null) {
       if (pending) this.#dispatch({ type: 'posted', clientId });
+      if (file && pending) this.#announce(this.#t('sent'));
       const written = this.#notes.get(clientId)?.at;
       if (written !== undefined) performanceMeasure('agentflow-chat:sent', written);
       return true;
@@ -1209,8 +1379,12 @@ export class AgentFlowChat extends HTMLElement {
       this.#unverified(token);
       return true;
     }
-    if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && this.#first(clientId, 'restarted')) {
+    if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && (file || this.#first(clientId, 'restarted'))) {
       this.#discard(token);
+      return true;
+    }
+    if (file && refusal instanceof ChatRefusal && (refusedForGood(refusal) || refusal.code.startsWith('VISITOR_FILE'))) {
+      this.#fileRefused(message, refusal);
       return true;
     }
     this.#refused(refusal, false);
@@ -1272,7 +1446,7 @@ export class AgentFlowChat extends HTMLElement {
       node.remove();
       this.#nodes.delete(key);
     }
-    const atEnd = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 32;
+    const toEnd = items.length !== this.#drawn || ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 32;
     let previous: Element = ui.greeting;
     for (const item of items) {
       const part = item.kind === 'note' ? 'note' : 'message';
@@ -1287,11 +1461,14 @@ export class AgentFlowChat extends HTMLElement {
       if (previous.nextElementSibling !== node) previous.after(node);
       previous = node;
     }
-    if (items.length !== this.#drawn || atEnd) {
-      this.#drawn = items.length;
-      ui.log.scrollTop = ui.log.scrollHeight;
-    }
-    if (focused && !focused.isConnected) ui.input.focus();
+    this.#drawn = items.length;
+    const files = this.#settings?.files;
+    ui.attach.hidden = !files;
+    ui.fileNote.hidden = this.#fileProblem === null;
+    setText(ui.fileNote, this.#fileProblem === null ? '' : problemText(this.#fileProblem, files, (key) => this.#t(key), this.#locale));
+    ui.tray.paint(this.#attached, this.#adding?.name ?? null, (key) => this.#t(key), this.#locale);
+    const goneWithFile = focused !== null && [ui.attach, ui.tray.remove].includes(focused as HTMLButtonElement) && focused.closest('[hidden]') !== null;
+    if (focused && (!focused.isConnected || goneWithFile)) ui.input.focus();
 
     clearTimeout(this.#typingTimer);
     const until = c.typingUntil;
@@ -1312,7 +1489,9 @@ export class AgentFlowChat extends HTMLElement {
     ui.notice.hidden = notice === null;
     setText(ui.notice, notice === null ? '' : this.#t(NOTICE_TEXT[notice]));
     ui.end.hidden = unavailable || this.#session.kind !== 'open';
-    ui.input.disabled = ui.send.disabled = unavailable || membersOnly;
+    ui.input.disabled = ui.send.disabled = ui.attach.disabled = unavailable || membersOnly;
+    // Last: a line or a file drawn under the log makes it shorter.
+    if (toEnd) ui.log.scrollTop = ui.log.scrollHeight;
   }
 
   #paint(node: HTMLElement, item: Item): void {
@@ -1333,6 +1512,7 @@ export class AgentFlowChat extends HTMLElement {
     setAttr(node, 'data-resent', resent ? '' : null);
     slot(node, 'author', 'span', author === 'visitor' ? null : this.#authorName(author, named ?? null));
     const text = row ? this.#rowText(row) : (pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text));
+    this.#paintFile(node, pending?.file ?? null, row?.file ?? pending?.fileGone ?? null);
     slot(node, 'text', 'p', text === '' ? null : text);
     slot(node, 'label', 'span', reply?.shown === 'live' && !reply.done ? (reply.label ?? this.#t('working')) : null);
     const queue = this.#queue();
@@ -1342,12 +1522,30 @@ export class AgentFlowChat extends HTMLElement {
     // A confirm whose answer was lost waits only while its form is open.
     const waiting = this.#preparing || this.#ui!.sheet.verifying || (this.#confirming !== null && this.#confirming.taken !== 'maybe');
     const declined = pending?.state === 'held' && !blocked && !waiting;
-    slot(node, 'status', 'span', pending ? this.#t(blocked || declined ? 'failed' : STATUS_TEXT[pending.state]) : null);
+    const percent = pending?.state === 'sending' && this.#progress?.clientId === pending.clientId ? this.#progress.percent : null;
+    const status = pending ? this.#t(blocked || declined ? 'failed' : STATUS_TEXT[pending.state]) : null;
+    slot(node, 'status', 'span', percent ? this.#t('sendingPercent').replace('{percent}', String(percent)) : status);
+    this.#paintProgress(node, percent);
+    slot(node, 'file-cancel', 'button', at >= 0 && pending?.file ? this.#t('cancel') : null);
     const retry = (pending?.state === 'failed' && !blocked) || (declined && !this.#mustHold);
     slot(node, 'retry', 'button', retry && !this.#down ? this.#t('retry') : null);
     const canConfirm = this.#drawable.length > 0 || this.#usableIdentity() !== null;
     slot(node, 'confirm-send', 'button', declined && this.#mustHold && !this.#down && canConfirm ? this.#t('confirmToSend') : null);
     slot(node, 'resent', 'span', resent ? this.#t('resent') : null);
+  }
+
+  /** Drawn once: the bubble keeps the picture after the message is logged, until the window is reloaded or cleared. */
+  #paintFile(node: HTMLElement, waiting: Waiting | null, logged: 'file' | 'screenshot' | null): void {
+    if (slotted(node, 'file') || (!waiting && !logged)) return;
+    place(node, 'file', 'span').append(waiting ? sentFile(waiting) : goneFile(logged!, this.#t(logged === 'screenshot' ? 'screenshotSent' : 'fileSent')));
+  }
+
+  #paintProgress(node: HTMLElement, percent: number | null): void {
+    if (percent === null) return slotted(node, 'progress')?.remove();
+    const bar = (slotted(node, 'progress') ?? place(node, 'progress', 'progress')) as HTMLProgressElement;
+    setAttr(bar, 'aria-label', this.#t('uploadProgress'));
+    bar.max = 100;
+    bar.value = percent;
   }
 
   #paintNote(node: HTMLElement, reply: Reply): void {

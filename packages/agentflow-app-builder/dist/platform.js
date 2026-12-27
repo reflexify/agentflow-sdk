@@ -1,6 +1,8 @@
 import { CliError } from "./errors.js";
 const API_ROOT = "/api/v1";
 const TIMEOUT_MS = 120_000;
+// AgentFlow gives a visitor's file three minutes to arrive, and answers after that.
+const FORM_TIMEOUT_MS = 190_000;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const KEY_HINTS = {
     AGENTFLOW_TOKEN: "check AGENTFLOW_TOKEN: the key must be a current service principal key (deploy also needs integration.admin)",
@@ -61,6 +63,9 @@ export class Refusal extends CliError {
         super(code, message);
         this.status = status;
     }
+}
+/** The request ended with no answer read: the address is wrong, the network failed, or the connection closed first. */
+export class NoAnswer extends CliError {
 }
 const findingLine = (finding) => {
     const f = isRecord(finding) ? finding : {};
@@ -137,6 +142,9 @@ export class Platform {
         form.append("package", new Blob([new Uint8Array(bytes)], { type: "application/zip" }), fileName);
         return this.send("POST", path, { body: form, size: bytes.length }, signal);
     }
+    postForm(path, body, size, timeoutMs = FORM_TIMEOUT_MS) {
+        return this.send("POST", path, { body, size, timeoutMs });
+    }
     unexpected(what) {
         return new CliError("DEPLOY_UNREACHABLE", this.hide(`${this.root} answered, but not as AgentFlow does (${what}): check ${this.source}`));
     }
@@ -180,7 +188,7 @@ export class Platform {
         }
         return serverEvents(response.body);
     }
-    async respond(method, path, init, timeout, signal) {
+    async respond(method, path, init, timeout, signal, timeoutMs = TIMEOUT_MS) {
         const key = this.token === null ? {} : { authorization: `Bearer ${this.token}` };
         let response;
         try {
@@ -195,8 +203,8 @@ export class Platform {
         catch (error) {
             if (signal?.aborted)
                 throw error;
-            const reason = timeout.aborted ? `nothing within ${TIMEOUT_MS / 1000} s` : causeOf(error);
-            throw new CliError("DEPLOY_UNREACHABLE", this.hide(`no answer from ${this.root} (${reason}): check ${this.source} and your network`));
+            const reason = timeout.aborted ? `nothing within ${timeoutMs / 1000} s` : causeOf(error);
+            throw new NoAnswer("DEPLOY_UNREACHABLE", this.hide(`no answer from ${this.root} (${reason}): check ${this.source} and your network`));
         }
         if (response.status >= 300 && response.status < 400) {
             const location = response.headers.get("location");
@@ -219,7 +227,8 @@ export class Platform {
         return isRecord(body) && CODE.test(text(body.type)) ? this.refusal(body, status) : this.refusedInFront(status, size);
     }
     async send(method, path, init, signal) {
-        const response = await this.respond(method, path, init, AbortSignal.timeout(TIMEOUT_MS), signal);
+        const { timeoutMs = TIMEOUT_MS } = init;
+        const response = await this.respond(method, path, init, AbortSignal.timeout(timeoutMs), signal, timeoutMs);
         const body = await this.bodyOf(response, signal);
         if (response.ok) {
             if (response.status === 204 && body === undefined)
@@ -233,7 +242,7 @@ export class Platform {
     refusedInFront(status, size) {
         if (status === 413) {
             const sent = size === undefined ? "" : ` (${size} bytes sent)`;
-            return new CliError("DEPLOY_UNREACHABLE", this.hide(`${this.root} answered 413${sent}: something in front of AgentFlow refused it as too large, so AgentFlow never saw it; raise that limit or send a smaller archive`));
+            return new CliError("DEPLOY_UNREACHABLE", this.hide(`${this.root} answered 413${sent}: something in front of AgentFlow refused it as too large, so AgentFlow never saw it; raise that limit or send a smaller file`));
         }
         if (status >= 500)
             return this.unexpected(`${status}: the answer did not come from AgentFlow`);

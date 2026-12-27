@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws: http://127.0.0.1:*; img-src 'self' http://127.0.0.1:*" />
+    <title>Website chat on a page that allows only itself</title>
+  </head>
+  <body>
+    <main>
+      <h1>Hanoi Bicycle Rental</h1>
+      <p>The chat page again, under a Content Security Policy that allows the site itself and the chat's API, and no blob: or data: picture.</p>
+    </main>
+    <script type="module" src="./chat.ts"></script>
+  </body>
+</html>

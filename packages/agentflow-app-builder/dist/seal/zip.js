@@ -1,6 +1,6 @@
 import { crc32, inflateRawSync } from "node:zlib";
 import { SealError } from "../errors.js";
-export const LIMITS = { entries: 2000, file: 5_000_000, total: 100_000_000, archive: 20_000_000 };
+export const LIMITS = { entries: 5000, file: 5_000_000, total: 100_000_000, archive: 20_000_000 };
 const DOS_DATE = 0x0021;
 const UNIX_FILE_MODE = 0x81a40000;
 export function pathValid(path) {

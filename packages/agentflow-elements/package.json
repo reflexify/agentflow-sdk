@@ -1,6 +1,6 @@
 {
   "name": "@reflexify/agentflow-elements",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": true,
   "type": "module",
   "sideEffects": true,
@@ -16,6 +16,10 @@
     "./escape": {
       "types": "./dist/kit/escape.d.ts",
       "import": "./dist/escape.js"
+    },
+    "./capture": {
+      "types": "./dist/capture/index.d.ts",
+      "import": "./dist/capture.js"
     },
     "./kit.css": "./dist/kit.css",
     "./react": {
@@ -40,7 +44,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@reflexify/agentflow-sdk": "github:reflexify/agentflow-sdk#sdk-v0.27.0&path:packages/agentflow-sdk"
+    "@reflexify/agentflow-sdk": "github:reflexify/agentflow-sdk#sdk-v0.28.0&path:packages/agentflow-sdk"
   },
   "devDependencies": {
     "@ark-ui/svelte": "^5.24.2",

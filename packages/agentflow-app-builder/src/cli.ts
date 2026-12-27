@@ -35,7 +35,7 @@ export const COMMANDS = {
   deploy: ["--file", "--parameters", "--decisions", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--url", "--json"],
   sandbox: [
     "--name", "--ttl-days", "--id", "--as", "--connection", "--stream", "--file", "--from", "--to", "--thread-key", "--text",
-    "--verified-email", "--verified-phone", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
+    "--verified-email", "--verified-phone", "--capture", "--page", "--release", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
   ],
   types: ["--out", "--check", "--json"],
   status: ["--url", "--json"],
@@ -54,6 +54,7 @@ export const ERROR_CODES = [
   "SANDBOX_STATE_TRACKED", "SANDBOX_STATE_MISSING", "SANDBOX_STATE_INVALID", "SANDBOX_OPEN_FAILED", "DEPLOY_STALLED", "DEPLOY_NOT_APPROVABLE",
   "SANDBOX_GONE", "SANDBOX_ELSEWHERE", "SANDBOX_HOLDS_PACKAGE", "SANDBOX_SPEC_CHANGED", "SANDBOX_KEY_MISMATCH", "SANDBOX_FIELD_SECURITY_UNSUPPORTED", "SANDBOX_KEY_UNSUPPORTED",
   "SANDBOX_EXTEND_UNSUPPORTED", "SANDBOX_NOT_LIVE", "SANDBOX_ROLE_APP_PERMISSIONS_UNSUPPORTED", "SANDBOX_ROLE_APP_PERMISSIONS_CHANGED",
+  "SANDBOX_CHAT_FILES_UNSUPPORTED",
   "TYPES_STALE", "INTERNAL",
 ] as const;
 
@@ -108,10 +109,13 @@ Commands:
                                       the thread <key> names (the sender's own when absent); --to is the business
                                       address it was sent to, --verified-email and --verified-phone mark the sender
                                       verified by that address or number, and each --file is attached
-  sandbox message-in --connection <key> --text <text> [--thread-key <key>] [--verified-email <address>]
+  sandbox message-in --connection <key> [--text <text>] [--file <path> [--capture [--page <path>] [--release <release>]]]
+                     [--thread-key <key>] [--verified-email <address>]
                                       write as a visitor on the sandbox's chat connection <key>, in the chat this folder
                                       keeps for the thread key (default when absent), opening one first when it has none
-                                      or it ended; --verified-email signs in the visitor with that address as the site would
+                                      or it ended; the words, one file, or both; --capture sends the picture as a captured
+                                      screen, on the page --page names (/ when absent) of the site's --release;
+                                      --verified-email signs in the visitor with that address as the site would
   sandbox message-out --connection <key>
                                       list what Message steps sent on the sandbox's loopback connection <key> with a
                                       channel, newest first
@@ -167,7 +171,7 @@ export function commandUsage(command: keyof typeof COMMANDS): string {
   return [`Usage: agentflow-app ${command} [options]`, "", ...forms, "", ...kept.join("\n\n").split("\n")].join("\n");
 }
 
-const BOOLEAN_FLAGS = new Set(["--check", "--values", "--json", "--no-ui", "--no-site", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--follow"]);
+const BOOLEAN_FLAGS = new Set(["--check", "--values", "--json", "--no-ui", "--no-site", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--follow", "--capture"]);
 // Flags a command takes more than once: sandbox message-in's --file, one per attachment. The sandbox's other actions take
 // one --file and refuse a second.
 const REPEATED_FLAGS: Partial<Record<keyof typeof COMMANDS, string[]>> = { sandbox: ["--file"] };

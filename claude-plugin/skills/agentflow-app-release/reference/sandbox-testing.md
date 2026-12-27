@@ -592,8 +592,8 @@ AgentFlow's public chat routes, `/api/v1/chat/<public key>/…`, with the connec
 website's `<agentflow-chat>` does. Nothing goes through the parent key, so the test covers the routes a real page
 uses.
 
-- **`agentflow-app sandbox message-in --connection <key> --text <text> [--thread-key <key>] [--verified-email <address>]`**
-  writes `<text>` as the visitor. The first use of a thread key opens a chat session and keeps its `afv_` token under
+- **`agentflow-app sandbox message-in --connection <key> [--text <text>] [--file <path> [--capture [--page <path>] [--release <release>]]] [--thread-key <key>] [--verified-email <address>]`**
+  writes `<text>` as the visitor, with one file, or sends the file alone ("A visitor's file", below). The first use of a thread key opens a chat session and keeps its `afv_` token under
   `chat_sessions` in `.agentflow/sandbox.json`; later uses write on the same thread while it is open. Without
   `--thread-key` the key is `default`, so a new key is a new visitor. A thread that has ended or expired is opened
   again under the same key, and the CLI says so on stderr. It prints `posted at position <n> on chat thread <key>`;
@@ -611,13 +611,13 @@ uses.
   chat does not offer `site`, says to add `site` to its `settings.verify_methods` in `sandbox.json` and make the
   sandbox again. `message-in` verifies a visitor only as the site would: it cannot ask for or enter an emailed code,
   so a chat's `email_code` path is not testable with it.
-- **Refused on chat**, before anything is sent: `--from` (a visitor has no sender address), `--to` (the site has no business address), `--file` (a chat carries
-  text only) and `--verified-phone` (a visitor proves an email, not a phone).
+- **Refused on chat**, before anything is sent: `--from` (a visitor has no sender address), `--to` (the site has no business address) and `--verified-phone` (a visitor proves an email, not a phone).
 - **`agentflow-app sandbox message-out --connection <key> [--thread-key <key>]`** prints each thread's log as the
   visitor reads it, one line per row: the time, `thread <key>`, the author (`visitor`, `agent`, `person` or `system`)
   with the name a Message step's `authorDisplay` gave it, and the text on one line. `--json` prints
   `{"messages": [...]}`, each row with its `thread_key`, `position`, `author`, `author_display`, `text` and
-  `created_at`. A thread whose chat has ended, so that its log can no longer be read, gets one line saying so in place
+  `created_at`, and `file` on a message that came with one: `file`, or `screenshot` for a capture. The printed line
+  shows the text alone, so a message with no words prints none. A thread whose chat has ended, so that its log can no longer be read, gets one line saying so in place
   of its log and is listed under `ended_threads`; the other threads still print.
 - **`--follow`** prints the thread's stream as it arrives: every row of its log, `typing until <time>` and
   `typing stopped`, each `reply.started`, `reply.activity`, `reply.delta`, `reply.done` and `reply.abandoned` event
@@ -648,6 +648,61 @@ it('answers the visitor on the chat thread', async () => {
     )
     .toContainEqual(expect.objectContaining({ author: 'agent' }));
 });
+```
+
+### A visitor's file
+
+A chat whose `settings.files` is `true` in `sandbox.json` takes a file with a visitor's message, and one whose
+`settings.capture` is `true` too takes a capture of the visitor's screen (`sandbox-json.md`, "Connections").
+
+- **`--file ./photo.png`** sends the file as the visitor's window does. `--text` may be left out. A message carries one
+  file, so a second `--file` is refused; send another message. The workflow reads `trigger.attachments`, and
+  `trigger.channel_data.message_type` is `image` for a picture and `file` for any other file.
+- **`--capture`** marks the picture as a captured screen: `channel_data.captured` is `true`, and `channel_data.capture`
+  holds what a captured screen sends. `--page /orders/17` is the path of the page the visitor was on (`/` when left
+  out; AgentFlow drops a query), and `--release 2026.12.1` is the `site.release` the website passed. `browser`,
+  `window` and `language` are fixed values, so do not test on them.
+- **Refused before anything is sent** (`USAGE`, exit 2): `--capture` without `--file` or with a file whose name is not
+  a picture's (`.png`, `.jpg`, `.jpeg`, `.webp`), `--page` or `--release` without `--capture`, and a `--file` that is
+  not there or is a folder.
+- **Refused by AgentFlow** (exit 1): the type, the size and the pages are AgentFlow's to judge, so the CLI prints its
+  code (`refusals.md`, "Refusals from AgentFlow"). Test one: `VISITOR_FILE_TYPE` for a `.png` that holds no picture.
+- A thread takes 10 files an hour, in a sandbox too, so give each test a `--thread-key` of its own.
+
+**Whether the agent got the file** shows only in its answer: a run with a file the agent was not sent also completes.
+Put a value in the file that is nowhere else, ask for it, and wait for it in the reply. A `.txt` file does for every
+model; a picture needs a model that is sent pictures.
+
+```ts
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+
+const cli = (...args: string[]) =>
+  execFileSync('pnpm', ['exec', 'agentflow-app', 'sandbox', ...args], { encoding: 'utf8' });
+const log = (thread: string) =>
+  JSON.parse(cli('message-out', '--connection', 'site_chat', '--thread-key', thread, '--json')).messages;
+
+it('sends the agent the file a visitor attached', async () => {
+  const thread = `file-${randomUUID()}`;
+  const file = join(mkdtempSync(join(tmpdir(), 'chat-file-')), 'order.txt');
+  writeFileSync(file, 'Order number: Q-48213\n');
+  cli('message-in', '--connection', 'site_chat', '--thread-key', thread, '--file', file,
+    '--text', 'What is the order number in this file?');
+  await expect
+    .poll(() => log(thread).filter((m: { author: string }) => m.author === 'agent').map((m: { text: string }) => m.text).join('\n'),
+      { timeout: 120_000, interval: 3_000 })
+    .toContain('Q-48213');
+});
+```
+
+A workflow whose trigger takes only captures is tested with a capture that starts it:
+
+```bash
+pnpm exec agentflow-app sandbox message-in --connection site_chat --file ./screen.png --capture --page /orders/17 --release 2026.12.1
 ```
 
 ## Testing an app on `rfx/erp-core`
@@ -776,7 +831,9 @@ deployment's state"). Then read the failure in this order:
    `parent_node_id` is the Call step's id. A Call step whose callee failed carries that entry's `error_code`, and
    its run carries the code and the entry's `error_detail`, with the Call step as the detail's step;
    `SUBWORKFLOW_CANCELLED` is a callee that was cancelled (`workflows.md` of the `agentflow-app-authoring` skill,
-   "Calling another workflow: `call`").
+   "Calling another workflow: `call`"). An entry with `status: 'completed'` **and** an `error_code` is a step set to
+   `continue` that failed: the run went on with its stand-in output. When a run ends well but a later step had
+   nothing to work with, look for such an entry first.
 2. The run's `error_code` and `error_meaning`. When the failed step named a code, the run carries the same one,
    except an all-or-nothing run that rolled back for contention or time, which carries `ATOMIC_CONTENTION` or
    `ATOMIC_BUDGET_EXCEEDED`. `RUN_TICK_FAILED` means the run stopped after its retries on a step that named no more

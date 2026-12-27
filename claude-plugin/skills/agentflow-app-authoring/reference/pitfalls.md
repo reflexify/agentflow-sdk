@@ -305,7 +305,7 @@ and what to write instead.
 - **A step after one set to `continue` reads the substituted output as empty.**
   Cause: in an installed app's run, a step that fails and continues hands later steps its `default_output` as a
   value of unknown origin, which reads as null, and so does everything computed from it. A record write from it
-  writes empty values.
+  writes empty values. The step's entry in `node_runs[]` is `completed` with the `error_code` of the failure.
   Instead: right after the step, a Decision that tests a value only its real output carries
   (`{ "!!": [{ var: "nodes.<step>.output.<field>" }] }`), and an `otherwise` branch that skips the writes.
   A Webhook step that reached the send is the exception: it keeps its own output, `success` false and `status` the
@@ -323,6 +323,13 @@ and what to write instead.
   answer. A trigger that also fires on the agent's own messages starts it there.
   Instead: start the step only on a message from the other side (filter the trigger on the author), or give it a
   prompt (`workflows.md`, "Agent steps that read a conversation").
+- **The agent answers as if there were no file.**
+  Cause: the step does not list the file. `{{ trigger.attachments }}` in a prompt prints names. Or the step runs in a loop
+  or a called workflow, which has no message; or it lists a copy of `trigger.attachments`, which in a grouped run holds the
+  newest message's files alone; or it reads a conversation that declares no `attachments`, and does not list the message; or
+  the model is not sent pictures.
+  Instead: `attachments: [{ message: true }]` on a step of the workflow the message starts. The run's page shows, on the
+  step, which files were sent and which were not (`workflows.md`, "Files an Agent step sends").
 - **A Human step assigned to a group is never done.**
   Cause: nobody claimed it, or the group has no active person. A member must claim it before filling it in.
   Instead: tell the group's members to claim it from Team queue on Home, and keep the group's membership up to date.
@@ -427,8 +434,8 @@ and what to write instead.
 - **A step that reads a file's text fails with `FILE_CONTENT_FAILED`.**
   Cause: the file has no text to read: an image, a scan with no text layer, an unsupported type, or more than
   1 MiB of text.
-  Instead: send files that may be images or scans to an Agent step's prompt, which sends a PNG, JPEG, GIF or WebP to
-  the model as a picture (`workflows.md`, "A file's text"). Or give the step the error strategy `continue` and a
+  Instead: list files that may be images or scans in an Agent step's `attachments`, which sends a PNG, JPEG, GIF or WebP
+  as a picture and does not fail on a file it cannot read (`workflows.md`, "Files an Agent step sends"). Or give the step the error strategy `continue` and a
   Decision after it that routes the failure (`workflows.md`, "When a step fails"), since `FILE_CONTENT_FAILED` goes
   through it. That branch also takes a failure that a retry would have cured, so it means "the step did not run",
   not "the file has no text".

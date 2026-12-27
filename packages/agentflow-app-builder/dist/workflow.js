@@ -1,5 +1,5 @@
 import path from "node:path";
-import { at, clip, isObject, onlyMembers, parameterOf, readEmbeddedText, refuse, relationshipReference, translate, REQUIRED_ENTITIES } from "./core.js";
+import { at, clip, isObject, members, onlyMembers, parameterOf, readEmbeddedText, refuse, relationshipReference, translate, REQUIRED_ENTITIES } from "./core.js";
 import { undeclaredInputs } from "./code-inputs.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
 import { grantKey, xEntity } from "./entity.js";
@@ -1376,6 +1376,77 @@ export function holdsToolSettings(graph) {
     }, "");
     return found;
 }
+// The first platform month whose builds read an Agent step's attachments. An older build ignores the member, so the
+// agent would answer as if there were no file.
+export const AGENT_FILES_PLATFORM = "2028.03";
+// Whether any Agent step, at any loop depth, lists files to send.
+export function holdsAgentFiles(graph) {
+    let found = false;
+    eachNode(graph, (node) => {
+        const files = node.node_type === "agent" ? node.parameters?.attachments : undefined;
+        if (Array.isArray(files) && files.length > 0)
+            found = true;
+    }, "");
+    return found;
+}
+const FILE_ENTRIES = '{ "message": true }, { "fromExpr": "input.<file>" } or { "nodeId", "documentId", "format"? }';
+// The steps whose output holds documents by id: publish refuses a document of any other step.
+const DOCUMENT_STEPS = ["document", "human", "signature", "call_workflow"];
+// What publish refuses of the list (agent.attachments_invalid) and of the steps it names
+// (attachment.document_unavailable), and an entry publish would let through that finds no file. Mirrors list_problem and
+// document_problems in backend/crates/reflexify-workflows/src/validate/agent_attachments.rs.
+function checkAgentFiles(where, pointer, n, nodes, upstream, outer) {
+    const files = n.parameters.attachments;
+    if (!Array.isArray(files))
+        refuse(where, pointer, `the files ${n.id} sends are a list, [] for none, of ${FILE_ENTRIES}, not ${shown(files)}`);
+    let message = false;
+    files.forEach((file, i) => {
+        const here = at(pointer, i);
+        if (isObject(file) && file.message === true && Object.keys(file).length === 1) {
+            if (message)
+                refuse(where, here, `${n.id} lists the message more than once: keep one { "message": true }, which sends every file of it`);
+            message = true;
+            return;
+        }
+        const document = isObject(file) && typeof file.nodeId === "string" && typeof file.documentId === "string" && [undefined, "docx", "pdf"].includes(file.format);
+        if (!isObject(file) || "message" in file || !(document || typeof file.fromExpr === "string")) {
+            refuse(where, here, `entry ${i + 1} of the files ${n.id} sends is ${clip(JSON.stringify(file) ?? "nothing")}: write one of ${FILE_ENTRIES}`);
+        }
+        if (document) {
+            members(file, ["nodeId", "documentId", "format"], where, here);
+            const from = file.nodeId;
+            const maker = nodes.find((step) => step.id === from);
+            if (!maker) {
+                const hint = outer?.ids.includes(from) ? `; a loop's body reads the step around it by path: { "fromExpr": "parent.nodes.${from}.output" }` : "";
+                refuse(where, at(here, "nodeId"), `${n.id} sends a file of ${from}, and ${from} is not a step of this graph${hint}`);
+            }
+            if (!DOCUMENT_STEPS.includes(maker.node_type)) {
+                refuse(where, at(here, "nodeId"), `${n.id} sends a document of ${from}, and ${from} (${maker.node_type}) makes no documents: name a Document, Human, Signature or Call step, or list a file ${from} holds by its path, as { "fromExpr" }`);
+            }
+            if (!upstream.has(from))
+                refuse(where, at(here, "nodeId"), `${n.id} sends a file of ${from}, but no edge path leads from ${from} to ${n.id}, so ${from} has not run when ${n.id} reads it`);
+            return;
+        }
+        members(file, ["fromExpr"], where, here);
+        const written = file.fromExpr;
+        const fromAt = at(here, "fromExpr");
+        const braced = /^\s*\{\{-?([\s\S]*?)-?\}\}\s*$/.exec(written)?.[1];
+        const read = (braced ?? written).trim();
+        // Empty segments are skipped, as AgentFlow skips them when it resolves a path.
+        // A filter finds no file by path, so the path is judged without it.
+        const segments = read.split(/[|\s]/)[0].split(/[.[]/).filter((segment) => segment !== "");
+        const own = segments.findIndex((segment) => segment !== "parent");
+        const [root, member] = own < 0 ? [] : segments.slice(own);
+        if (root !== "trigger" || !(member === undefined || member === "attachments" || member === "events")) {
+            if (braced !== undefined)
+                refuse(where, fromAt, `fromExpr is a path, not a template: write ${shown(read)}`);
+            return;
+        }
+        refuse(where, fromAt, own > 0 || outer
+            ? `${n.id} reads ${read}, but a step inside a loop has no message: list the files on an Agent step outside the loop, or loop over the files and list the loop's item, { "fromExpr": "input.<itemAlias>" }`
+            : `${n.id} reads ${read}: write { "message": true } for the message's files, since in a grouped run a path reads one message alone`);
+    });
+}
 // The first platform month whose builds read an Agent step's knowledge block and memory.searchTool. An older build drops
 // the block, so a step that turned knowledge_search off silently keeps knowledge_search and recalls nothing.
 export const KNOWLEDGE_RECALL_PLATFORM = "2027.08";
@@ -1690,8 +1761,8 @@ function forkEdges(where, n, edgeTo) {
 // checkRegions can see, Decision conditions the designer can round-trip, and what an end condition may read.
 // The paths publish reads as one path each and refuses when they name no step, or one not upstream: an Entity Record
 // step's record id (get, update and update_each), a create_many or update_each step's list, body, filters and `q`; a Set Variable step's assignments; a Decision's
-// conditions; a For each step's list; and an Email step's list when it sends one message per item (in single mode
-// publish ignores a `listSource` the designer kept). A path anywhere else is left to publish, which judges some
+// conditions; a For each step's list; the files an Agent step lists by path; and an Email step's list when it sends one
+// message per item (in single mode publish ignores a `listSource` the designer kept). A path anywhere else is left to publish, which judges some
 // positions more loosely. Each comes with its pointer from the step.
 function readPaths(n) {
     const p = n.parameters;
@@ -1716,6 +1787,10 @@ function readPaths(n) {
                 : [];
         case "for_each":
             return typeof p.listSource === "string" ? [[p.listSource, "/parameters/listSource"]] : [];
+        case "agent":
+            return Array.isArray(p.attachments)
+                ? p.attachments.flatMap((f, i) => (typeof f?.fromExpr === "string" ? [[f.fromExpr, `/parameters/attachments/${i}/fromExpr`]] : []))
+                : [];
         case "email":
             return isObject(p.email) && p.email.perItemMode === true && typeof p.email.listSource === "string"
                 ? [[p.email.listSource, "/parameters/email/listSource"]]
@@ -1835,6 +1910,9 @@ export function checkGraph(where, g, inBody = false, outer, pointer = "/graph", 
             checkMessageReply(rootWhere, `${pointer}/nodes/${i}/parameters`, n, g, g.transaction === "atomic");
         if (n.node_type === "agent" && isObject(n.parameters?.conversation)) {
             checkAgentConversation(rootWhere, `${pointer}/nodes/${i}/parameters/conversation`, n, inBody, subjectEntity);
+        }
+        if (n.node_type === "agent" && isObject(n.parameters) && n.parameters.attachments !== undefined) {
+            checkAgentFiles(rootWhere, `${pointer}/nodes/${i}/parameters/attachments`, n, g.nodes, upstream.get(n.id), inBody ? outer : undefined);
         }
         if (n.node_type === "entity_record" && isObject(n.parameters))
             checkRecordChannelThread(rootWhere, `${pointer}/nodes/${i}/parameters`, n, { g, upstream, inBody });
@@ -2673,6 +2751,32 @@ export function readsChannelThreadId(trigger) {
     if (isMessageTrigger(trigger)) {
         eachString(trigger.config, (text) => {
             if (readsPath(text, ["properties.channel_thread_id", "properties.continues_channel_thread_id"], "event."))
+                found = true;
+        }, "");
+    }
+    return found;
+}
+// The first platform month whose builds write captured and capture into the channel_data of a website chat message. An
+// older build writes neither, so a filter on captured would never match there.
+export const CHAT_CAPTURE_PLATFORM = "2028.03";
+const CAPTURE_READS = ["channel_data.captured", "channel_data.capture"];
+// Whether a workflow reads how a website chat visitor's picture was made, in any string of it. A read under an input
+// that copies the event's properties is left to AgentFlow's lint, which sees the workflow's triggers.
+export function holdsChatCapture(workflow) {
+    const names = ["trigger.", "trigger.events."].flatMap((parent) => CAPTURE_READS.map((member) => `${parent}${member}`));
+    let found = false;
+    eachString(workflow, (text) => {
+        if (readsPath(text, names, "parent."))
+            found = true;
+    }, "");
+    return found;
+}
+// Whether a trigger on a message event reads how a website chat visitor's picture was made.
+export function readsChatCapture(trigger) {
+    let found = false;
+    if (isMessageTrigger(trigger)) {
+        eachString(trigger.config, (text) => {
+            if (readsPath(text, CAPTURE_READS.map((member) => `properties.${member}`), "event."))
                 found = true;
         }, "");
     }

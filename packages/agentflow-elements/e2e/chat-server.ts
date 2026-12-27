@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatConfig, LoggedMessage } from '../src/chat/transport.js';
@@ -19,6 +20,18 @@ export const CHAT_SERVER_CONFIG: ChatConfig = {
   verify_methods: ['email_code'],
 };
 
+const FILES = { types: ['.png', '.jpg', '.jpeg', '.webp', '.txt', '.csv', '.pdf', '.docx', '.xlsx'], max_bytes: 5 * 1024 * 1024 };
+/** The chat takes files on the connections whose key starts so. */
+const FILES_KEY = 'pub_files';
+
+export interface SentFile {
+  parts: string[];
+  text: string;
+  name: string;
+  type: string;
+  bytes: Buffer;
+}
+
 interface Thread {
   publicKey: string;
   rows: LoggedMessage[];
@@ -35,6 +48,9 @@ export interface ChatServer {
   url: string;
   sessions(publicKey: string): number;
   posts(publicKey: string): number;
+  files(publicKey: string): SentFile[];
+  /** Leaves the connection's next upload unread until the browser gives it up. */
+  stallUpload(publicKey: string): void;
   close(): Promise<void>;
 }
 
@@ -44,6 +60,8 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
   const threads = new Map<string, Thread>();
   const opened = new Map<string, number>();
   const posted = new Map<string, number>();
+  const files = new Map<string, SentFile[]>();
+  const stalled = new Set<string>();
   let answers = 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (ms: number, run: () => void) => {
@@ -130,7 +148,7 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
 
     switch (`${req.method} ${route}`) {
       case 'GET config':
-        return send(res, 200, CHAT_SERVER_CONFIG);
+        return send(res, 200, publicKey.startsWith(FILES_KEY) ? { ...CHAT_SERVER_CONFIG, files: FILES } : CHAT_SERVER_CONFIG);
       case 'POST sessions': {
         const token = `afv_${randomBytes(32).toString('base64url')}`;
         threads.set(token, { publicKey, rows: [], shown: [], open: true, typingUntil: null, streams: new Set(), verified: false, code: null, email: null });
@@ -166,6 +184,21 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
             });
           });
         });
+        return;
+      }
+      case 'POST messages/file': {
+        const thread = threadOf(req, publicKey);
+        if (!thread) return problem(res, 401, 'CHAT_SESSION_INVALID');
+        if (stalled.delete(publicKey)) await once(req, 'close');
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': req.headers['content-type']! } }).formData();
+        const [text, file] = [form.get('text') as string, form.get('file') as File];
+        if (file.name.startsWith('locked')) return problem(res, 422, 'VISITOR_FILE_PROTECTED');
+        files.set(publicKey, [...(files.get(publicKey) ?? []), { parts: [...form.keys()], text, name: file.name, type: file.type, bytes: Buffer.from(await file.arrayBuffer()) }]);
+        const row = log(thread, { author: 'visitor', author_display: null, text, client_message_id: url.searchParams.get('client_message_id'), file: 'file' });
+        send(res, 200, { position: row.position });
+        later(VISITOR_ECHO_MS, () => show(thread, row));
         return;
       }
       case 'POST session/verify/email': {
@@ -218,13 +251,20 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
     }
   };
 
-  const server = createServer((req, res) => void handle(req, res));
+  const server = createServer((req, res) =>
+    void handle(req, res).catch((error: NodeJS.ErrnoException) => {
+      // The browser gave the request up, as Cancel does to an upload.
+      if (error.code !== 'ECONNRESET') throw error;
+    }),
+  );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
     sessions: (publicKey) => opened.get(publicKey) ?? 0,
     posts: (publicKey) => posted.get(publicKey) ?? 0,
+    files: (publicKey) => files.get(publicKey) ?? [],
+    stallUpload: (publicKey) => void stalled.add(publicKey),
     close: async () => {
       for (const timer of timers) clearTimeout(timer);
       server.closeAllConnections();

@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.27.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.28.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -125,6 +125,8 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | an Agent step with `agentRef.narrowing.documents` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | a Human step with `messageActions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | an entity's `work.message_actions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an Agent step with `attachments` (the files it sends) | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a read of a website chat message's `channel_data.captured` or `channel_data.capture`, in a trigger or a step | `2028.03` (the builder raises it, except under an input that copies the event's `properties`; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -136,7 +138,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   `agentRef.narrowing.documents` (`2028.03`). Every other row shares its month with
   deployments that lack the feature. That includes `2028.03` for a Human step's `messageActions`: a deployment that has
   the narrowing alone takes the package and sends no buttons, and it refuses an entity's `work.message_actions` as
-  `PACKAGE_BODY_INVALID`. It includes `2028.02` too, which an agent's document scope, the channel thread's
+  `PACKAGE_BODY_INVALID`. It takes an Agent step's `attachments` too, and the agent answers as if there were no file; and one that filters on `channel_data.captured`, which never matches there. It includes `2028.02` too, which an agent's document scope, the channel thread's
   new names, connection sets and app permissions (with each member above that names one) share: a deployment whose build has the document scope alone reports `2028.02`, takes
   a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
   `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has
@@ -407,6 +409,29 @@ The same holds for the organization's entities in `requires.entities`: a field a
 that entry's `fields`, the built-in `user`, `group` and `org_unit` included: a step that gets, searches or lists one
 needs its entry, and every field it reads of one listed there. A package of your own
 entities needs nothing declared: they are covered whole, less `ceiling.narrow`.
+
+**The document of another package's record.** When the required package's entity declares `document`, its seeded fields
+(`work.md`, "The fields work seeds") are listed in `fields` like any other:
+`"fields": ["name", "document_file", "document_status", "document_page_count"]`. `write` on the entry lets the app set
+`document_file`; the other two stay the platform's. List `document_status` beside `document_file`, or the app cannot
+tell when the file has been read. This needs platform `2028.03`, and the builder does not raise the month for it: write
+`"minPlatformVersion": "2028.03"` yourself, or lint reports `platform_too_old`. The first reading replaces what the
+entity's `extract_fields` held, so set the file first, wait for `document_status` to become `ready`, and only then write
+your own values. No step waits for that: save the other record's id on your own record first, set the file as the first
+workflow's last write, and let a record trigger on the other package's entity start the second. (Set the file earlier and
+the reading may end before your record names the other one, so the second workflow finds nothing and does not run again.)
+It starts for every record of that entity, so begin the second workflow with a search for your own record that names this
+one, and end when there is none:
+
+```json
+{ "workflow": "after_reading", "kind": "entity_record", "config": {
+  "entity_id": "${dep:rfx/erp-core#entity:contract}", "change_kind": "updated",
+  "filter": { "and": [
+    { "in": ["document_status", { "var": "event.changed" }] },
+    { "in": [{ "var": "document_status" }, ["ready", "failed"]] }
+  ] },
+  "input_mappings": [{ "from": "event.document_status", "to": "document_status" }] } }
+```
 
 **`${dep:<package id>#entity:<key>}`** names one of its entities, wherever the package takes an entity reference:
 a reference field's `target_entity_id`, and a source's `ref` and `lines.entity`. The builder writes

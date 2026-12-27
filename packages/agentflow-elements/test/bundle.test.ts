@@ -233,6 +233,16 @@ describe('registration and the bundle', () => {
     const files = reach(escapeBundle, ANY_REFERENCE);
     expect([...files].reduce((sum, file) => sum + statSync(file).size, 0)).toBeLessThan(2_000);
   });
+  const captureBundle = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/capture.js');
+  it.skipIf(!existsSync(captureBundle))('the capture entry is one small file that loads nothing else and registers nothing', async () => {
+    const define = vi.spyOn(customElements, 'define');
+    const loaded = (await import(/* @vite-ignore */ captureBundle)) as Record<string, unknown>;
+    expect(Object.keys(loaded)).toEqual(expect.arrayContaining(['captureTab', 'edit', 'flatten', 'readPicture', 'redraw']));
+    expect(define).not.toHaveBeenCalled();
+    expect([...reach(captureBundle, ANY_REFERENCE)]).toEqual([captureBundle]);
+    expect(hasBareImport(readFileSync(captureBundle, 'utf8'))).toBe(false);
+    expect(gzipped([captureBundle])).toBeLessThan(5_000);
+  });
   it.skipIf(!existsSync(kitBundle))('kit.js stays small', () => {
     expect(statSync(kitBundle).size).toBeLessThan(KIT_BYTES_MAX);
   });

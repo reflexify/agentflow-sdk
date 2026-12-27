@@ -260,6 +260,17 @@ Every member of `settings` is optional, and `settings` may be left out:
   pass `--verified-email`, which needs `site` among `verify_methods`; without it the message is refused
   `CHAT_VERIFICATION_REQUIRED`, and the CLI says which of the two to fix. An AgentFlow that predates the setting refuses
   it as an unknown field. An admin turns the same setting on or off for a production connection in AgentFlow.
+- **`files`**: a visitor may send a file with a message, one to a message, with or without words. Off when left out. It
+  takes `.png`, `.jpg`, `.jpeg`, `.webp`, `.txt` and `.csv` (in UTF-8), and `.pdf`, `.docx` and `.xlsx` where the
+  deployment reads them, by what the file holds as well as by its name. A file is at most 5 MB and a PDF 50 pages. A
+  chat thread takes 10 files an hour and the connection 200 a day and 5 GB in all; the limits per visitor address are
+  off in a sandbox. AgentFlow deletes the chat's own copy of a file after 180 days.
+- **`capture`**: a visitor's message may carry a picture as a capture of the screen, with the page it was taken on. Off
+  when left out. It needs `files`: ``connections[0].settings.capture: `capture` sends a picture of the screen as a file:
+  turn `files` on too``.
+- An AgentFlow without these two settings refuses them as unknown, and the CLI says so
+  (`SANDBOX_CHAT_FILES_UNSUPPORTED`). For a production connection an admin turns them on in AgentFlow: a package cannot
+  (`admin-message.md`).
 
 It takes no secret: ``connections[0].secret_env: a chat connection takes no secret``. Its public key, its origins and,
 with `site`, its identity secret are in the create answer's `chat.<key>` and in `.agentflow/sandbox.json`; the secret

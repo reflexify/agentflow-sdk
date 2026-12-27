@@ -19,7 +19,9 @@ translated: `name`, `description`, `chat_enabled`, `profile`, `access`, `read_li
   is `<provider>/<model>`, with a provider the deployment has, such as `"openai/gpt-5.4"` or
   `"anthropic/claude-sonnet-5-5"`; the providers are on the Model tab of AgentFlow's agent builder. A bare model id
   is reported on the setup page as `model_without_provider`, because it would run on whatever provider the
-  deployment defaults to. Nothing checks that the provider serves the model, and the id is matched as written,
+  deployment defaults to. When a step must see pictures, choose a model that is sent them: no Claude model
+  used with an Anthropic key or as an Anthropic model of the gateway is, and some others are not (`workflows.md`, "Files an
+  Agent step sends"). Nothing checks that the provider serves the model, and the id is matched as written,
   case included, so copy it exactly. Give it in `sandbox.json` and in the parameters you deploy with. A sandbox
   runs on the deployment's own models with nothing to set up: name one the deployment offers every organization
   (an id with no organization prefix). A model the deployment does not serve fails the run at the Agent step.
@@ -116,7 +118,7 @@ agent step classify failed: AGENT_CEILING_DENIED: Document classifier cannot rea
 
 So a limit lists every entity each of the agent's steps hands it: the run's subject (a record trigger's record, an
 entity action's record) and what its `subject.record` paths walk through, a `record("<key>", …)` lookup in the prompt,
-an Entity Record step's output and a ForEach over it, the input of a workflow an entity trigger starts, and a record
+an Entity Record step's output and a ForEach over it, a record whose file the step lists in `attachments`, the input of a workflow an entity trigger starts, and a record
 thread the step names through the subject. Give each entity `read`, and `list` too when a step lists or searches it.
 `lint` reports a step that gives the agent the run's subject when the limit lacks `read` on the subject's entity
 (`agent_read_limit_uncovered`). The other ways a step hands over records need the organization's entities, so only
@@ -327,9 +329,10 @@ Which to use for a file's text:
   the organization uploads them after installing; the scope's passages never reach `knowledge_search`.
 - an **Extract Text step** (`steps.md`): a workflow needs one file's text at one point of a run.
 
-**Summarising the file of the record a step runs on.** An Agent step's prompt reads files itself: write
-`{{ subject.record.document_file }}` (or `{{ content(subject.record.document_file) }}`) in the `promptTemplate` and the
-model gets that file's text (`workflows.md`, "A file's text"). Use an Extract Text step on the file only when you want the
+**Summarising the file of the record a step runs on.** List the file on the Agent step:
+`attachments: [{ fromExpr: "subject.record.document_file" }]` (`workflows.md`, "Files an Agent step sends"). Or write
+`{{ subject.record.document_file }}` in the `promptTemplate`, when the step must fail rather than answer without the file
+(`workflows.md`, "A file's text"). Use an Extract Text step on the file only when you want the
 page count, an `onOversize` cap, or one read shared by several steps (`steps.md`). The agent's document tools cannot be
 pointed at one record: `document_scope` is for searching across records.
 

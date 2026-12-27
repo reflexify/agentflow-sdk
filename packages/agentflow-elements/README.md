@@ -487,6 +487,7 @@ The contract is not:
 
 - **Shadow markup, ids and classes.** Any of these may change in any release. Style through `::part()` and the custom properties only, and find controls in tests through parts, not ids.
 - **Boolean attributes.** The eight elements have none: libraries disagree about what `flag="false"` means. The UI kit's elements do, with HTML presence semantics; see [the rules](#the-rules-every-kit-element-follows).
+- **`@reflexify/agentflow-elements/capture`.** The code AgentFlow's own screens use to take, read, black out and redraw pictures. It registers no tag, and any of it may change in any release.
 - **JSON in attributes.** `strings`, `filter`, `fetchImpl`, `signing`, `tasks`, `realtime`, `files` and `client` are properties. Set them from JavaScript. An attribute of the same name is ignored, and so is a string set as the property, with one console warning per name.
 
 The package follows semantic versioning over that surface. A change that breaks it needs a major version.

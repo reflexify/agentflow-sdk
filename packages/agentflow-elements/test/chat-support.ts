@@ -1,4 +1,5 @@
-import type { ChatConfig, LoggedMessage } from '../src/chat/transport.js';
+import { expect } from 'vitest';
+import type { ChatConfig, LoggedMessage, UploadImpl } from '../src/chat/transport.js';
 
 export const CHAT_ORIGIN = 'https://api.test';
 export const PUBLIC_KEY = 'pub_test';
@@ -14,6 +15,9 @@ export interface ChatCall {
   headers: Headers;
   body: unknown;
   signal?: AbortSignal;
+  /** An upload's fields, in the order sent, and what tells the window how much of it has gone. */
+  form?: [string, FormDataEntryValue][];
+  progress?(fraction: number): void;
 }
 
 export interface FakeStream {
@@ -53,6 +57,14 @@ export function fakeChat(override: Route = () => undefined) {
       body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
       signal: init.signal ?? undefined,
     };
+    return respond(call);
+  };
+  const upload: UploadImpl = async (url, { headers, body, signal, onProgress }) => {
+    const { pathname, search } = new URL(url);
+    const path = pathname.replace(`/api/v1/chat/${PUBLIC_KEY}/`, '') + search;
+    return respond({ method: 'POST', path, headers: new Headers(headers), body: undefined, form: [...body.entries()], signal, progress: onProgress });
+  };
+  const respond = async (call: ChatCall): Promise<Response> => {
     calls.push(call);
     // As fetch does, an abort rejects with the signal's reason a request not yet answered.
     const { signal } = call;
@@ -72,6 +84,7 @@ export function fakeChat(override: Route = () => undefined) {
         sessions++;
         return answer(201, { token: `afv_${sessions}`, expires_at: '2026-11-23T00:00:00Z' });
       case 'POST messages':
+      case 'POST messages/file':
         return answer(200, { position: ++position });
       case 'DELETE session':
         return new Response(null, { status: 204 });
@@ -94,7 +107,7 @@ export function fakeChat(override: Route = () => undefined) {
         return answer(404, { type: 'NOT_FOUND', title: 'Not Found', status: 404 });
     }
   };
-  return { fetch: fetchImpl as typeof fetch, calls, streams };
+  return { fetch: fetchImpl as typeof fetch, upload, calls, streams };
 }
 
 export async function until(ready: () => boolean, what: string, limit = 200): Promise<void> {
@@ -103,4 +116,83 @@ export async function until(ready: () => boolean, what: string, limit = 200): Pr
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
   throw new Error(`timed out waiting for ${what}`);
+}
+
+export type Chat = ReturnType<typeof fakeChat>;
+export type ChatElement = HTMLElement & { fetchImpl?: typeof fetch; uploadImpl?: UploadImpl; endChat(): void };
+
+interface Mount {
+  alongside?: boolean;
+  attributes?: Record<string, string>;
+  open?: boolean;
+}
+
+export async function mountChat(
+  chat: Chat,
+  { alongside = false, attributes = {}, open = true }: Mount = {},
+): Promise<{ element: ChatElement; root: ShadowRoot; send(text: string): Promise<HTMLElement> }> {
+  if (!alongside) document.body.innerHTML = '';
+  const element = document.createElement('agentflow-chat') as ChatElement;
+  element.setAttribute('connection', PUBLIC_KEY);
+  element.setAttribute('api-base', `${CHAT_ORIGIN}/api/v1/`);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.fetchImpl = chat.fetch;
+  element.uploadImpl = chat.upload;
+  document.body.append(element);
+  const root = element.shadowRoot!;
+  const part = (name: string) => root.querySelector<HTMLElement>(`[part='${name}']`)!;
+  await until(() => !part('launcher').hidden, 'the launcher');
+  if (open) part('launcher').click();
+  const send = async (text: string) => {
+    const before = root.querySelectorAll("[part='message']").length;
+    (part('input') as HTMLTextAreaElement).value = text;
+    part('composer').dispatchEvent(new Event('submit', { cancelable: true }));
+    const bubbles = root.querySelectorAll<HTMLElement>("[part='message']");
+    expect(bubbles.length, 'the bubble shows at once').toBe(before + 1);
+    return bubbles[bubbles.length - 1]!;
+  };
+  return { element, root, send };
+}
+
+export const problem = (status: number, type: string, headers: Record<string, string> = {}) => answer(status, { type, title: type, status }, headers);
+
+export const shown = (root: ShadowRoot, name: string) => {
+  const node = root.querySelector<HTMLElement>(`[part='${name}']`)!;
+  return node.hidden ? null : node.textContent;
+};
+export const input = (root: ShadowRoot) => root.querySelector<HTMLTextAreaElement>("[part='input']")!;
+export const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+export const VERIFY_FIRST = { ...CHAT_CONFIG, verify_methods: ['email_code'], verify_before_first_message: true };
+export const SITE = { ...CHAT_CONFIG, verify_methods: ['site'] };
+
+const encoded = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+export const siteToken = (sub: string) => `${encoded({ alg: 'HS256', typ: 'JWT' })}.${encoded({ sub, exp: 4_102_444_800 })}.c2lnbmF0dXJl`;
+
+export const statusOf = (bubble: HTMLElement) => bubble.querySelector("[part='status']")?.textContent;
+export const sheetOf = (root: ShadowRoot) => root.querySelector<HTMLElement>("[part='sheet']")!;
+
+export function chatWith(config: object, override: Route = () => undefined): Chat {
+  return fakeChat((call) => override(call) ?? (call.path === 'config' ? answer(200, config) : undefined));
+}
+
+export function askCode(root: ShadowRoot) {
+  const email = root.querySelector<HTMLInputElement>('#sheet-email')!;
+  email.value = 'ada@example.org';
+  email.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+}
+
+export async function enterCode(root: ShadowRoot) {
+  const field = (name: string) => root.querySelector<HTMLInputElement>(`#sheet-${name}`)!;
+  askCode(root);
+  await until(() => !field('code').closest('form')!.hidden, 'the code form');
+  field('code').value = '123456';
+  field('code').form!.dispatchEvent(new Event('submit', { cancelable: true }));
+}
+
+export async function confirmByEmail(root: ShadowRoot) {
+  await enterCode(root);
+  await until(() => sheetOf(root).hidden === true, 'the form closed');
 }

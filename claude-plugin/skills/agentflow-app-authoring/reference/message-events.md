@@ -34,8 +34,8 @@ Message received
 | `from_kind` | text | no | the provider reports no sender |
 | `to_value` | text | yes | the provider reports no recipient |
 | `sent_at` | datetime | no | the provider reports no time for the message |
-| `text` | text | yes | the message carries no text |
-| `attachments` | attachment_list | yes | an empty list when no attachment was stored |
+| `text` | text | yes | the message carries no text; on a website chat a file sent with no words has `""`, not null |
+| `attachments` | attachment_list | yes | an empty list when no attachment was stored; it holds names and ids, and an Agent step sends the files with `{ message: true }` in its `attachments` (`workflows.md`) |
 | `reply_window_ends_at` | datetime | no | the channel imposes no reply window |
 | `channel_data` | object | yes | an empty object when the channel adds nothing |
 | `continues_channel_thread_id` | text | no | null when no closed conversation with the same channel, business address and customer still exists, and always on chat |
@@ -203,6 +203,16 @@ An email connection records its events with `channel: "email"`. `from` is the se
 | `references` | text_list | no | `message.received` | an empty list when the message carries no References header |
 | `plus_tags` | plus_tag_list | yes | `message.received` | an empty list when no recipient address carries a tag |
 | `message_id_source` | text | no | `message.sent` | no Message-ID is known for the message |
+
+## The website chat channel
+
+A website chat connection's `message.received` carries these members of `channel_data`, beside `given_email` and `origin`, addressed as `properties.channel_data.<name>`. A trigger can filter on `message_type` and `captured`. `captured` says how the picture was made, not that something is wrong: people capture a page to ask about it too. `capture` is `{page, browser, window, language, site}`: `page` is the path of the page the visitor was on, with no query, and `site` is `{release, values}`, what the website passed with `setPageContext()`, or null. All of it comes from the visitor's browser and proves nothing.
+
+| member | type | sensitive by default | empty when |
+|---|---|---|---|
+| `message_type` | enum | no | never; `image` for a picture, a capture included |
+| `captured` | boolean | no | never; false unless the picture came from Capture screen |
+| `capture` | object | yes | the message came with no capture |
 
 ## Which provider sends which event
 

@@ -24,6 +24,8 @@ const SETTINGS = [
     ["verify_methods", "chat", "optstrings"],
     ["auto_typing", "chat", "optbool"],
     ["verify_before_first_message", "chat", "optbool"],
+    ["files", "chat", "optbool"],
+    ["capture", "chat", "optbool"],
     ["email_connection", "chat", "optstring"],
 ];
 const CONNECTION_SETTINGS = { fields: Object.fromEntries(SETTINGS.map(([member, , field]) => [member, field])), required: [] };
@@ -466,6 +468,9 @@ function checkChatSettings(i, connections) {
     }
     if (settings.verify_before_first_message === true && methods.length === 0) {
         return problem(`${at}.verify_before_first_message`, "`verify_before_first_message` needs a way to verify a visitor: offer at least one in `verify_methods`");
+    }
+    if (settings.capture === true && settings.files !== true) {
+        return problem(`${at}.capture`, "`capture` sends a picture of the screen as a file: turn `files` on too");
     }
     const email = text(settings.email_connection);
     if (!methods.includes("email_code")) {
