@@ -431,6 +431,15 @@ and what to write instead.
   Instead: keep the atomic workflow to the writes that must succeed or fail together, and put the rest in a workflow
   that calls it: an approval or an agent before the call, a webhook or a notice after it (`steps.md`, "An
   all-or-nothing graph").
+- **A relationship step finds no links, or fewer than there are.**
+  Cause: it asks the wrong end (the start and the end the wrong way round find nothing and raise no error), it returned its first 10 links, the default `limit`, or the run's account may not read a record at one end, which leaves the link out of `total` too.
+  Instead: check which entity, or which side, is the start; read `output.total` for the number and raise `limit` for the links; grant `read` on both entities (`relationships.md`, "Finding links" and "Access").
+- **`build` refuses an update or a retire: "two records can have several … links".**
+  Cause: the relationship has an `identity`, so its two records do not say which link is meant.
+  Instead: pass `link`, the id a create or a find returned (`relationships.md`, "Changing or ending one link").
+- **The plan of a release shows a relationship as Blocked, with `IDENTITY_IMMUTABLE`.**
+  Cause: the release gives an installed relationship another `identity`, adds one or drops it.
+  Instead: put the old `identity` back, and ship the new one as a relationship under a new key (`relationships.md`, "After the first install").
 - **A step that reads a file's text fails with `FILE_CONTENT_FAILED`.**
   Cause: the file has no text to read: an image, a scan with no text layer, an unsupported type, or more than
   1 MiB of text.

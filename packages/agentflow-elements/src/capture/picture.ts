@@ -4,14 +4,16 @@ export const MAX_SIDE = 2560;
 export const MAX_BYTES = 5 * 1024 * 1024;
 
 const FRAME_TIMEOUT_MS = 5_000;
+const ASK_AGAIN_MS = 250;
 /** Long enough for a menu that has just closed to be out of the frame. */
 const SETTLE_MS = 300;
 const LOSSY_QUALITY = 0.85;
 const SHRINK = 0.75;
 export const ARROW_COLOUR = '#e5484d';
 
-/** TypeScript's DOM types leave out the last two. */
-type CaptureOptions = DisplayMediaStreamOptions & { preferCurrentTab: boolean; selfBrowserSurface: 'include' };
+/** TypeScript's DOM types leave out the last three, and the controller itself. */
+type CaptureOptions = DisplayMediaStreamOptions & { preferCurrentTab: boolean; selfBrowserSurface: 'include'; controller?: object };
+declare const CaptureController: (new () => { setFocusBehavior(behaviour: 'no-focus-change'): void }) | undefined;
 
 const CAPTURE: CaptureOptions = {
   video: { displaySurface: 'browser' },
@@ -20,23 +22,45 @@ const CAPTURE: CaptureOptions = {
   selfBrowserSurface: 'include',
 };
 
+/** Chrome brings another tab that is chosen to the front, and this page, then hidden, would be told of no frame. */
+function keepingFocus(): CaptureOptions {
+  try {
+    if (typeof CaptureController !== 'function' || !('setFocusBehavior' in CaptureController.prototype)) return CAPTURE;
+    const controller = new CaptureController();
+    controller.setFocusBehavior('no-focus-change');
+    return { ...CAPTURE, controller };
+  } catch {
+    return CAPTURE;
+  }
+}
+
 export function canCapture(): boolean {
-  return typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  // Chrome alone tells that the page may not, as in a frame without `allow="display-capture"`.
+  const { featurePolicy } = document as { featurePolicy?: { allowsFeature(feature: string): boolean } };
+  return typeof navigator.mediaDevices?.getDisplayMedia === 'function' && featurePolicy?.allowsFeature('display-capture') !== false;
 }
 
 /**
  * Null when the person refuses, or when no picture could be taken. Nothing may be awaited before the prompt is
- * asked for, or the browser no longer counts it as the person's click.
+ * asked for, or the browser no longer counts it as the person's click. Once `signal` aborts, the share is ended as
+ * soon as there is one, and no picture comes of it.
  */
-export async function captureTab(): Promise<HTMLCanvasElement | null> {
+export async function captureTab(signal?: AbortSignal): Promise<HTMLCanvasElement | null> {
   let stream: MediaStream | undefined;
+  const video = document.createElement('video');
+  const stop = () => {
+    stream?.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+  };
+  signal?.addEventListener('abort', stop);
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia(CAPTURE);
-    const video = document.createElement('video');
+    const options = keepingFocus();
+    stream = await navigator.mediaDevices.getDisplayMedia(options);
+    if (signal?.aborted) return null;
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
-    await firstFrame(video);
+    await firstFrame(video, options.controller ? stream.getVideoTracks()[0] : undefined, signal);
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     // Once the share has ended the video keeps its size but draws black.
     if (stream.getVideoTracks()[0]?.readyState !== 'live') return null;
@@ -44,21 +68,34 @@ export async function captureTab(): Promise<HTMLCanvasElement | null> {
   } catch {
     return null;
   } finally {
-    stream?.getTracks().forEach((track) => track.stop());
+    signal?.removeEventListener('abort', stop);
+    stop();
   }
 }
 
-function firstFrame(video: HTMLVideoElement): Promise<void> {
+/** `still`: a track that may be of another tab that stands still, which `keepPainting` does not reach. */
+function firstFrame(video: HTMLVideoElement, still: MediaStreamTrack | undefined, signal?: AbortSignal): Promise<void> {
   let timer: ReturnType<typeof setTimeout>;
   const stopPainting = keepPainting();
+  let frameRate = 30;
+  let wait = ASK_AGAIN_MS;
+  // Its one frame can come before the video plays. Chrome sends another when what is asked of the track changes, but
+  // that starts the capture over, and a window or a screen may need longer than one wait for its first frame.
+  const ask = () => {
+    still?.applyConstraints({ frameRate: (frameRate = 59 - frameRate) }).catch(() => undefined);
+    asking = setTimeout(ask, (wait *= 2));
+  };
+  let asking = setTimeout(ask, wait);
   return new Promise<void>((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('No frame came')), FRAME_TIMEOUT_MS);
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
     // Asked for before `play`: a page that is not changing sends a single frame.
     if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(() => resolve());
     else video.addEventListener('loadeddata', () => resolve(), { once: true });
     video.play().catch(reject);
   }).finally(() => {
     clearTimeout(timer);
+    clearTimeout(asking);
     stopPainting();
   });
 }
@@ -203,7 +240,7 @@ function paint(source: HTMLCanvasElement, marks: Mark[], scale: number): HTMLCan
 }
 
 /** An arrow in the pixels of a picture this size: drawn on screen as it is painted into the one that is sent. */
-export function arrowShape(mark: Extract<Mark, { kind: 'arrow' }>, width: number, height: number) {
+function arrowShape(mark: Extract<Mark, { kind: 'arrow' }>, width: number, height: number) {
   const line = Math.max(2, Math.max(width, height) / 200);
   const head = (line * 10) / 3;
   const tip = { x: mark.x2 * width, y: mark.y2 * height };
@@ -214,6 +251,13 @@ export function arrowShape(mark: Extract<Mark, { kind: 'arrow' }>, width: number
     y: tip.y - head * Math.sin(angle + turn),
   });
   return { line, tail, tip, barbs: [barb(0.5), barb(-0.5)] };
+}
+
+/** The same arrow as an SVG path. */
+export function arrowPath(mark: Extract<Mark, { kind: 'arrow' }>, width: number, height: number) {
+  const { line, tail, tip, barbs } = arrowShape(mark, width, height);
+  const d = `M${tail.x} ${tail.y}L${tip.x} ${tip.y}M${barbs[0]!.x} ${barbs[0]!.y}L${tip.x} ${tip.y}L${barbs[1]!.x} ${barbs[1]!.y}`;
+  return { line, d };
 }
 
 function strokeArrow(

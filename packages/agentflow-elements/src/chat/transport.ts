@@ -246,6 +246,7 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
   async function postFile(token: string, text: string, clientMessageId: string, file: Waiting, onProgress: (fraction: number) => void, signal?: AbortSignal): Promise<void> {
     const body = new FormData();
     body.append('text', text);
+    if (file.details) body.append('capture', JSON.stringify(file.details));
     // Last: the server reads the parts in order, and the words before the file.
     body.append('file', file.blob, file.name);
     const response = await upload(`${root}/messages/file?client_message_id=${clientMessageId}`, {

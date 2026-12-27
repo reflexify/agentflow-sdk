@@ -10,7 +10,7 @@ export interface Pending {
     text: string;
     state: PendingState;
     file?: Waiting;
-    /** What a file the window no longer holds was. */
+    /** What a file the window no longer shows was. With `file` still there, it is only on its way: sent, it goes. */
     fileGone?: Waiting['kind'];
 }
 export interface Reply {
@@ -56,7 +56,7 @@ export type ConversationAction = {
 } | {
     type: 'reset';
 } | {
-    type: 'forgetFiles';
+    type: 'forgetFiles' | 'hideFiles';
 } | {
     type: 'clear';
     keep?: readonly string[];

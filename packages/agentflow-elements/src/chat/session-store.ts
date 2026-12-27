@@ -10,9 +10,12 @@ export interface SessionMarks {
   openedBlank: boolean;
   /** Verified by an identity no window here could name, so it is used only while the page names no user. */
   unknownIdentity: boolean;
+  /** When the visitor wrote the last text that waited for the chat to open. Infinity, which JSON holds as null, where an older script stored it. */
+  askedAt: number;
 }
 
 export interface SessionStore {
+  readonly tokenKey: string;
   readonly marksKey: string;
   load(): string | null;
   /** The token storage holds, if it can be read; unlike `load`, never the copy in memory. */
@@ -27,7 +30,7 @@ export interface SessionStore {
 
 export type StorageKind = 'local' | 'session';
 
-export const NO_MARKS: SessionMarks = { resentIds: [], hasEmail: false, verified: false, siteSub: null, lostSiteSub: null, openedBlank: false, unknownIdentity: false };
+export const NO_MARKS: SessionMarks = { resentIds: [], hasEmail: false, verified: false, siteSub: null, lostSiteSub: null, openedBlank: false, unknownIdentity: false, askedAt: Infinity };
 
 const RESENT_KEPT = 20;
 
@@ -59,9 +62,11 @@ export function sessionStore(publicKey: string, kind: StorageKind = 'local'): Se
       lostSiteSub: typeof parsed.lostSiteSub === 'string' ? parsed.lostSiteSub : null,
       openedBlank: parsed.openedBlank === true,
       unknownIdentity: parsed.unknownIdentity === true,
+      askedAt: typeof parsed.askedAt === 'number' ? parsed.askedAt : Infinity,
     };
   };
   return {
+    tokenKey: key,
     marksKey,
     load: () => attempt((storage) => storage.getItem(key)) ?? memory,
     storedToken: () => attempt((storage) => storage.getItem(key)),

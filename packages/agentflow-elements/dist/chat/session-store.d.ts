@@ -10,8 +10,11 @@ export interface SessionMarks {
     openedBlank: boolean;
     /** Verified by an identity no window here could name, so it is used only while the page names no user. */
     unknownIdentity: boolean;
+    /** When the visitor wrote the last text that waited for the chat to open. Infinity, which JSON holds as null, where an older script stored it. */
+    askedAt: number;
 }
 export interface SessionStore {
+    readonly tokenKey: string;
     readonly marksKey: string;
     load(): string | null;
     /** The token storage holds, if it can be read; unlike `load`, never the copy in memory. */

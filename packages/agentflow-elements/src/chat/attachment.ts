@@ -1,4 +1,5 @@
 import { redraw } from '../capture/index.js';
+import type { PageDetails } from './capture.js';
 import type { ChatKey, ChatLanguage } from './strings.js';
 import type { ChatConfig } from './transport.js';
 
@@ -7,6 +8,8 @@ export interface Waiting {
   blob: Blob;
   name: string;
   picture: boolean;
+  /** On a capture alone: the page it shows. */
+  details?: PageDetails;
 }
 
 export type FileRules = NonNullable<ChatConfig['files']>;
@@ -53,6 +56,13 @@ export async function prepare(file: File, rules: FileRules): Promise<Waiting | C
   // A `File` is a handle to the disk: saved again or deleted before it is sent, it would go with other bytes or not at all.
   const bytes = await file.arrayBuffer().catch(() => null);
   return bytes ? { kind: 'file', blob: new Blob([bytes], { type: file.type }), name: file.name, picture: false } : 'fileUnreadable';
+}
+
+/** What waits once the editor has covered it: `was`, with its name, or a new capture. */
+export function coveredCopy(blob: Blob, was: Waiting | null, details: PageDetails | undefined, rules: FileRules | undefined): Waiting | ChatKey {
+  if (rules && blob.size > rules.max_bytes) return 'fileTooLarge';
+  const name = `${was ? was.name.replace(/\.[^.]*$/, '') : 'screenshot'}.${blob.type === 'image/jpeg' ? 'jpg' : 'png'}`;
+  return { kind: was?.kind ?? 'screenshot', blob, name, picture: true, details };
 }
 
 /** The one file a paste brings; null for text copied with a picture of itself, as Word and Excel copy it. */

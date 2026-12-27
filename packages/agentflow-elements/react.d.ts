@@ -5,6 +5,7 @@ import type {
   AccessLostDetail, RecordCreatedDetail, RecordSelectDetail, RequestFailedDetail, SessionReadyDetail, Strings,
   TaskChangedDetail, TaskClaimedDetail, TaskEventDetail, TaskReleasedDetail, TaskSelectDetail, TaskSignedDetail, TaskSubmittedDetail, WorkflowStartedDetail,
 } from './dist/index.js';
+import type { AgentFlowChat } from './dist/chat/element.js';
 import type {
   ActivityEvent, AfDrillDetail, AfListColumn, AfListRow, AfOpenRecordDetail, AfPageDetail, AfSubmitDetail, AfTilePaging, AfTileResult, AfTileSpec, CommentDto, ComboboxOption, FileItem, FileSetEnvelope, FolderPreview, FolderSources, FormError, KitStrings, MenuEntry, MentionMenuSource, Person, PickerSource, ResolvedMention, RunFollowItem, RunStreamStep, SelectOption, SlotFolder, TabItem, ToastInput, TreeNode, UnnotifiedPerson,
 } from './dist/kit/index.js';
@@ -20,6 +21,9 @@ export type {
   AfToastElement, AfScrollAreaElement, AfBulkBarElement, AfSignaturePadElement, AfRichEditorElement, DialogCloseDetail, ConfirmCancelDetail, PopoverCloseDetail, MenuSelectDetail, ToastActionDetail, DateChangeDetail, DateRangeChangeDetail, DateUnparsedDetail, PersonChangeDetail, PersonSearchDetail, NumberChangeDetail, NumberUnparsedDetail, SelectChangeDetail, ComboboxChangeDetail, ComboboxSearchDetail, TreePickerChangeDetail, TreePickerSearchDetail, RichEditorChangeDetail, TabChangeDetail, SizeChangeDetail, PageSizeChangeDetail, AfCopyDetail, FilesAddDetail, FileRemoveDetail, SignatureChangeDetail, FolderUploadStartedDetail, FolderProgressDetail, FolderBusyDetail, FolderChangeDetail, FolderErrorDetail, CommentSubmitDetail, CommentEditDetail, CommentDeleteDetail, CommentOpenFileDetail, AfCommentThreadElement, AfLinkDetail, RunDoneDetail, RunFollowDetail,
 };
 
+/** `<agentflow-chat>`, which `chat.js` defines: what a page can call on it. */
+export type AgentFlowChatElement = HTMLElement & Pick<AgentFlowChat, 'canCapture' | 'captureScreen' | 'endChat' | 'setPageContext'>;
+
 type Base = DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
 type On<T> = (event: CustomEvent<T>) => void;
 type Kit<T extends HTMLElement = HTMLElement> = DetailedHTMLProps<HTMLAttributes<T>, T> & {
@@ -32,6 +36,15 @@ type Kit<T extends HTMLElement = HTMLElement> = DetailedHTMLProps<HTMLAttributes
 declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
+      /** Defined by the `chat.js` script, not by this package's entry points. */
+      'agentflow-chat': DetailedHTMLProps<HTMLAttributes<AgentFlowChatElement>, AgentFlowChatElement> & {
+        connection: string;
+        'api-base'?: string;
+        storage?: 'local' | 'session';
+        'identity-token'?: string;
+        /** `canCapture` has become true. */
+        'onagentflow-chat:capture-ready'?: On<null>;
+      };
       'agentflow-provider': Base & {
         'base-path'?: string;
         locale?: 'en' | 'vi';

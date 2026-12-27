@@ -97,7 +97,7 @@ helpers only save typing.
   trigger or another workflow starts. Everyone is refused (`a package cannot let everyone start a workflow`).
   An `INITIATOR` workflow does every record operation its steps need as the person who started it, and so does
   a workflow it calls or runs as a tool, so grant those groups what its steps create, update, read or search on
-  your restricted entities (`access.md`), and `update` on both ends of a relationship a step relates records through, or the run parks at the step until the organization does. `lint` warns `start_access_not_granted` when you do not.
+  your restricted entities (`access.md`), and on both ends of a relationship what its steps need there (`relationships.md`, "Access"), or the run parks at the step until the organization does. `lint` warns `start_access_not_granted` when you do not.
 - **`inputSchema`**: a JSON Schema for the run's input, read as `input.<name>` (Input schema, below). It is
   checked when a run starts and installs with the package, but AgentFlow draws no launch form from it, beyond a
   folder choice for a file field that takes one.
@@ -1338,8 +1338,10 @@ The run's `trigger.*` holds the event's fields (`message-events.md`) with no map
 
 **Write a `connected_app` filter with `==` and `in` alone.** AgentFlow's designer reads `{ "==": [{ "var": … }, <value>] }`,
 `{ "in": [<value>, { "var": … }] }` and an `and` of those. It shows no other condition, and saving the trigger there drops
-each one it did not show: a filter of `!!`, `!` or `or` becomes `{}`, and every message starts the workflow. Test anything
-else in a Decision after Start, which reads the same values as `trigger.*`.
+each one it did not show: a filter of `!!`, `!` or `or` becomes `{}`, and every message starts the workflow. Use `in` only
+on a field that holds a list, such as an email's `cc`: on a text the designer saves it back as `==`, and a filter for words
+inside the text then admits only a message that is exactly those words. Test anything else in a Decision after Start,
+which reads the same values as `trigger.*`.
 
 **A chat message can carry one file.** Where the chat connection takes files, a visitor's message brings a picture, a
 PDF, a Word, Excel, text or CSV file, with or without words. With none, `trigger.text` is `""`, not `null`, so test
@@ -1353,11 +1355,15 @@ Decision. The file is in `trigger.attachments`, and three members of `channel_da
 - `capture`: what came with a capture, else `null`: `page` (a path with no query), `browser`, `window`, `language` and
   `site`, which is `{ release, values }` or `null`.
 
-An Agent step gets the file when its `attachments` lists the message ("Files an Agent step sends", above). To keep the
-file on a record, bind a File field to it: `bind("photo", ref("trigger.attachments"))`. The record gets its own copy, and
-`copy: true` is not needed. An update from a message with no file would clear the field, so put a Decision on
-`{ "!!": [{ "var": "trigger.attachments" }] }` before it. In a grouped run these are the newest message's files. To start a
-workflow of its own on what came, filter its trigger. This one takes captures alone:
+**The best way to read files is the conversation.** Bind one that declares `attachments` ("A conversation bound to a
+channel", below), and an Agent step that reads it gets each message's file with nothing listed. Without one, list the
+message: `attachments: [{ message: true }]` ("Files an Agent step sends", above).
+
+To keep the file on a record, bind a File field to it: `bind("photo", ref("trigger.attachments"))`. The record gets its
+own copy, and `copy: true` is not needed. An update from a message with no file would clear the field, so put a Decision on
+`{ "!!": [{ "var": "trigger.attachments" }] }` before it. In a grouped run these are the newest message's files.
+
+To start a workflow of its own on what came, filter its trigger. This one takes captures alone:
 
 ```js
 export const triggers = {
@@ -1386,6 +1392,11 @@ node("read", "Read the captured screen", "agent", {
   leaves pictures out.
 - Everything in `capture` comes from the visitor's browser and proves nothing: use it to help, never to decide what the
   visitor may see or do.
+- **`captured` does not mean "a problem".** People capture the screen to ask where a button is, too. Let an Agent step read
+  the words and the picture and say which it is, before a workflow opens a ticket.
+- **A capture can come as an ordinary picture**, with `captured: false` and `capture: null`: when captures were turned off
+  while the visitor was making it, or when they attached a screenshot of their own. A workflow that must see every picture
+  filters on `message_type`, not on `captured`.
 - A workflow with no filter starts on the same message too, so filter both when only one should answer.
 - The connection takes files only once an admin turns that on, and captures by a second setting; neither is the
   package's to set (the release skill's `admin-message.md`). `sandbox.json` sets both for a sandbox, and `agentflow-app
@@ -1546,11 +1557,19 @@ Integrations**, the connection) shows its public key and the snippet the website
 <agentflow-chat connection="pub_…"></agentflow-chat>
 ```
 
-- `connection` is the public key, and the only attribute the element needs. `lang` picks the window's language.
+- `connection` is the public key, and the only attribute the element needs. `lang` picks the window's language, `en` or `vi`
+  (a tag such as `vi-VN` works too). Without it, or with a language the connection does not offer, the window takes the
+  first of the browser's languages that the connection offers, or else the connection's first. Write it in the markup:
+  a change made once the chat has loaded may not be picked up.
   `api-base` is the address of AgentFlow's API, needed only when the API is served from another origin than the
   script.
 - The website's origin must be one of the connection's `origins` (at least one, at most 20). A page served from
   any other origin is refused (`CHAT_ORIGIN_REFUSED`).
+- **In a frame on another site**, list the origin of the page that holds the element, not that of the site around it. A
+  frame with a `sandbox` attribute needs `allow-scripts`, `allow-same-origin` and `allow-forms` in it, and
+  `allow-popups` where visitors confirm with an AgentFlow sign-in. Without `allow-same-origin` the browser sends the
+  origin `null`, which is refused; without `allow-forms` the Send button and the forms that confirm a visitor do nothing. Where the browser blocks a framed site's storage, the chat works but is
+  forgotten when the page is left.
 - To tell AgentFlow who a signed-in visitor is (the `site` method), the website's server signs a token and sets
   it as `identity-token`: a JWT, HS256, keyed with the connection's identity secret
   as text, exactly as AgentFlow shows it (its UTF-8 bytes; do not decode it),
@@ -1602,6 +1621,14 @@ Integrations**, the connection) shows its public key and the snippet the website
   runs nothing, so it writes nothing either. A run-outcome trigger
   that sends its own apology on a website chat's thread shows after that notice: keep such an apology for the other
   channels, where AgentFlow writes nothing.
+- **The page can offer a capture itself**, where the connection takes captures. `chat.captureScreen()`, called in the click
+  of the site's own button, starts one; `chat.canCapture`, with the event `agentflow-chat:capture-ready`, says when to show
+  that button (no event says that it can no longer capture, and a click then does no harm: it opens the chat, or does nothing
+  where an admin has turned files or captures off); and `chat.setPageContext({ release: "…", order: "…" })` adds up to 20 texts and the site's release, 3 KB in
+  all, which arrive in `trigger.channel_data.capture.site`. They stay until the next call, `chat.endChat()` included, so
+  the page calls it again when the user or the view changes. The page must be on https, a frame needs
+  `allow="display-capture"`, and a phone cannot capture: `captureScreen()` opens the chat there. The README of
+  `@reflexify/agentflow-elements` ("Website chat") has an example to paste.
 - The window's logo, colour and greeting are the connection's, set by an admin on the chat connection's form in
   AgentFlow: a logo is uploaded there (PNG, JPEG, GIF or WebP, at most 256 KiB) or given as an `https` URL. A
   package does not set them.

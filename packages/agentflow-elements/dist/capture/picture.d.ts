@@ -5,9 +5,10 @@ export declare const ARROW_COLOUR = "#e5484d";
 export declare function canCapture(): boolean;
 /**
  * Null when the person refuses, or when no picture could be taken. Nothing may be awaited before the prompt is
- * asked for, or the browser no longer counts it as the person's click.
+ * asked for, or the browser no longer counts it as the person's click. Once `signal` aborts, the share is ended as
+ * soon as there is one, and no picture comes of it.
  */
-export declare function captureTab(): Promise<HTMLCanvasElement | null>;
+export declare function captureTab(signal?: AbortSignal): Promise<HTMLCanvasElement | null>;
 /** Null when the browser cannot read the file. Always a new canvas: a photo's file can hold where it was taken. */
 export declare function readPicture(file: Blob): Promise<HTMLCanvasElement | null>;
 /**
@@ -29,22 +30,11 @@ export declare function pixelBox(mark: Extract<Mark, {
 };
 /** A PNG, or a JPEG that fits when the PNG is over `MAX_BYTES`. */
 export declare function flatten(picture: HTMLCanvasElement, marks: Mark[]): Promise<Blob>;
-/** An arrow in the pixels of a picture this size: drawn on screen as it is painted into the one that is sent. */
-export declare function arrowShape(mark: Extract<Mark, {
+/** The same arrow as an SVG path. */
+export declare function arrowPath(mark: Extract<Mark, {
     kind: 'arrow';
 }>, width: number, height: number): {
     line: number;
-    tail: {
-        x: number;
-        y: number;
-    };
-    tip: {
-        x: number;
-        y: number;
-    };
-    barbs: {
-        x: number;
-        y: number;
-    }[];
+    d: string;
 };
 //# sourceMappingURL=picture.d.ts.map

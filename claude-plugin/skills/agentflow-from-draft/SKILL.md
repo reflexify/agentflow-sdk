@@ -36,7 +36,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.28.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -163,7 +163,7 @@ that archive as it is; the proof is step 3's `--values`, so you need not seal th
 | a body item with `"copy": true` | `bind(field, ref(value), { copy: true })`; without it the converted step drops `copy` and the comparison names it |
 | `"operation": "update_many"` with `filters` and a `body` | `updateMany(id, name, entity, [flt(field, op, ref(...))], [bind(field, …)])`; each filter is `{ "field", "op", "value" }` and `flt(field, op, value)` writes it as is, so a filter value read from the run is `ref(path)`'s object |
 | a `decision` with branches | `decision(id, name, [when(edge, condition), otherwise(edge)])` |
-| an `entity_relationship` step | `relationship(id, name, key, operation, { start, end, attributes, expectedUpdatedAt, idempotencyKey, captureTo }, settings)`, each only when the JSON has it; `"attributes": []`, which the designer saves on a step that writes none, is `attributes: {}`. `key` is the one inside `${relationship:<key>}` (`relationships.md` of the authoring skill) |
+| an `entity_relationship` step | `relationship(id, name, key, operation, { start, end, link, attributes, expectedUpdatedAt, idempotencyKey, captureTo }, settings)`, or for the operation `"find"` `{ start, end, link, where, ended, sort, dir, limit, captureTo }`, each only when the JSON has it and it is bound (`startRecord` is `start`, `endRecord` is `end`; a `where` entry is `flt(field, op, value)`); `"attributes": []`, which the designer saves on a step that writes none, is `attributes: {}`. `key` is the one inside `${relationship:<key>}` (`relationships.md` of the authoring skill) |
 | an `end` with `outcomeLabel`, `outputMapping` or both | `end(id, name, outcome, { <output>: ref(…) })`; `undefined` for an outcome the JSON does not have |
 | a `join` step; a `fork` step | `join(id, name)`; keep the fork as `node(id, name, "fork", { arms })`: `fork()` names its arms `arm_1`, `arm_2`, and the designer gives them other ids, which the comparison names as changed |
 | an `extract_text` step | `extractText(id, name, source, { mode, format, onOversize })`, each option only when the JSON has it; `mode` left out is written as `single` |

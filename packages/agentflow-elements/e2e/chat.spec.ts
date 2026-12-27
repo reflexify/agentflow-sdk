@@ -1,5 +1,8 @@
+import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
+import { editorOf, keyOf } from './chat-page.js';
 import { CHAT_SERVER_CODE, startChatServer, type ChatServer } from './chat-server.js';
 
 let server: ChatServer;
@@ -8,8 +11,6 @@ test.beforeAll(async ({}, info) => {
   server = await startChatServer(new URL(info.project.use.baseURL!).origin);
 });
 test.afterAll(() => server.close());
-
-const keyOf = (title: string) => `pub_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40)}`;
 
 async function visit(page: Page, key: string, lang?: string, file = 'chat.html') {
   const query = new URLSearchParams({ api: server.url, key, ...(lang ? { lang } : {}) });
@@ -153,6 +154,42 @@ test('ends the chat, and the next message opens a second session on a clean log'
   await expect(part('message')).toHaveCount(2);
   await expect(part('notice')).toBeHidden();
   expect(server.sessions(key)).toBe(2);
+});
+
+test('a text still waiting when its window left the page never lands in the next person’s chat', async ({ page }, info) => {
+  const key = keyOf(info.title);
+  const part = await visit(page, key);
+  let letGo!: () => void;
+  const slow = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route('**/messages', async (route) => {
+    if (route.request().postDataJSON()?.text === 'Is my deposit back?') await slow;
+    await route.continue();
+  });
+  await part('launcher').click();
+  await write(part, 'Hello');
+  await expect(part('message').first()).toHaveAttribute('data-position', '1');
+  await write(part, 'Is my deposit back?');
+  await write(part, 'My room is 412');
+
+  const left = await page.evaluateHandle(() => {
+    const old = document.querySelector('agentflow-chat')!;
+    old.replaceWith(old.cloneNode());
+    return old;
+  });
+  await part('launcher').click();
+  await expect(part('message').first()).toContainText('Hello');
+  await part('end').click();
+  await write(part, 'Do you rent helmets?');
+  await expect(part('message').first()).toHaveAttribute('data-position', '1');
+
+  letGo();
+  const states = () => left.evaluate((old) => [...old.shadowRoot!.querySelectorAll('[part="status"]')].map((status) => status.textContent));
+  await expect.poll(states).toEqual(['Not sent', 'Not sent']);
+  await page.reload();
+  await part('launcher').click();
+  await expect(part('message').first()).toContainText('Do you rent helmets?');
+  await expect(part('log')).not.toContainText('412');
+  expect([server.sessions(key), server.posts(key)]).toEqual([2, 2]);
 });
 
 test('streams the reply into one bubble, which becomes the stored message in place', async ({ page }, info) => {
@@ -351,4 +388,305 @@ test('files: Cancel midway sends nothing, gives the words back, and the chat goe
   await write(part, 'No file, sorry');
   await expect(page.locator('agentflow-chat [part="message"][data-author="agent"] [part="text"]')).toHaveText('Thanks! You wrote: No file, sorry');
   expect(server.files(key)).toEqual([]);
+});
+
+/** Red on the left and blue on the right, as the browser's share of a tab; what it was asked and how the chat looked goes in `asked`. */
+async function sharesTab(page: Page) {
+  await page.addInitScript(() => {
+    const asked: unknown[] = [];
+    Object.assign(window, { asked, refuses: false });
+    const look = (name: string) => getComputedStyle(document.querySelector('agentflow-chat')!.shadowRoot!.querySelector(`[part="${name}"]`)!).opacity;
+    MediaDevices.prototype.getDisplayMedia = async () => {
+      const clicked = navigator.userActivation.isActive;
+      await new Promise(requestAnimationFrame);
+      asked.push({ clicked, launcher: look('launcher'), panel: look('panel') });
+      if ((window as unknown as { refuses: boolean }).refuses) throw new DOMException('refused', 'NotAllowedError');
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1000, height: 600 });
+      const context = canvas.getContext('2d')!;
+      const paint = () => {
+        context.fillStyle = 'rgb(200, 30, 40)';
+        context.fillRect(0, 0, 500, 600);
+        context.fillStyle = 'rgb(20, 60, 200)';
+        context.fillRect(500, 0, 500, 600);
+        if (stream.getVideoTracks()[0]!.readyState === 'live') requestAnimationFrame(paint);
+      };
+      const stream = canvas.captureStream();
+      paint();
+      return stream;
+    };
+  });
+  return {
+    ...(await editorOf(page)),
+    asked: () => page.evaluate(() => (window as unknown as { asked: unknown[] }).asked),
+    refuse: () => page.evaluate(() => Object.assign(window, { refuses: true })),
+  };
+}
+const ASKED = { clicked: true, launcher: '0', panel: '0' };
+
+/** The colours of a picture that was sent, at these points of it from 0 to 1. */
+const coloursAt = (page: Page, bytes: Buffer, points: [number, number][]) =>
+  page.evaluate(
+    async ([base64, points]) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))]));
+      const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      return points.map(([x, y]) => {
+        const [r, g, b] = context.getImageData(Math.floor(x * canvas.width), Math.floor(y * canvas.height), 1, 1).data;
+        return r! + g! + b! === 0 ? 'black' : r! > b! ? 'red' : 'blue';
+      });
+    },
+    [bytes.toString('base64'), points] as const,
+  );
+
+test('capture: by the keyboard alone the screen is captured, covered and sent, and reads Screenshot sent after a reload', async ({ page }, info) => {
+  const key = keyOf(info.title);
+  const { editor, boxes, button, asked } = await sharesTab(page);
+  const part = await visit(page, key);
+  await part('launcher').click();
+  await part('input').fill('I paid twice');
+  await part('attach').focus();
+  await page.keyboard.press('Enter');
+  const menu = page.locator('agentflow-chat').getByRole('menu', { name: 'More options' });
+  await expect(menu.getByRole('menuitem', { name: 'Attach a file' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Capture screen' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(editor).toBeVisible();
+  expect(await asked()).toEqual([ASKED]);
+  await expect(part('panel')).toHaveCSS('opacity', '1');
+  await expect(part('panel')).toBeVisible();
+  // Lays a box over the middle of the picture.
+  await button('Black out').focus();
+  await page.keyboard.press('Enter');
+  await expect(boxes).toHaveCount(1);
+  await button('Add to message').focus();
+  await page.keyboard.down('Enter');
+  await expect(part('tray')).toHaveAttribute('data-state', 'ready');
+  await expect(part('input')).toBeFocused();
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(part('message')).toHaveCount(0);
+  await expect(menu).toBeHidden();
+  await expect(part('file-about')).toHaveText('ScreenshotPage details included');
+  await expect(part('input')).toHaveValue('I paid twice');
+  await expect(part('input')).toHaveAttribute('placeholder', 'What do you need help with?');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('agentflow-chat [part="message"] [part="picture"]')).toHaveAccessibleName('Screenshot');
+  await expect(part('message').first()).toHaveAttribute('data-position', '1');
+  const [sent, ...others] = server.files(key);
+  expect(others).toEqual([]);
+  const { width, height } = page.viewportSize()!;
+  expect(sent).toEqual({
+    parts: ['text', 'capture', 'file'],
+    text: 'I paid twice',
+    capture: { page: '/gallery/chat.html', browser: await page.evaluate(() => navigator.userAgent), window: `${width}x${height}`, language: 'en-US', site: null },
+    name: 'screenshot.png',
+    type: 'image/png',
+    bytes: expect.any(Buffer),
+  });
+  expect(await coloursAt(page, sent!.bytes, [[0.5, 0.5], [0.05, 0.05], [0.95, 0.95]])).toEqual(['black', 'red', 'blue']);
+  await page.reload();
+  await part('launcher').click();
+  await expect(part('message').first()).toHaveText('Screenshot sentI paid twice');
+});
+
+test('capture: a refusal under a full log leaves the chat as it was, its log at its end, and a quiet line', async ({ page }, info) => {
+  const { asked, refuse, editor } = await sharesTab(page);
+  const part = await visit(page, keyOf(info.title));
+  await part('launcher').click();
+  for (let i = 0; i < 2; i++) await write(part, 'A line of what went wrong.\n'.repeat(12).trim());
+  await expect(part('message').nth(1)).toBeVisible();
+  const below = () => part('log').evaluate((log) => Math.round(log.scrollHeight - log.scrollTop - log.clientHeight));
+  await expect.poll(below).toBe(0);
+  await refuse();
+  await part('attach').click();
+  expect(await below(), 'with the menu open').toBe(0);
+  await page.locator('agentflow-chat').getByRole('menuitem', { name: 'Capture screen' }).click();
+  await expect(part('file-note')).toHaveText('The screen was not captured. You can attach a picture instead.');
+  expect(await asked()).toEqual([ASKED]);
+  await expect(editor).toHaveCount(0);
+  await expect(part('panel')).toHaveCSS('opacity', '1');
+  await expect(part('attach')).toBeFocused();
+  expect(await below(), 'with the line').toBe(0);
+  const [problem, quiet] = await part('file-note').evaluate((note) => {
+    const soft = getComputedStyle(note).color;
+    note.removeAttribute('data-soft');
+    return [getComputedStyle(note).color, soft];
+  });
+  expect(quiet).not.toBe(problem);
+});
+
+test('capture: the menu is whole inside the window on a desk and on a phone, and a press outside closes it', async ({ page }, info) => {
+  await sharesTab(page);
+  for (const [width, height, lang, dir] of [[1280, 800, 'en', 'ltr'], [320, 568, 'vi', 'ltr'], [667, 320, 'vi', 'ltr'], [1280, 800, 'en', 'rtl']] as const) {
+    await page.setViewportSize({ width, height });
+    const part = await visit(page, keyOf(info.title), lang);
+    await page.evaluate((dir) => (document.documentElement.dir = dir), dir);
+    await part('launcher').click();
+    await part('attach').click();
+    const whole = await part('menu').evaluate((menu) => {
+      const [mine, panel] = [menu, menu.closest("[part='panel']")!].map((node) => node.getBoundingClientRect());
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const seen = items.every((item) => {
+        const { left, top, width, height } = item.getBoundingClientRect();
+        return [[left + 8, top + 8], [left + width - 8, top + height - 8]].every(([x, y]) => item.contains((menu.getRootNode() as ShadowRoot).elementFromPoint(x!, y!)));
+      });
+      return seen && mine!.top >= panel!.top && mine!.left >= panel!.left && mine!.right <= panel!.right;
+    });
+    expect(whole, `${width}x${height}`).toBe(true);
+    const [menu, button] = [await part('menu').boundingBox(), await part('attach').boundingBox()];
+    expect(Math.abs(menu!.x - button!.x), `the menu starts where its button does, ${dir}`).toBeLessThanOrEqual(1);
+    await part('header').click({ position: { x: 20, y: 10 } });
+    await expect(part('menu')).toBeHidden();
+    await expect(part('panel')).toBeVisible();
+  }
+});
+
+test('capture: a site’s own button captures with the chat closed, which opens with the picture in it', async ({ page }, info) => {
+  const { editor, boxes, button, asked } = await sharesTab(page);
+  const part = await visit(page, keyOf(info.title));
+  await page.evaluate(() => {
+    const report = Object.assign(document.createElement('button'), { textContent: 'Report a problem' });
+    const chat = document.querySelector('agentflow-chat') as HTMLElement & { captureScreen(): Promise<void> };
+    report.addEventListener('click', () => void chat.captureScreen());
+    document.body.append(report);
+  });
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await expect(editor).toBeVisible();
+  expect(await asked()).toEqual([ASKED]);
+  await expect(part('panel')).toBeHidden();
+  await button('Black out').press('Enter');
+  await button('Add to message').click();
+  await expect(part('panel')).toBeVisible();
+  await expect(part('input')).toBeFocused();
+  expect(await middlePixel(page.locator('agentflow-chat [part="file-preview"] canvas'))).toEqual([0, 0, 0, 255]);
+  // The pencil: the box is there to move, and Retake asks the browser inside its own click.
+  await part('file-edit').click();
+  await expect(boxes).toHaveCount(1);
+  await button('Retake').click();
+  await expect(boxes).toHaveCount(0);
+  await expect.poll(asked).toEqual([ASKED, ASKED]);
+  await expect(button('Retake')).toHaveAttribute('aria-disabled', 'false');
+  await button('Cancel').click();
+  await expect(editor).toHaveCount(0);
+  await expect(part('file-edit')).toBeFocused();
+  expect(await middlePixel(page.locator('agentflow-chat [part="file-preview"] canvas')), 'as it was').toEqual([0, 0, 0, 255]);
+});
+
+test('capture: Back shows no picture, neither one that waited nor one sent, which arrives once', async ({ playwright, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Playwright’s WebKit keeps no page to go back to');
+  // Playwright turns off what keeps the page, and its headless shell never does.
+  const browser = await playwright.chromium.launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    // The dev server's own socket keeps a page from being kept.
+    await page.routeWebSocket(/./, () => undefined);
+    await page.addInitScript(() => addEventListener('pageshow', (event) => Object.assign(window, { persisted: event.persisted })));
+    const { button } = await sharesTab(page);
+    const key = keyOf(info.title);
+    const part = await visit(page, key);
+    const pictures = page.locator('agentflow-chat canvas');
+    const capture = async () => {
+      await part('attach').click();
+      await page.locator('agentflow-chat').getByRole('menuitem', { name: 'Capture screen' }).click();
+      await button('Add to message').click();
+      await expect(part('file-preview').locator('canvas')).toBeVisible();
+    };
+    const leaveAndGoBack = async () => {
+      await page.goto('/gallery/');
+      // Playwright's own `goBack` waits for a load, which a kept page does not have.
+      await page.evaluate(() => history.back()).catch(() => undefined);
+      await expect(part('launcher')).toBeAttached();
+      expect(await page.evaluate(() => (window as unknown as { persisted: boolean }).persisted), 'the browser kept the page').toBe(true);
+      await expect(part('panel')).toBeVisible();
+    };
+    await part('launcher').click();
+    await capture();
+    await leaveAndGoBack();
+    await expect(pictures).toHaveCount(0);
+    await expect(part('tray')).toBeHidden();
+    await capture();
+    const arrived = server.slowUpload(key);
+    await write(part, 'I paid twice');
+    await expect(part('message')).toHaveAttribute('data-state', 'sending');
+    // Before that there is no request to go on.
+    await arrived;
+    await leaveAndGoBack();
+    await expect(pictures).toHaveCount(0);
+    await expect(part('message')).toHaveAttribute('data-position', '1');
+    await expect(part('message')).toHaveCount(1);
+    await expect(part('input')).toHaveValue('');
+    expect(server.files(key).map((file) => file.text)).toEqual(['I paid twice']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('capture: the browser’s own share of the tab shows the page without the chat', async ({ playwright, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Chromium alone can answer its prompt by itself');
+  const browser = await playwright.chromium.launch({ args: ['--use-fake-ui-for-media-stream'] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 1000, height: 700 } });
+    const { editor } = await editorOf(page);
+    const part = await visit(page, keyOf(info.title));
+    await page.addStyleTag({ content: 'html { background: rgb(200, 30, 40); } body { visibility: hidden; background: none !important; }' });
+    await part('launcher').click();
+    await part('attach').click();
+    await page.locator('agentflow-chat').getByRole('menuitem', { name: 'Capture screen' }).click();
+    await expect(editor).toBeVisible();
+    const others = await editor.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      let others = 0;
+      const [r, g, b] = data;
+      // The browser shares a tab as video, which moves its colours a little, and all of one colour alike.
+      if (r! < 150 || g! > 80 || b! > 80) return `not the page: ${r} ${g} ${b}`;
+      for (let i = 0; i < data.length; i += 4) if ([r, g, b].some((value, at) => Math.abs(data[i + at]! - value!) > 12)) others++;
+      return others;
+    });
+    expect(others).toBe(0);
+    await expect(part('panel')).toHaveCSS('opacity', '1');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('capture: another tab the visitor chooses is captured, though Chrome would bring it to the front', async ({ playwright, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Chromium alone can answer its prompt by itself');
+  const free = createServer().listen(0, '127.0.0.1');
+  await once(free, 'listening');
+  const { port } = free.address() as AddressInfo;
+  free.close();
+  await once(free, 'close');
+  // The headless shell shares no other tab.
+  const browser = await playwright.chromium.launch({ channel: 'chromium', args: ['--auto-select-tab-capture-source-by-title=The other tab', `--remote-debugging-port=${port}`] });
+  try {
+    // Playwright makes every page of its own look visible, and this is about one that is hidden.
+    const [context] = (await playwright.chromium.connectOverCDP(`http://127.0.0.1:${port}`, { noDefaults: true })).contexts();
+    const other = await context!.newPage();
+    await other.setContent('<title>The other tab</title><body style="background: rgb(20, 60, 200)">');
+    const page = await context!.newPage();
+    const { editor } = await editorOf(page);
+    await page.addInitScript(() => {
+      const share = MediaDevices.prototype.getDisplayMedia;
+      // With `preferCurrentTab` Chromium offers this tab alone, and chooses no other by itself. The rest is as the chat asks.
+      MediaDevices.prototype.getDisplayMedia = function (options) {
+        const { controller } = options as { controller?: object };
+        return share.call(this, { video: true, selfBrowserSurface: 'include', ...(controller && { controller }) } as DisplayMediaStreamOptions);
+      };
+    });
+    const query = new URLSearchParams({ api: server.url, key: keyOf(info.title) });
+    await page.goto(`${baseURL}/gallery/chat.html?${query}`);
+    await page.bringToFront();
+    await page.locator('agentflow-chat [part="launcher"]').click();
+    await page.locator('agentflow-chat [part="attach"]').click();
+    await page.locator('agentflow-chat').getByRole('menuitem', { name: 'Capture screen' }).click();
+    const picture = editor.locator('canvas');
+    await expect(picture.or(page.locator('agentflow-chat [part="file-note"]:not([hidden])'))).toBeVisible({ timeout: 10_000 });
+    await expect(picture).toBeVisible();
+    const [r, g, b] = await middlePixel(picture);
+    expect(r! < 80 && g! < 110 && b! > 150, `the other tab: ${r} ${g} ${b}`).toBe(true);
+  } finally {
+    await browser.close();
+  }
 });

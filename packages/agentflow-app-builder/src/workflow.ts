@@ -10,6 +10,7 @@ import { openDefect } from "./notifications.js";
 import { RUN_OUTCOME, runOutcomeWatch } from "./run-outcome.js";
 import { appCreatesThreadRecords } from "./conversation.js";
 import { appPermission } from "./app-permissions.js";
+import { windowIsValid } from "./view-filters.js";
 
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
@@ -957,38 +958,130 @@ export function integration(id: string, name: string, options: IntegrationOption
   }, settings);
 }
 
-export interface RelationshipOptions {
-  start: string | object;
-  end: string | object;
+interface RelationshipWriteOptions {
   attributes?: Record<string, object>;
   expectedUpdatedAt?: string | object;
   idempotencyKey?: string | object;
   captureTo?: string;
 }
 
+// The link a step writes: the one between two records, or for an update and a retire the one `link` names by its id.
+export type RelationshipOptions = RelationshipWriteOptions &
+  ({ start: string | object; end: string | object; link?: undefined } | { link: string | object; start?: undefined; end?: undefined });
+
+export interface RelationshipFilter {
+  field: string;
+  op: string;
+  value?: unknown;
+}
+
+// What a find asks of the links it returns: at least one of `start`, `end` and `link`, each of which reads one id or a
+// list of ids.
+export interface RelationshipFindOptions {
+  start?: string | object;
+  end?: string | object;
+  link?: string | object;
+  where?: RelationshipFilter[];
+  ended?: "exclude" | "include" | "only";
+  sort?: string;
+  dir?: "asc" | "desc";
+  limit?: number;
+  captureTo?: string;
+}
+
 const isBinding = (value: unknown): value is Record<string, unknown> =>
   isObject(value) && ["reference", "template", "literal"].includes(value.kind as string);
 
-// Creates, updates or retires the relationship `key` between the records `start` and `end`. `key` is the key of a
-// file of relationships/. A string option is a context path; anything else is ref(...), tpl(...) or lit(...). An
-// update writes every attribute anew. `attributes: {}` writes the empty list the designer saves.
-export function relationship(id: string, name: string, key: string, operation: "create" | "update" | "retire", options: RelationshipOptions, settings?: Record<string, unknown>) {
+// Whether a binding holds nothing to resolve, which AgentFlow reads as a member nobody bound. Mirrors
+// FieldBinding::is_empty in backend/crates/reflexify-workflows/src/nodes/binding.rs.
+const isBlank = (binding: Record<string, unknown>): boolean =>
+  !(binding.kind === "literal" && binding.valueJson !== undefined) && String(binding.value ?? "").trim() === "";
+
+const RELATIONSHIP_WRITES = ["attributes", "expectedUpdatedAt", "idempotencyKey"] as const;
+const RELATIONSHIP_FINDS = ["where", "ended", "sort", "dir", "limit"] as const;
+// Mirrors FilterOp in backend/crates/reflexify-workflows/src/nodes/entity_record.rs: a step whose operator AgentFlow
+// does not know cannot be read when it runs.
+const FILTER_OPERATORS = [
+  "eq", "ne", "gt", "gte", "lt", "lte", "contains", "not_contains", "starts_with", "ends_with", "in", "not_in",
+  "between", "within", "range_any", "is_empty", "is_not_empty",
+];
+
+// The settings of a find that are not what AgentFlow does without them.
+function findSettings(where: string, base: string, { where: filters, ended, sort, dir, limit }: RelationshipFindOptions): Record<string, unknown> {
+  const p: Record<string, unknown> = {};
+  if (filters !== undefined) {
+    const here = at(base, "where");
+    if (!Array.isArray(filters)) refuse(where, here, `a list of flt(attribute, operator, value), not ${shown(filters)}`);
+    filters.forEach((filter: unknown, i: number) => {
+      const pointer = at(here, i);
+      if (!isObject(filter)) refuse(where, pointer, `flt(attribute, operator, value), not ${shown(filter)}`);
+      onlyMembers(filter, CONFIG_MEMBERS.filter!, where, pointer);
+      if (typeof filter.field !== "string" || filter.field.trim() === "") refuse(where, at(pointer, "field"), `an attribute of the relationship, not ${shown(filter.field)}`);
+      oneOf(where, at(pointer, "op"), "op", FILTER_OPERATORS, filter.op);
+      const empty = filter.op === "is_empty" || filter.op === "is_not_empty";
+      if (!(empty && filter.value === undefined) && !isBinding(filter.value)) refuse(where, at(pointer, "value"), `ref(...), tpl(...) or lit(...), not ${shown(filter.value)}`);
+      if (filter.op === "within") {
+        const { kind, value, valueJson = value } = filter.value as Record<string, unknown>;
+        if (kind !== "literal" || typeof valueJson !== "string" || !windowIsValid(valueJson.trim())) {
+          refuse(where, at(pointer, "value"), `within takes a date window written out, such as lit("this_month") or lit("last_30_days")`);
+        }
+      }
+    });
+    if (filters.length) p.where = filters;
+  }
+  if (ended !== undefined) oneOf(where, at(base, "ended"), "ended", ["exclude", "include", "only"], ended);
+  if (ended !== undefined && ended !== "exclude") p.ended = ended;
+  if (sort !== undefined && (typeof sort !== "string" || sort.trim() === "")) refuse(where, at(base, "sort"), `"updated_at", "created_at" or an attribute of the relationship, not ${shown(sort)}`);
+  if (sort !== undefined && sort !== "updated_at") p.sort = sort;
+  if (dir !== undefined) oneOf(where, at(base, "dir"), "dir", ["asc", "desc"], dir);
+  if (dir === "asc") p.dir = dir;
+  if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= SEARCH_LIMIT_MAX)) {
+    refuse(where, at(base, "limit"), `a find returns from 1 to ${SEARCH_LIMIT_MAX} links, not ${shown(limit)}; its total counts them all`);
+  }
+  if (limit !== undefined) p.limit = limit;
+  return p;
+}
+
+// Creates, updates or retires a link of the relationship `key`, or finds and counts links and writes nothing. `key` is
+// the key of a file of relationships/. A string option is a context path; anything else is ref(...), tpl(...) or
+// lit(...). An update between two records writes every attribute anew; one by `link` writes only those it binds.
+// `attributes: {}` writes the empty list the designer saves.
+export function relationship(id: string, name: string, key: string, operation: "find", options: RelationshipFindOptions, settings?: Record<string, unknown>): ReturnType<typeof node>;
+export function relationship(id: string, name: string, key: string, operation: "create" | "update" | "retire", options: RelationshipOptions, settings?: Record<string, unknown>): ReturnType<typeof node>;
+export function relationship(id: string, name: string, key: string, operation: string, options: RelationshipOptions | RelationshipFindOptions, settings?: Record<string, unknown>) {
   const where = `relationship step ${id}`;
   const base = "/parameters";
-  checkOptions(where, base, options, ["start", "end", "attributes", "expectedUpdatedAt", "idempotencyKey", "captureTo"]);
+  const finds = operation === "find";
+  checkOptions(
+    where, base, options,
+    ["start", "end", "link", ...(finds ? RELATIONSHIP_FINDS : RELATIONSHIP_WRITES), "captureTo"],
+    (finds ? RELATIONSHIP_WRITES : RELATIONSHIP_FINDS).map((member) => [member, finds ? "a find writes nothing" : "only a find takes it"]),
+  );
   const reference = `\${relationship:${key}}`;
   if (relationshipReference(reference) === undefined) refuse(where, at(base, "relationshipTypeKey"), `the key of a relationship of the package, such as "case_contact", not ${shown(key)}`);
-  oneOf(where, at(base, "operation"), "operation", ["create", "update", "retire"], operation);
-  const { attributes, captureTo } = options;
-  const bound = (member: "start" | "end" | "expectedUpdatedAt" | "idempotencyKey"): object => {
-    const value = options[member];
+  oneOf(where, at(base, "operation"), "operation", ["create", "update", "retire", "find"], operation);
+  const { attributes, expectedUpdatedAt, idempotencyKey, captureTo } = options as RelationshipWriteOptions;
+  const bound = (member: string, value: unknown): object => {
     const here = at(base, member);
     if (typeof value === "string" && value.trim() !== "" && !value.includes("{")) return ref(value);
     if (!isBinding(value)) refuse(where, here, `a context path such as "subject.record_id", ref(...), tpl(...) or lit(...), not ${shown(value)}`);
     return value;
   };
+  const named = (member: "start" | "end" | "link"): object => {
+    const binding = bound(member, options[member]) as Record<string, unknown>;
+    if (isBlank(binding)) refuse(where, at(base, member), "names no record: leave it out, or bind it");
+    if (!finds && Array.isArray(binding.valueJson)) refuse(where, at(base, member), `takes one id, not a list: only a find reads a list of ids, so ${operation} the links one at a time, in a For Each`);
+    return binding;
+  };
+  if (options.link !== undefined && !finds) {
+    if (operation === "create") refuse(where, at(base, "link"), "a create makes a new link between start and end: only an update, a retire and a find name one by its id");
+    if (options.start !== undefined || options.end !== undefined) refuse(where, at(base, "link"), "names the link in place of its two records: leave start and end out");
+  }
+  if (finds && options.start === undefined && options.end === undefined && options.link === undefined) {
+    refuse(where, at(base, "start"), "a find names a start, an end or a link");
+  }
   if (operation === "retire" && isObject(attributes) && Object.keys(attributes).length) refuse(where, at(base, "attributes"), "a retire writes no attributes");
-  if (operation === "create" && options.expectedUpdatedAt !== undefined) refuse(where, at(base, "expectedUpdatedAt"), "only an update and a retire compare it with the link");
+  if (operation === "create" && expectedUpdatedAt !== undefined) refuse(where, at(base, "expectedUpdatedAt"), "only an update and a retire compare it with the link");
   if (attributes !== undefined && !isObject(attributes)) refuse(where, at(base, "attributes"), `an object of attribute key to ref(...), tpl(...) or lit(...), not ${shown(attributes)}`);
   const written = Object.entries(attributes ?? {}).map(([attribute, value]) => {
     if (!isBinding(value)) refuse(where, at(at(base, "attributes"), attribute), `ref(...), tpl(...) or lit(...), not ${shown(value)}`);
@@ -997,14 +1090,17 @@ export function relationship(id: string, name: string, key: string, operation: "
   if (captureTo !== undefined && (typeof captureTo !== "string" || !/^(vars|input)\../.test(captureTo))) {
     refuse(where, at(base, "captureTo"), `captureTo is a path under vars. or input., such as "vars.link", not ${shown(captureTo)}`);
   }
+  const byEnds = !finds && options.link === undefined;
   return node(id, name, "entity_relationship", {
     operation,
     relationshipTypeKey: reference,
-    startRecord: bound("start"),
-    endRecord: bound("end"),
+    ...(byEnds || options.start !== undefined ? { startRecord: named("start") } : {}),
+    ...(byEnds || options.end !== undefined ? { endRecord: named("end") } : {}),
+    ...(options.link === undefined ? {} : { link: named("link") }),
+    ...(finds ? findSettings(where, base, options as RelationshipFindOptions) : {}),
     ...(attributes === undefined ? {} : { attributes: written }),
-    ...(options.expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: bound("expectedUpdatedAt") }),
-    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: bound("idempotencyKey") }),
+    ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt: bound("expectedUpdatedAt", expectedUpdatedAt) }),
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey: bound("idempotencyKey", idempotencyKey) }),
     ...(captureTo === undefined ? {} : { captureTo }),
   }, settings);
 }

@@ -38,7 +38,7 @@ function effectiveType(field) {
         return typeof field.auto_number_format === "string" ? "text" : "number";
     return type;
 }
-function windowIsValid(slug) {
+export function windowIsValid(slug) {
     if (WINDOWS.includes(slug))
         return true;
     const days = LAST_N_DAYS.exec(slug);

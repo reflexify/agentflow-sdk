@@ -1,45 +1,43 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import '../src/chat/index.js';
 import {
   CHAT_CONFIG,
+  FILES,
+  MB,
+  PDF_BYTES,
   PUBLIC_KEY,
+  REDRAWN,
   SITE,
   VERIFY_FIRST,
+  WITH_FILES,
   answer,
-  chatWith,
   confirmByEmail,
+  fakePictures,
+  idOf,
   input,
-  mountChat,
+  isUpload,
+  mountFiles,
+  never,
+  pdf,
+  photo,
   problem,
   row,
+  sentParts,
   settle,
   sheetOf,
   shown,
   siteToken,
   statusOf,
+  texts,
+  traces,
   until,
+  uploads,
   type Chat,
-  type ChatCall,
+  type Mounted,
   type Route,
 } from './chat-support.js';
 
-const MB = 1024 * 1024;
-const FILES = { types: ['.png', '.jpg', '.jpeg', '.webp', '.txt', '.csv', '.pdf', '.docx', '.xlsx'], max_bytes: 5 * MB };
-const WITH_FILES = { ...CHAT_CONFIG, files: FILES };
-const PDF_BYTES = '%PDF-1.7 invoice';
-const pdf = (name = 'invoice.pdf', bytes: BlobPart = PDF_BYTES) => new File([bytes], name, { type: 'application/pdf' });
-const photo = (name = 'corner.jpeg', type = 'image/jpeg') => new File(['photo with a location'], name, { type });
-
-/** What a picture is redrawn as: its bytes say so, and its type is what the canvas was asked for. */
-const REDRAWN = 'redrawn';
-let decode: ReturnType<typeof vi.fn>;
-
-beforeEach(() => {
-  decode = vi.fn(async () => ({ width: 800, height: 600, close: () => undefined }));
-  vi.stubGlobal('createImageBitmap', decode);
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: vi.fn(), drawImage: vi.fn() }) as never);
-  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done, type) => done(new Blob([REDRAWN], { type })));
-});
+const decode = fakePictures();
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -49,63 +47,10 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const isUpload = (call: ChatCall) => call.path.startsWith('messages/file?');
-const uploads = (chat: Chat) => chat.calls.filter(isUpload);
-const texts = (chat: Chat) => chat.calls.filter((c) => c.method === 'POST' && c.path === 'messages');
-const idOf = (call: ChatCall) => new URLSearchParams(call.path.split('?')[1]).get('client_message_id');
-const never = () => new Promise<Response>(() => undefined);
-
-async function sentParts(call: ChatCall) {
-  return Promise.all(call.form!.map(async ([name, value]) => (typeof value === 'string' ? [name, value] : [name, value.name, value.type, await value.text()])));
-}
-
-async function mountFiles(override: Route = () => undefined, config: object = WITH_FILES, attributes: Record<string, string> = {}) {
-  const chat = chatWith(config, override);
-  const mounted = await mountChat(chat, { attributes });
-  const { root } = mounted;
-  const part = (name: string) => root.querySelector<HTMLElement>(`[part='${name}']`);
-  const bubbles = () => [...root.querySelectorAll<HTMLElement>("[part='message']")];
-  /** As a browser hands over a file copied in Finder, with its name as text, or one dropped. */
-  const give = (type: 'paste' | 'drop', files: File[], types = type === 'paste' ? ['text/plain', 'Files'] : ['Files']) => {
-    const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
-    Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: { files, types } });
-    input(root).dispatchEvent(event);
-    return event;
-  };
-  const waiting = () => (part('tray') && !part('tray')!.hidden ? part('file-name')!.textContent : null);
-  const attach = async (file: File, name = file.name) => {
-    give('paste', [file]);
-    await until(() => waiting() === name && part('tray')!.getAttribute('data-state') === 'ready', `${name} waiting`);
-  };
-  const submit = () => part('composer')!.dispatchEvent(new Event('submit', { cancelable: true }));
-  const write = (text: string) => {
-    input(root).value = text;
-    submit();
-    return bubbles().at(-1)!;
-  };
-  /** Sends the file with its words, and waits until it is going up. */
-  const upload = async (text: string, file = pdf()) => {
-    const before = uploads(chat).length;
-    await attach(file);
-    const bubble = write(text);
-    await until(() => uploads(chat).length === before + 1, 'the upload');
-    return bubble;
-  };
-  return { ...mounted, chat, part, bubbles, give, waiting, attach, submit, write, upload };
-}
-
-type Mounted = Awaited<ReturnType<typeof mountFiles>>;
-
-/** Whether the page can find any trace of the file: in the window, its log lines' pictures, or the site's storage. */
-function traces({ root }: Mounted, ...words: string[]): string[] {
-  const held = [root.innerHTML, input(root).value, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join('\n');
-  return [...words.filter((word) => held.includes(word)), ...(root.querySelector('canvas') ? ['a picture'] : [])];
-}
-
 describe('attaching a file', () => {
   it.each([
     ['without files, from an older server or with them off', CHAT_CONFIG],
-    ['with captures alone, which this window cannot take yet', { ...CHAT_CONFIG, capture: true }],
+    ['with captures alone, which need files', { ...CHAT_CONFIG, capture: true }],
   ])('a chat %s has no control, and a pasted picture is the page’s own', async (_, config) => {
     const { part, give, waiting } = await mountFiles(undefined, config);
     expect(part('attach')!.hidden).toBe(true);
@@ -405,14 +350,16 @@ it('a file held until the visitor confirms is sent whole once they have', async 
 describe('a_tool_that_asks_who_they_are', () => {
   it.each([
     { name: 'the file is still held, so it goes again', kept: true },
+    { name: 'the page was left and kept, so the file is gone and the visitor is asked', kept: false, left: true },
     { name: 'a later message took its place, so nothing is posted and the visitor is asked', kept: false },
-  ])('$name', async ({ kept }) => {
+  ])('$name', async ({ kept, left }) => {
     const { chat, root, upload, write, bubbles } = await mountFiles((call) => (isUpload(call) && uploads(chat).length === 2 ? problem(409, 'MESSAGE_THREAD_CLOSED') : confirms(call)));
     const bubble = await upload('Cancel this order');
     const stream = () => chat.streams[0]!;
     await until(() => chat.streams.length === 1, 'the stream');
     stream().push('message', { ...row(1, 'visitor', 'Cancel this order', bubble.getAttribute('data-client-id')), file: 'file' }, 1);
-    if (!kept) {
+    if (left) window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    else if (!kept) {
       write('Hello?');
       await until(() => texts(chat).length === 1, 'the later message posted, not yet in the log');
     }
@@ -431,7 +378,7 @@ describe('a_tool_that_asks_who_they_are', () => {
       await until(() => shown(root, 'file-note') !== null, 'the line');
       await settle();
       expect(shown(root, 'file-note')).toBe('Send your last message and its file again.');
-      expect([uploads(chat).length, texts(chat).length]).toEqual([1, 1]);
+      expect([uploads(chat).length, texts(chat).length]).toEqual([1, left ? 0 : 1]);
     }
   });
 });

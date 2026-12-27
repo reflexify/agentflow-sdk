@@ -1,6 +1,5 @@
-export const CHAT_CSS = `
-:host {
-  all: initial;
+export const coloursOn = (selector: string) => `
+${selector} {
   --afc-bg: #ffffff;
   --afc-fg: #111827;
   --afc-muted: #5b6472;
@@ -10,7 +9,7 @@ export const CHAT_CSS = `
   --afc-shadow: 0 12px 32px rgb(15 23 42 / 0.18), 0 2px 6px rgb(15 23 42 / 0.12);
 }
 @media (prefers-color-scheme: dark) {
-  :host {
+  ${selector} {
     --afc-bg: #17191c;
     --afc-fg: #f2f4f7;
     --afc-muted: #a3abb7;
@@ -20,6 +19,14 @@ export const CHAT_CSS = `
     --afc-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
   }
 }
+`;
+
+export const FONT = `font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;`;
+
+export const CHAT_CSS = `
+:host { all: initial; direction: ltr; }
+${coloursOn(':host')}
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -27,8 +34,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [part='launcher'], [part='panel'] {
   position: fixed;
   z-index: 2147483000;
-  font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  ${FONT}
 }
 [part='launcher'] {
   right: 20px;
@@ -222,6 +228,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [part='progress']::-webkit-progress-value { background: currentColor; }
 [part='progress']::-moz-progress-bar { background: currentColor; }
 [part='file-note'] { margin: 0; padding: 10px 16px; border-top: 1px solid var(--afc-line); font-size: 13px; color: var(--afc-danger); }
+[part='file-note'][data-soft] { color: var(--afc-muted); }
 [part='tray'] { display: flex; align-items: center; gap: 10px; padding: 12px 12px 0; border-top: 1px solid var(--afc-line); }
 [part='file-note']:not([hidden]) + [part='tray'] { border-top: 0; padding-top: 0; }
 [part='tray']:not([hidden]) + [part='composer'] { border-top: 0; }
@@ -240,7 +247,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [part='file-about'] { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
 [part='file-name'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [part='file-size'] { font-size: 12.5px; color: var(--afc-muted); }
-[part='file-remove'], [part='attach'] {
+[part='file-edit'], [part='file-remove'], [part='attach'] {
   flex: none;
   width: 40px;
   height: 40px;
@@ -251,16 +258,48 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 10px;
   background: transparent;
 }
-[part='file-remove'] { width: 36px; height: 36px; border: 0; color: var(--afc-muted); }
-[part='file-remove'] svg { width: 18px; height: 18px; }
+[part='file-edit'], [part='file-remove'] { width: 36px; height: 36px; border: 0; color: var(--afc-muted); }
+[part='file-edit'] + [part='file-remove'] { margin-left: -6px; }
+[part='file-edit'] svg, [part='file-remove'] svg { width: 18px; height: 18px; }
 [part='attach'] svg { width: 21px; height: 21px; }
 [part='composer'] {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 8px;
   padding: 12px;
   border-top: 1px solid var(--afc-line);
 }
+[part='menu'] {
+  position: absolute;
+  bottom: 60px;
+  left: 12px;
+  z-index: 1;
+  width: 226px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  background: var(--afc-bg);
+  border: 1px solid var(--afc-line);
+  border-radius: 12px;
+  box-shadow: var(--afc-shadow);
+}
+[part='menu'] button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: start;
+}
+[part='menu'] button:hover, [part='menu'] button:focus { background: var(--afc-bubble); }
+[part='menu'] button:focus-visible { outline-offset: -2px; }
+[part='menu'] svg { flex: none; width: 18px; height: 18px; }
+/* Out of a capture, with its focus and its scroll as they were, which \`display\` or \`visibility\` would lose. */
+[data-away] { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }
 [part='input'] {
   flex: 1;
   min-width: 0;
@@ -310,7 +349,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
     border: 0;
     border-radius: 0;
   }
-  [part='file-remove'], [part='attach'], [part='attach']:not([hidden]) ~ [part='send'] { width: 44px; height: 44px; }
+  [part='file-edit'], [part='file-remove'], [part='attach'], [part='attach']:not([hidden]) ~ [part='send'] { width: 44px; height: 44px; }
+  [part='menu'] { bottom: 64px; }
   [part='attach']:not([hidden]) ~ [part='input'] { min-height: 44px; }
 }
 `;

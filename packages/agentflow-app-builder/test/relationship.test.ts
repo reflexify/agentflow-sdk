@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildPackage, merge } from "../src/build.js";
 import { relationshipObject } from "../src/relationship.js";
-import { edges, end, graph, INITIATOR, lit, node, ref, relationship, restricted, start, workflow } from "../src/workflow.js";
+import { edges, end, flt, graph, INITIATOR, lit, node, ref, relationship, restricted, start, workflow } from "../src/workflow.js";
 
 const mini = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/mini/config");
 const many = { minimum: 0, maximum: null };
@@ -35,6 +35,13 @@ function build(change: object = {}, step: any = relationship("link", "Link", "no
   const link = workflow("link", "Link", "Links a contact.", INITIATOR, restricted("support_group_id"), g, schema);
   return buildPackage({ configDir: dir, sections: merge([{ workflows: { link }, triggers: {}, actions: {} }], ["link"]) });
 }
+
+const inALoop = (step: any) =>
+  node("each", "Each", "for_each", {
+    listSource: "input.contacts",
+    itemAlias: "item",
+    body: { ...graph("One", [{ ...start(), id: "one_start" }, step, end("one_done", "Done")], edges(["b1", "one_start", step.id], ["b2", step.id, "one_done"])), start: "one_start" },
+  });
 
 const attribute = (schema: object) => ({ attribute_schema: { type: "object", properties: { role: schema } } });
 const count = (change: object) => ({ cardinality: { ends_per_start: { ...many, ...change }, starts_per_end: many } });
@@ -73,6 +80,32 @@ describe("a relationship between two entities", () => {
     expect(written({})).not.toHaveProperty("attributes");
   });
 
+  it("leaves out what a find does not say", () => {
+    const step = relationship("find", "Find", "note_contact", "find", { start: ref("input.contact"), where: [], ended: "exclude", sort: "updated_at", dir: "desc" });
+    const { id, label, ...written } = JSON.parse(build({}, step)["objects/workflow/link.json"]!).nodes[1].parameters;
+    expect(written).toEqual({ operation: "find", relationshipTypeKey: "@obj.key:relationship:note_contact", startRecord: ref("input.contact") });
+  });
+
+  it("takes lists of ids in a find", () => {
+    const ids = lit(["a", "b"]);
+    const step = relationship("find", "Find", "note_contact", "find", { start: ids, end: ids, link: ids });
+    expect(step.parameters).toMatchObject({ startRecord: ids, endRecord: ids, link: ids });
+  });
+
+  it("writes no identity for an empty one", () => {
+    expect(JSON.parse(build({ identity: [] })["objects/relationship/note_contact.json"]!)).not.toHaveProperty("identity");
+  });
+
+  it.each<[string, object, () => any, string]>([
+    ["an identity", { identity: ["role"] }, () => undefined, "2028.03"],
+    ["a find", {}, () => relationship("find", "Find", "note_contact", "find", { start: "input.contact" }), "2028.03"],
+    ["an end by link", {}, () => relationship("find", "Find", "note_contact", "retire", { link: "input.contact" }), "2028.03"],
+    ["an end by link in a loop", {}, () => inALoop(relationship("one", "One", "note_contact", "retire", { link: "item.id" })), "2028.03"],
+    ["neither", {}, () => undefined, "2026.10"],
+  ])("needs its month with %s", (_, change, step, month) => {
+    expect(JSON.parse(build(change, step())["manifest.json"]!).minPlatformVersion).toBe(month);
+  });
+
   it("refuses a file that is not an object", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relationship-"));
     fs.mkdirSync(path.join(dir, "relationships"));
@@ -92,6 +125,7 @@ describe("a relationship between two entities", () => {
     ["an attribute type AgentFlow lacks", attribute({ type: "integer", title: "Role" }), /string, number, boolean or array/],
     ["a list of free values", attribute({ type: "array", title: "Role", items: { type: "string" } }), /must name the options/],
     ["an option listed twice", attribute({ type: "string", title: "Role", enum: ["a", "a"] }), /listed twice/],
+    ["an identity that is no list", { identity: "role" }, /note_contact\.json#\/identity: must be a list/],
     ["a required attribute it does not declare", { attribute_schema: { type: "object", properties: {}, required: ["role"] } }, /not an attribute/],
   ])("refuses %s", (_, change, message) => {
     expect(() => build(change)).toThrow(message);
@@ -104,6 +138,17 @@ describe("a relationship between two entities", () => {
     ["a key written by hand", () => node("link", "Link", "entity_relationship", { relationshipTypeKey: "note_contact" }), /name a relationship of the package/],
     ["attributes on a retire", () => relationship("link", "Link", "note_contact", "retire", { ...ends, attributes: role }), /writes no attributes/],
     ["an expected time on a create", () => relationship("link", "Link", "note_contact", "create", { ...ends, attributes: role, expectedUpdatedAt: "input.seen" }), /only an update and a retire/],
+    ["an operator AgentFlow lacks", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", where: [flt("role", "like", lit("x"))] }), /relationship step find#\/parameters\/where\/0\/op/],
+    ["a value that is no binding", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", where: [flt("role", "eq", "customer")] }), /where\/0\/value: ref/],
+    ["an unknown attribute in a find's where", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", where: [flt("rank", "eq", lit("1"))] }), /workflow link#\/graph\/nodes\/1\/parameters\/where\/0\/field: rank is not an attribute/],
+    ["an undeclared attribute on an update by link", () => relationship("link", "Link", "note_contact", "update", { link: "input.contact", attributes: { rank: lit("1") } }), /rank is not an attribute/],
+    ["an ended AgentFlow lacks", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", ended: "all" as any }), /parameters\/ended/],
+    ["a blank start beside a link", () => relationship("find", "Find", "note_contact", "find", { start: ref(" "), link: "input.contact" }), /parameters\/start: /],
+    ["a list as the start of a create", () => relationship("link", "Link", "note_contact", "create", { start: lit(["a"]), end: "input.contact", attributes: { role: lit("x") } }), /step link#\/parameters\/start: .*one id/],
+    ["a list as the end of an update", () => relationship("link", "Link", "note_contact", "update", { start: "input.contact", end: lit(["a", "b"]), attributes: { role: lit("x") } }), /step link#\/parameters\/end: .*one id/],
+    ["a list as the link of a retire", () => relationship("link", "Link", "note_contact", "retire", { link: lit(["a"]) }), /step link#\/parameters\/link: .*one id/],
+    ["the key of an end", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", endKey: "x" } as any), /endKey/],
+    ["links that wait", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", waiting: true } as any), /waiting/],
     ["an end that is a template string", () => relationship("link", "Link", "note_contact", "retire", { ...ends, end: "{{ input.contact }}" }), /a context path/],
   ])("refuses a step with %s", (_, step, message) => {
     expect(() => build({}, step())).toThrow(message);

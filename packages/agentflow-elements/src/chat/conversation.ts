@@ -12,7 +12,7 @@ export interface Pending {
   text: string;
   state: PendingState;
   file?: Waiting;
-  /** What a file the window no longer holds was. */
+  /** What a file the window no longer shows was. With `file` still there, it is only on its way: sent, it goes. */
   fileGone?: Waiting['kind'];
 }
 
@@ -45,7 +45,7 @@ export type ConversationAction =
   | { type: 'typing'; until: number | null }
   | { type: 'reconnected' }
   | { type: 'reset' }
-  | { type: 'forgetFiles' }
+  | { type: 'forgetFiles' | 'hideFiles' }
   | { type: 'clear'; keep?: readonly string[] }
   | { type: 'drop'; clientIds: readonly string[] };
 
@@ -139,7 +139,8 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
     case 'hold': {
       const state = PENDING_STATE[action.type];
       if (!c.pending.some((p) => p.clientId === action.clientId && p.state !== state)) return c;
-      return { ...c, pending: c.pending.map((p) => (p.clientId === action.clientId ? { ...p, state } : p)) };
+      const next = (p: Pending): Pending => ({ ...p, state, file: state === 'sent' && p.fileGone ? undefined : p.file });
+      return { ...c, pending: c.pending.map((p) => (p.clientId === action.clientId ? next(p) : p)) };
     }
     case 'release':
       return c.pending.some((p) => p.state === 'held') ? { ...c, pending: c.pending.map((p) => (p.state === 'held' ? { ...p, state: 'sending' } : p)) } : c;
@@ -168,6 +169,8 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
       return { rows: [], pending: c.pending.filter((p) => p.state !== 'sent'), typingUntil: null, replies: [] };
     case 'forgetFiles':
       return { ...c, pending: c.pending.map(({ file, ...p }) => (file ? { ...p, fileGone: file.kind } : p)) };
+    case 'hideFiles':
+      return { ...c, pending: c.pending.map((p) => (p.file ? { ...p, fileGone: p.file.kind, file: p.state === 'sending' ? p.file : undefined } : p)) };
     case 'clear':
       return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => action.keep?.includes(p.clientId)) };
     case 'drop':

@@ -6,5 +6,6 @@ export interface FilterSurface {
     where: string;
     preset: boolean;
 }
+export declare function windowIsValid(slug: string): boolean;
 export declare function checkFilterRule(rule: unknown, surface: FilterSurface, pointer: string): void;
 //# sourceMappingURL=view-filters.d.ts.map

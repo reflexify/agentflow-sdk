@@ -1,6 +1,8 @@
+import { canCapture } from '../capture/picture.js';
 import { VERSION } from '../version.js';
-import { pastedFile, prepare, problemText, refusedFile, type Waiting } from './attachment.js';
-import { h, icon, setText } from './dom.js';
+import { coveredCopy, pastedFile, prepare, problemText, refusedFile, type Waiting } from './attachment.js';
+import { ScreenCapture, siteContext, wellFormed, type Outcome } from './capture.js';
+import { adoptStyles, h, icon, setText } from './dom.js';
 import {
   EMPTY_CONVERSATION,
   lastPosition,
@@ -12,11 +14,13 @@ import {
   type PendingState,
   type Reply,
 } from './conversation.js';
+import { canEdit } from './editor.js';
 import { ChatSheet } from './forms.js';
+import { Menu } from './menu.js';
 import { NO_MARKS, sessionStore, type SessionMarks, type SessionStore } from './session-store.js';
 import { CHAT_LANGUAGES, CHAT_STRINGS, chatLocale, type ChatKey, type ChatLanguage } from './strings.js';
 import { CHAT_CSS } from './styles.js';
-import { FileTray, drawPreview, goneFile, sentFile } from './tray.js';
+import { FileTray, dropPreview, drawPreview, goneFile, nameOf, sentFile } from './tray.js';
 import {
   ChatRefusal,
   apiOrigin,
@@ -36,7 +40,7 @@ type Session =
   | { kind: 'none' }
   | { kind: 'opening'; token: Promise<string>; sub: string | null }
   | { kind: 'open'; token: string; follow: Follow | null }
-  | { kind: 'ended' };
+  | { kind: 'ended'; token: string; at: number };
 
 /** Why the window is unavailable: a `403` or `404` it could read is final, anything else may be an outage. */
 type Down = 'refused' | 'unreachable';
@@ -78,7 +82,7 @@ const RECHECK_GAP_MS = 30_000;
 type Confirming = { after: number; taken: 'pending' | 'yes' | 'maybe'; toSend: boolean };
 /** What a message may go through once only: a new chat after its thread closed, a hold to confirm, a leave that kept it. */
 type Detour = 'restarted' | 'unverified' | 'carried';
-type Note = { at: number; by: string | null; been: Set<Detour> };
+type Note = { at: number; asked: number; by: string | null; been: Set<Detour> };
 /** An identity answer lost on a chat this window cannot vouch for, and why. */
 type Unconfirmed = { error: unknown };
 
@@ -88,8 +92,6 @@ const identityAlreadySet = (error: unknown) => refusedAs(error, 'CHAT_IDENTITY_A
 const isIdentityRow = (row: LoggedMessage) => row.author === 'system' && row.notice === undefined;
 /** A post refused for its body (unreadable, too large, or a text the server does not take), which sending again cannot change. */
 const refusedForGood = (error: unknown) => error instanceof ChatRefusal && [400, 413, 422].includes(error.status);
-/** A lone UTF-16 surrogate, which JSON cannot carry as text, in place of a pair; the pair matches first. */
-const SURROGATE = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
 /** Blank as the server judges a text: only Unicode White_Space, which `trim()` does not match exactly. */
 const BLANK = /^\p{White_Space}*$/u;
 
@@ -99,20 +101,12 @@ type Item =
   | { kind: 'draft'; key: string; anchor: number; reply: Reply }
   | { kind: 'note'; key: string; anchor: number; reply: Reply };
 
+const PAPERCLIP = 'm16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551';
+const PLUS = 'M5 12h14M12 5v14';
+const SCREEN = 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4';
+
 const ITEM_RANK: Record<Item['kind'], number> = { row: 0, draft: 1, note: 1, pending: 2 };
 const draftKey = (streamId: string, segment: number) => `s:${streamId}#${segment}`;
-
-function adoptStyles(root: ShadowRoot): void {
-  if ('adoptedStyleSheets' in root && typeof CSSStyleSheet.prototype.replaceSync === 'function') {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(CHAT_CSS);
-    root.adoptedStyleSheets = [sheet];
-    return;
-  }
-  const style = document.createElement('style');
-  style.textContent = CHAT_CSS;
-  root.append(style);
-}
 
 function uuidV4(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -197,6 +191,7 @@ interface Ui {
   tray: FileTray;
   composer: HTMLFormElement;
   attach: HTMLButtonElement;
+  menu: Menu;
   picker: HTMLInputElement;
   label: HTMLLabelElement;
   input: HTMLTextAreaElement;
@@ -243,7 +238,7 @@ export class AgentFlowChat extends HTMLElement {
   #preparing = false;
   /** The visitor asked to confirm and send what waits, so the drain may open a chat for held messages and show the form. */
   #askWanted = false;
-  /** For each message in the queue: when it was written or tried again, the page's user then, and what it went through. */
+  /** For each message in the queue: when it was written or tried again (`asked` by the clock tabs share), the page's user then, and what it went through. */
   #notes = new Map<string, Note>();
   /** The request the queue is waiting on, and the message it posts, if any. */
   #waiting: { stop: AbortController; clientId: string | null } | null = null;
@@ -260,8 +255,27 @@ export class AgentFlowChat extends HTMLElement {
   #progress: { clientId: string; percent: number } | null = null;
   /** Words given back that still stand first in the box, which the next given back go after. */
   #givenBack = '';
+  /** The words given back of a message whose answer was lost, which the log may yet show. */
+  #unanswered: { clientId: string; text: string } | null = null;
+  /** The messages given back that `fileSendAgain` asks for. */
+  #toSendAgain = new Set<string>();
   #warned = false;
+  readonly #capture = new ScreenCapture(
+    (hidden) => [this.#ui!.launcher, this.#ui!.panel].forEach((node) => node.toggleAttribute('data-away', hidden)),
+    () => ({
+      t: (key) => this.#t(key),
+      lang: this.#locale,
+      accent: this.style.getPropertyValue('--afc-accent'),
+      onAccent: this.style.getPropertyValue('--afc-on-accent'),
+    }),
+  );
+  #capturesOffSaid = false;
+  /** `canCapture` as it was last drawn. */
+  #couldCapture = false;
+  /** `captureScreen()` was called before the settings said whether it can. */
+  #openOnceKnown = false;
   #storageChanged = (event: StorageEvent) => {
+    if (this.#store?.uses(event.storageArea) && event.key === this.#store.tokenKey && event.newValue === null) this.#endedBeside(event.oldValue);
     if (!this.#store || event.key !== this.#store.marksKey || event.newValue === null || !this.#store.uses(event.storageArea)) return;
     this.#marksChanged();
   };
@@ -269,6 +283,16 @@ export class AgentFlowChat extends HTMLElement {
   #pageShown = (event: PageTransitionEvent) => {
     if (event.persisted && this.#store) this.#marksChanged();
   };
+
+  /** The browser may keep the page as it is, to show it to whoever goes back to it. */
+  #pageLeft = (event: PageTransitionEvent) => {
+    if (event.persisted) this.#hideFiles(false);
+  };
+
+  /** Another tab has left the chat they share: its stream says so too, but not to a window that has not opened it. */
+  #endedBeside(token: string | null): void {
+    if (this.#session.kind === 'none' || (this.#session.kind === 'open' && this.#session.token === token)) this.#dropFiles();
+  }
 
   #marksChanged(): void {
     this.#readMarks();
@@ -280,9 +304,10 @@ export class AgentFlowChat extends HTMLElement {
     this.#render();
   }
 
-  /** Whether the stored marks are this window's: storage holds no other chat's token than the one open here. */
+  /** Whether the stored marks are this window's: storage holds no other chat's token than the one open, or ended, here. */
   get #marksStored(): boolean {
     const session = this.#session;
+    if (session.kind === 'ended') return this.#storesNoOther(session.token);
     return session.kind !== 'open' || this.#store!.storedToken() === session.token;
   }
 
@@ -302,6 +327,7 @@ export class AgentFlowChat extends HTMLElement {
     this.#ui ??= this.#build();
     window.addEventListener('storage', this.#storageChanged);
     window.addEventListener('pageshow', this.#pageShown);
+    window.addEventListener('pagehide', this.#pageLeft);
     window.addEventListener('online', this.#wake);
     window.addEventListener('focus', this.#wake);
     document.addEventListener('visibilitychange', this.#wake);
@@ -320,6 +346,7 @@ export class AgentFlowChat extends HTMLElement {
   disconnectedCallback(): void {
     window.removeEventListener('storage', this.#storageChanged);
     window.removeEventListener('pageshow', this.#pageShown);
+    window.removeEventListener('pagehide', this.#pageLeft);
     window.removeEventListener('online', this.#wake);
     window.removeEventListener('focus', this.#wake);
     document.removeEventListener('visibilitychange', this.#wake);
@@ -329,6 +356,10 @@ export class AgentFlowChat extends HTMLElement {
     }
     clearTimeout(this.#typingTimer);
     clearTimeout(this.#recheck);
+    if (!this.#ui) return;
+    this.#ui.menu.close();
+    // An element that is only moved is back in the page by then.
+    queueMicrotask(() => this.isConnected || this.#hideFiles(true));
   }
 
   attributeChangedCallback(_name: string, before: string | null, after: string | null): void {
@@ -351,9 +382,40 @@ export class AgentFlowChat extends HTMLElement {
     if (this.#api) this.#leave();
   }
 
+  /** Whether `captureScreen()` can capture now. `agentflow-chat:capture-ready` is dispatched each time it becomes true. */
+  get canCapture(): boolean {
+    return this.#takesFiles && this.#settings?.capture === true && canCapture() && canEdit();
+  }
+
+  /**
+   * What Capture screen in the window does, for a button of the site's own: call it in the click. Where the browser
+   * cannot capture, or the chat is not loaded, it opens the chat. Resolves once the visitor is done, and never rejects.
+   */
+  async captureScreen(): Promise<void> {
+    if (!this.#ui || !this.isConnected) return;
+    if (this.canCapture) return this.#captureScreen(null);
+    const settings = this.#settings;
+    if (settings && !(settings.files && settings.capture)) {
+      if (!this.#capturesOffSaid) console.warn('agentflow-chat: captureScreen() did nothing, since visitors cannot capture their screen in this chat.');
+      this.#capturesOffSaid = true;
+    } else if (this.#config === null) this.#openOnceKnown = true;
+    else this.#open();
+  }
+
+  /**
+   * What goes with a capture beside the page's address: the site's `release` and at most 20 short texts, 3 KB of JSON
+   * in all. Each call replaces the one before.
+   */
+  setPageContext(context: { release?: string; [name: string]: string | undefined }): void {
+    this.#capture.site = siteContext(context);
+    if (this.#capture.site) return;
+    console.warn('agentflow-chat: setPageContext() kept nothing: it takes at most 20 texts beside `release`, 3 KB in all, with no NUL character.');
+  }
+
   #build(): Ui {
     const root = this.attachShadow({ mode: 'open' });
-    adoptStyles(root);
+    adoptStyles(root, CHAT_CSS);
+    const attach = h('button', { part: 'attach', type: 'button', hidden: '' }, icon(PAPERCLIP));
     const ui: Ui = {
       launcher: h('button', { part: 'launcher', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'panel', hidden: '' }, icon('M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12Z')),
       panel: h('section', { part: 'panel', id: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'title', hidden: '' }),
@@ -376,12 +438,19 @@ export class AgentFlowChat extends HTMLElement {
         closed: () => this.#render(),
       }),
       fileNote: h('p', { part: 'file-note', hidden: '' }),
-      tray: new FileTray(() => {
-        this.#detach();
-        this.#ui!.input.focus();
-      }),
+      tray: new FileTray(
+        () => void this.#editPicture(),
+        () => {
+          this.#detach();
+          this.#ui!.input.focus();
+        },
+      ),
       composer: h('form', { part: 'composer', novalidate: '' }),
-      attach: h('button', { part: 'attach', type: 'button', hidden: '' }, icon('m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551')),
+      attach,
+      menu: new Menu(attach, [
+        { shape: PAPERCLIP, run: () => ui.picker.click() },
+        { shape: SCREEN, run: () => void this.#captureScreen(attach) },
+      ]),
       picker: h('input', { type: 'file', hidden: '' }),
       label: h('label', { class: 'label', for: 'input' }),
       input: h('textarea', { part: 'input', id: 'input', rows: '1' }),
@@ -389,7 +458,7 @@ export class AgentFlowChat extends HTMLElement {
       live: h('div', { part: 'live', 'aria-live': 'polite' }),
     };
     ui.log.append(ui.greeting);
-    ui.composer.append(ui.picker, ui.attach, ui.label, ui.input, ui.send);
+    ui.composer.append(ui.picker, ui.attach, ui.menu.node, ui.label, ui.input, ui.send);
     ui.panel.append(h('header', { part: 'header' }, ui.title, ui.end, ui.close), ui.log, ui.typing, ui.notice, ui.sheet.node, ui.fileNote, ui.tray.node, ui.composer);
     root.append(ui.launcher, ui.panel, ui.live);
     ui.launcher.addEventListener('click', () => (ui.panel.hidden ? this.#open() : this.#close()));
@@ -405,7 +474,17 @@ export class AgentFlowChat extends HTMLElement {
       event.preventDefault();
       this.#submit();
     });
-    ui.attach.addEventListener('click', () => ui.picker.click());
+    // An Enter held down on a button that then closes or moves the focus goes on to press what has the focus next.
+    ui.composer.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Enter' || !event.repeat || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      true,
+    );
+    ui.attach.addEventListener('click', () => (this.canCapture ? ui.menu.toggle() : ui.picker.click()));
     ui.picker.addEventListener('change', () => {
       const file = ui.picker.files?.[0];
       if (file) void this.#add(file);
@@ -430,10 +509,9 @@ export class AgentFlowChat extends HTMLElement {
     ui.log.addEventListener('click', (event) => {
       const target = event.target as Element;
       if (target.closest("[part='email-offer']")) return ui.sheet.askEmail();
-      if (target.closest("[part='confirm-send']")) return this.#pump(true);
       const cancelled = target.closest("[part='file-cancel']")?.parentElement?.getAttribute('data-client-id');
       if (cancelled) return this.#cancelFile(cancelled);
-      const clientId = target.closest("[part='retry']")?.parentElement?.getAttribute('data-client-id');
+      const clientId = target.closest("[part='retry'], [part='confirm-send']")?.parentElement?.getAttribute('data-client-id');
       if (clientId) this.#retry(clientId);
     });
     return ui;
@@ -482,7 +560,10 @@ export class AgentFlowChat extends HTMLElement {
     this.#config = answer;
     const config = typeof answer === 'object' ? answer : null;
     if (config) this.#siteOffered = config.verify_methods.includes('site');
-    if (config && !config.files && (this.#attached || this.#adding)) this.#detach();
+    if (config && !config.files && (this.#attached || this.#adding || this.#capture.busy)) {
+      this.#capture.stop();
+      this.#detach();
+    }
     this.#locale = chatLocale(this.getAttribute('lang'), navigator.languages, config ? config.branding.languages : CHAT_LANGUAGES);
     const color = config?.branding.color;
     const accent = color && HEX_COLOR.test(color) ? color : NEUTRAL_ACCENT;
@@ -506,10 +587,8 @@ export class AgentFlowChat extends HTMLElement {
     ui.greeting.textContent = config?.branding.greetings[this.#locale] || this.#t('greeting');
     ui.typing.textContent = this.#t('typing');
     ui.label.textContent = this.#t('inputLabel');
-    ui.input.placeholder = this.#t('placeholder');
     ui.send.setAttribute('aria-label', this.#t('send'));
-    ui.attach.setAttribute('aria-label', this.#t('attachFile'));
-    ui.attach.title = this.#t('attachFile');
+    ui.menu.label(this.#t('moreOptions'), [this.#t('attachFile'), this.#t('captureScreen')]);
     ui.picker.accept = config?.files?.types.join(',') ?? '';
     ui.sheet.paint();
     this.#render();
@@ -519,6 +598,7 @@ export class AgentFlowChat extends HTMLElement {
     if (!ui.launcher.hidden) return;
     ui.launcher.hidden = false;
     performanceMark('agentflow-chat:launcher');
+    if (this.#openOnceKnown) this.#open();
   }
 
   #open(): void {
@@ -541,6 +621,7 @@ export class AgentFlowChat extends HTMLElement {
 
   #close(): void {
     const ui = this.#ui!;
+    ui.menu.close();
     ui.panel.hidden = true;
     ui.launcher.setAttribute('aria-expanded', 'false');
     ui.launcher.focus();
@@ -580,7 +661,7 @@ export class AgentFlowChat extends HTMLElement {
       rows = await this.#api!.history(token, 0);
     } catch (error) {
       if (error instanceof ChatRefusal && error.status === 401) {
-        if (this.#isCurrent(token)) this.#discard(token);
+        this.#restart(token);
         return;
       }
     }
@@ -781,8 +862,8 @@ export class AgentFlowChat extends HTMLElement {
     const session = this.#session;
     if (session.kind !== 'open' || session.token !== token) return;
     session.follow?.stop();
-    this.#forget();
-    this.#session = { kind: 'ended' };
+    this.#forget(token);
+    this.#session = { kind: 'ended', token, at: performance.now() };
     this.#reconnecting = false;
     this.#dropFiles();
     this.#dispatch({ type: 'typing', until: null });
@@ -799,8 +880,25 @@ export class AgentFlowChat extends HTMLElement {
     this.#reset();
   }
 
-  #forget(): void {
-    this.#store!.forget();
+  /** Leaves an ended chat for a new one, or only ends it where what waits may open none by itself. */
+  #restart(token: string): void {
+    if (this.#mayRestart(token)) this.#discard(token);
+    else this.#ended(token);
+  }
+
+  /** Not once the window has left the page or storage holds another chat, which may be the next person's on the device. */
+  #mayRestart(token: string): boolean {
+    return this.isConnected && this.#storesNoOther(token);
+  }
+
+  #storesNoOther(token: string): boolean {
+    const stored = this.#store!.storedToken();
+    return stored === null || stored === token;
+  }
+
+  /** With `token`, another chat's stored token and marks stay. */
+  #forget(token?: string): void {
+    if (token === undefined || this.#storesNoOther(token)) this.#store!.forget();
     this.#confirming = null;
     this.#ui!.sheet.clear();
   }
@@ -816,24 +914,66 @@ export class AgentFlowChat extends HTMLElement {
 
   async #add(file: File): Promise<void> {
     const rules = this.#settings?.files;
-    if (!rules) return;
-    const adding = { name: file.name, send: false };
+    if (rules) await this.#attach(file.name, prepare(file, rules));
+  }
+
+  async #attach(name: string, preparing: Promise<Waiting | ChatKey>): Promise<void> {
+    const adding = { name, send: false };
     this.#adding = adding;
     this.#fileProblem = null;
     this.#render();
-    const ready = await prepare(file, rules).catch((): ChatKey => 'fileUnreadable');
+    const ready = await preparing.catch((): ChatKey => 'fileUnreadable');
     if (typeof ready === 'object') await drawPreview(ready).catch(() => undefined);
     // Removed, replaced or cleared for another person while it was read.
     if (this.#adding !== adding) return;
     this.#adding = null;
     if (typeof ready === 'string') return this.#sayFileProblem(ready);
+    if (ready !== this.#attached) this.#capture.keep(null);
     this.#attached = ready;
     this.#render();
     if (adding.send) this.#submit();
     else this.#announce(this.#t('fileAdded'));
   }
 
+  /** `back`: what has the focus again when nothing comes of it, if it is the window's own. */
+  #captureScreen(back: HTMLElement | null): Promise<void> {
+    if (this.#capture.busy) return Promise.resolve();
+    this.#fileProblem = null;
+    this.#render();
+    return this.#covered(this.#capture.take(), null, back);
+  }
+
+  async #editPicture(): Promise<void> {
+    const waiting = this.#attached;
+    if (!waiting || this.#adding || this.#capture.busy) return;
+    await this.#covered(this.#capture.edit(waiting, waiting.kind === 'screenshot' && this.canCapture), waiting, this.#ui!.tray.edit);
+  }
+
+  async #covered(work: Promise<Outcome>, was: Waiting | null, back: HTMLElement | null): Promise<void> {
+    const ui = this.#ui!;
+    const outcome = await work;
+    if (outcome === 'gone') return;
+    if (typeof outcome === 'string') {
+      // A site's button would seem to do nothing.
+      if (outcome === 'refused' && ui.panel.hidden) this.#open();
+      if (outcome !== 'cancelled') this.#sayFileProblem(outcome === 'refused' ? 'notCaptured' : 'fileUnreadable');
+      return back?.focus();
+    }
+    if (ui.panel.hidden) this.#open();
+    else ui.input.focus();
+    const copy = coveredCopy(outcome.covered, was, outcome.details, this.#settings?.files);
+    if (typeof copy === 'string') {
+      this.#capture.discard(outcome);
+      return this.#sayFileProblem(copy);
+    }
+    // At once, so that whatever happens while its preview is drawn finds the two together.
+    this.#capture.keep(outcome);
+    this.#attached = copy;
+    await this.#attach(nameOf(copy, (key) => this.#t(key)), Promise.resolve(copy));
+  }
+
   #detach(): void {
+    this.#capture.keep(null);
     this.#attached = null;
     this.#adding = null;
     this.#fileProblem = null;
@@ -843,18 +983,68 @@ export class AgentFlowChat extends HTMLElement {
   /** Everything the window holds of a file, the pictures drawn in the log included. */
   #forgetFiles(): void {
     this.#lastFile = null;
+    this.#unanswered = null;
+    this.#toSendAgain.clear();
     for (const node of this.#nodes.values()) slotted(node, 'file')?.remove();
     this.#dispatch({ type: 'forgetFiles' });
+    this.#capture.stop();
     this.#detach();
   }
 
   /** A file goes into the chat it was attached in and no other; the words written with one not posted go back to the box. */
   #dropFiles(): void {
     const queued = this.#queue().filter((p) => p.file);
-    const lost = queued.length > 0 || this.#attached !== null || this.#adding !== null;
+    const { busy } = this.#capture;
+    const lost = queued.length > 0 || this.#attached !== null || this.#adding !== null || busy;
+    // A chat ended in another tab is told twice, by the storage they share and by the stream.
+    const said = this.#fileProblem === 'fileChatEnded';
     this.#forgetFiles();
     this.#takeBack(queued);
-    if (lost) this.#sayFileProblem('fileChatEnded');
+    // Its editor was all the visitor saw of the chat.
+    if (busy && this.#ui!.panel.hidden) this.#open();
+    if (lost || said) this.#sayFileProblem('fileChatEnded');
+  }
+
+  /**
+   * The page or the element goes away, and the next to see it may be someone else: no picture stays to be seen, and what
+   * waits is gone. What the visitor has sent goes on: with `queued` all of it, else only the request on its way.
+   */
+  #hideFiles(queued: boolean): void {
+    const dropped = this.#attached !== null || this.#adding !== null || this.#capture.busy;
+    const said = this.#fileProblem;
+    const files = this.#queue().filter((p) => p.file);
+    const stays = files.filter((p) => p.state !== 'sending' || (!queued && p.clientId !== this.#waiting?.clientId));
+    this.#lastFile = null;
+    this.#askAgainFor(stays);
+    for (const { file } of files) dropPreview(file!);
+    this.#dispatch({ type: 'hideFiles' });
+    for (const node of this.#nodes.values()) slotted(node, 'file')?.remove();
+    this.#capture.stop();
+    this.#detach();
+    const problem = stays.length > 0 ? 'fileSendAgain' : dropped ? 'fileNotKept' : said;
+    if (problem) this.#sayFileProblem(problem);
+    this.#pump();
+  }
+
+  /** Gives back messages that cannot go again without their file, for `fileSendAgain` to ask for. */
+  #askAgainFor(messages: Pending[]): void {
+    this.#takeBack(messages);
+    this.#unanswered = messages.find((p) => p.state === 'failed') ?? this.#unanswered;
+    for (const { clientId } of messages) this.#toSendAgain.add(clientId);
+  }
+
+  /** The words of a message given back, which the log shows after all: sent again, they would arrive twice. */
+  #answered(): void {
+    const { clientId, text } = this.#unanswered!;
+    const input = this.#ui!.input;
+    this.#unanswered = null;
+    this.#toSendAgain.delete(clientId);
+    if (this.#toSendAgain.size === 0 && this.#fileProblem === 'fileSendAgain') this.#fileProblem = null;
+    const first = (words: string) => text !== '' && `${words}\n`.startsWith(`${text}\n`);
+    // Changed since, they are words of the visitor's not sent.
+    if (!first(input.value)) return;
+    input.value = input.value.slice(text.length + 1);
+    if (first(this.#givenBack)) this.#givenBack = this.#givenBack.slice(text.length + 1);
   }
 
   #takeBack(messages: Pending[]): void {
@@ -875,19 +1065,42 @@ export class AgentFlowChat extends HTMLElement {
     this.#announce(this.#ui!.fileNote.textContent!);
   }
 
+  /** A picture not sent waits again as it was sent, covered, unless another has taken its place. */
+  #giveBack(message: Pending | undefined): void {
+    const file = message?.fileGone ? undefined : message?.file;
+    if (!file?.picture || this.#attached || this.#adding) return;
+    this.#attached = file;
+    this.#render();
+  }
+
   #cancelFile(clientId: string): void {
-    this.#takeBack(this.#queue().filter((p) => p.clientId === clientId));
+    const cancelled = this.#queue().filter((p) => p.clientId === clientId);
+    this.#takeBack(cancelled);
+    this.#giveBack(cancelled[0]);
     this.#pump();
   }
 
   #fileRefused(message: Pending, { status, code }: ChatRefusal): void {
+    const file = message.file!;
+    // As it is now: the window may have let go of the file since the request began.
+    const sent = this.#conversation.pending.find((p) => p.clientId === message.clientId);
     this.#takeBack([message]);
-    this.#sayFileProblem(refusedFile(status, code));
-    if (code !== 'VISITOR_FILES_OFF' || !this.#settings) return;
-    this.#config = { ...this.#settings, files: undefined };
-    this.#attached = null;
-    this.#adding = null;
-    this.#render();
+    let problem = refusedFile(status, code);
+    if (code === 'VISITOR_FILES_OFF' && this.#settings) {
+      // One code for both switches: the first refusal of a capture leaves files on.
+      const captured = file.details !== undefined;
+      this.#config = { ...this.#settings, files: captured ? this.#settings.files : undefined, capture: undefined };
+      if (captured) {
+        problem = 'capturesOff';
+        // With its page it would only be refused again.
+        Object.assign(file, { kind: 'file', details: undefined });
+      } else {
+        this.#capture.stop();
+        this.#detach();
+      }
+    }
+    if (this.#settings?.files) this.#giveBack(sent);
+    this.#sayFileProblem(problem);
   }
 
   #uploaded(clientId: string, fraction: number): void {
@@ -916,8 +1129,12 @@ export class AgentFlowChat extends HTMLElement {
     this.#ended(session.token);
     // What waits is held, so it goes into a new chat only once the visitor sends again, and the queue stops waiting on
     // the ended chat, so it can go at once; a post that was on its way may have been stored there too.
-    this.#dispatch(...this.#queue().flatMap(({ clientId, state }): ConversationAction[] => (state === 'sending' ? [{ type: 'hold', clientId }] : [])));
+    this.#holdSending();
     this.#waiting?.stop.abort(GONE);
+  }
+
+  #holdSending(): void {
+    this.#dispatch(...this.#queue().flatMap(({ clientId, state }): ConversationAction[] => (state === 'sending' ? [{ type: 'hold', clientId }] : [])));
   }
 
   /** A chat a site's signed-in user opened or was given ends when the page's user is no longer that one. Answers as `#leave` does. */
@@ -951,6 +1168,7 @@ export class AgentFlowChat extends HTMLElement {
     const own = written.filter((p) => p.state !== 'failed' && !p.file);
     const files = written.filter((p) => p.file);
     this.#waiting?.stop.abort(GONE);
+    this.#capture.stop();
     const session = this.#session;
     const token = session.kind === 'open' ? session.token : session.kind === 'none' ? this.#store!.load() : null;
     if (token) this.#api!.close(token).catch(() => undefined);
@@ -995,7 +1213,7 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   #note(clientId: string, been: Detour[] = [], by = this.#pageUser()): void {
-    this.#notes.set(clientId, { at: performance.now(), by, been: new Set(been) });
+    this.#notes.set(clientId, { at: performance.now(), asked: Date.now(), by, been: new Set(been) });
   }
 
   get #settings(): ChatConfig | null {
@@ -1063,6 +1281,7 @@ export class AgentFlowChat extends HTMLElement {
     }
     const adopted = () => this.#session.kind === 'opening' && this.#session.token === opening;
     const given = this.#usableIdentity();
+    const before = this.#store!.storedToken();
     const opening: Promise<string> = this.#openSession(given, signal).then(
       ({ token, identity }) => {
         // A leave while it opened abandoned it, and cleared every message that waited on it.
@@ -1070,9 +1289,14 @@ export class AgentFlowChat extends HTMLElement {
           this.#api!.close(token).catch(() => undefined);
           return token;
         }
-        this.#store!.save(token);
-        this.#marks = { ...NO_MARKS, verified: identity !== null, siteSub: identity === null ? null : tokenSubject(identity), openedBlank: identity === null };
-        this.#store!.mark(this.#marks);
+        const now = this.#store!.storedToken();
+        const askedAt = Math.max(0, ...this.#queue().map((p) => this.#notes.get(p.clientId)?.asked ?? 0));
+        // Of two chats that opened at once, the one written to last is stored, whichever answer came first: the other
+        // may be the last person's, and lasts for its window's life.
+        const stores = now === null || (this.isConnected && (now === before || this.#store!.marks().askedAt < askedAt));
+        if (stores) this.#store!.save(token);
+        this.#marks = { ...NO_MARKS, verified: identity !== null, siteSub: identity === null ? null : tokenSubject(identity), openedBlank: identity === null, askedAt };
+        if (stores) this.#store!.mark(this.#marks);
         this.#session = { kind: 'open', token, follow: null };
         this.#leaveIfSiteUserChanged();
         this.#follow(token);
@@ -1138,8 +1362,8 @@ export class AgentFlowChat extends HTMLElement {
           // Closed or unknown, the chat is left for a new one, which takes the identity as it opens, so what was held for
           // it goes too, and this cannot repeat.
           else if (RESTART_ON.has(error.code)) {
-            this.#discard(token);
-            this.#dispatch({ type: 'release' });
+            this.#restart(token);
+            if (this.#session.kind === 'none') this.#dispatch({ type: 'release' });
           }
           return undefined;
         },
@@ -1180,7 +1404,7 @@ export class AgentFlowChat extends HTMLElement {
 
   #submit(): void {
     const ui = this.#ui!;
-    const text = ui.input.value.replace(/\0/g, '').replace(SURROGATE, (pair) => (pair.length === 2 ? pair : '\uFFFD'));
+    const text = wellFormed(ui.input.value.replace(/\0/g, ''));
     if (this.#down) return;
     if (this.#adding) {
       this.#adding.send = true;
@@ -1205,6 +1429,8 @@ export class AgentFlowChat extends HTMLElement {
     ui.input.focus();
     this.#flash = null;
     this.#givenBack = '';
+    this.#unanswered = null;
+    this.#toSendAgain.clear();
     this.#lastFile = file ? { clientId, file } : null;
     this.#detach();
     this.#answer = { sent: clicked, words: false };
@@ -1216,7 +1442,11 @@ export class AgentFlowChat extends HTMLElement {
 
   #retry(clientId: string): void {
     const pending = this.#conversation.pending.find((p) => p.clientId === clientId);
-    if (pending?.state === 'held') return this.#pump(true);
+    if (pending?.state === 'held') {
+      const note = this.#notes.get(clientId);
+      if (note) note.asked = Date.now();
+      return this.#pump(true);
+    }
     if (pending?.state !== 'failed') return;
     this.#flash = null;
     // Still its writer's: a leave carries it only for them, so one possibly stored in the chat left is not sent into another.
@@ -1274,6 +1504,7 @@ export class AgentFlowChat extends HTMLElement {
       this.#pumpAgain = false;
       const queue = this.#queue();
       const head = queue[0];
+      if (!this.#askWanted && this.#onlyLeftOver(queue)) return this.#holdSending();
       const sending = queue.some((p) => p.state === 'sending');
       // Held messages alone go through the open chat, once it is verified or a page token may verify it, or when the visitor asks.
       const open = this.#session.kind === 'open' && (!this.#mustHold || this.#usableIdentity() !== null);
@@ -1312,6 +1543,13 @@ export class AgentFlowChat extends HTMLElement {
       const next = this.#queue()[0];
       if (next?.state !== 'sending' || !(await this.#post(token, next))) return;
     }
+  }
+
+  /** Whether all that is being sent was written for a chat that has ended, and may not open another by itself. */
+  #onlyLeftOver(queue: Pending[]): boolean {
+    const session = this.#session;
+    if (session.kind !== 'ended' || this.#mayRestart(session.token)) return false;
+    return queue.every((p) => p.state !== 'sending' || (this.#notes.get(p.clientId)?.at ?? 0) <= session.at);
   }
 
   /** Leaves the queue's head Not sent, which Try again sends. */
@@ -1380,7 +1618,7 @@ export class AgentFlowChat extends HTMLElement {
       return true;
     }
     if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && (file || this.#first(clientId, 'restarted'))) {
-      this.#discard(token);
+      this.#restart(token);
       return true;
     }
     if (file && refusal instanceof ChatRefusal && (refusedForGood(refusal) || refusal.code.startsWith('VISITOR_FILE'))) {
@@ -1404,7 +1642,14 @@ export class AgentFlowChat extends HTMLElement {
     this.#conversation = actions.reduce(reduce, this.#conversation);
     const waiting = this.#waiting;
     if (waiting?.clientId && !this.#conversation.pending.some((p) => p.clientId === waiting.clientId)) waiting.stop.abort(GONE);
-    this.#render();
+    if (this.#unanswered && this.#conversation.rows.some((r) => r.client_message_id === this.#unanswered!.clientId)) this.#answered();
+    // Not sent, a file the window no longer shows cannot be sent again.
+    const lost = this.#conversation.pending.filter((p) => p.file && p.fileGone && p.state !== 'sending');
+    if (lost.length === 0) return this.#render();
+    this.#askAgainFor(lost);
+    this.#sayFileProblem('fileSendAgain');
+    // What was written after it waits for it no more.
+    this.#pump();
   }
 
   /** A notice is drawn in the window's words; its stored text is in the connection's first language. */
@@ -1464,10 +1709,13 @@ export class AgentFlowChat extends HTMLElement {
     this.#drawn = items.length;
     const files = this.#settings?.files;
     ui.attach.hidden = !files;
+    this.#paintAttach();
+    ui.input.placeholder = this.#t(this.#attached?.kind === 'screenshot' ? 'askProblem' : 'placeholder');
     ui.fileNote.hidden = this.#fileProblem === null;
+    ui.fileNote.toggleAttribute('data-soft', this.#fileProblem === 'notCaptured');
     setText(ui.fileNote, this.#fileProblem === null ? '' : problemText(this.#fileProblem, files, (key) => this.#t(key), this.#locale));
     ui.tray.paint(this.#attached, this.#adding?.name ?? null, (key) => this.#t(key), this.#locale);
-    const goneWithFile = focused !== null && [ui.attach, ui.tray.remove].includes(focused as HTMLButtonElement) && focused.closest('[hidden]') !== null;
+    const goneWithFile = focused !== null && [ui.attach, ui.menu.node, ui.tray.node].some((node) => node.contains(focused)) && focused.closest('[hidden]') !== null;
     if (focused && (!focused.isConnected || goneWithFile)) ui.input.focus();
 
     clearTimeout(this.#typingTimer);
@@ -1492,6 +1740,22 @@ export class AgentFlowChat extends HTMLElement {
     ui.input.disabled = ui.send.disabled = ui.attach.disabled = unavailable || membersOnly;
     // Last: a line or a file drawn under the log makes it shorter.
     if (toEnd) ui.log.scrollTop = ui.log.scrollHeight;
+    const could = this.#couldCapture;
+    this.#couldCapture = this.canCapture;
+    if (this.#couldCapture && !could) this.dispatchEvent(new CustomEvent('agentflow-chat:capture-ready', { bubbles: true, composed: true }));
+  }
+
+  #paintAttach(): void {
+    const { attach, menu } = this.#ui!;
+    const opens = this.canCapture;
+    const name = this.#t(opens ? 'moreOptions' : 'attachFile');
+    setAttr(attach, 'aria-label', name);
+    attach.title = name;
+    if (opens === attach.hasAttribute('aria-haspopup')) return;
+    if (!opens) menu.close(true);
+    setAttr(attach, 'aria-haspopup', opens ? 'menu' : null);
+    setAttr(attach, 'aria-expanded', opens ? 'false' : null);
+    attach.replaceChildren(icon(opens ? PLUS : PAPERCLIP));
   }
 
   #paint(node: HTMLElement, item: Item): void {
@@ -1512,7 +1776,7 @@ export class AgentFlowChat extends HTMLElement {
     setAttr(node, 'data-resent', resent ? '' : null);
     slot(node, 'author', 'span', author === 'visitor' ? null : this.#authorName(author, named ?? null));
     const text = row ? this.#rowText(row) : (pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text));
-    this.#paintFile(node, pending?.file ?? null, row?.file ?? pending?.fileGone ?? null);
+    this.#paintFile(node, pending?.fileGone ? null : (pending?.file ?? null), this.#goneText(row, pending));
     slot(node, 'text', 'p', text === '' ? null : text);
     slot(node, 'label', 'span', reply?.shown === 'live' && !reply.done ? (reply.label ?? this.#t('working')) : null);
     const queue = this.#queue();
@@ -1535,9 +1799,21 @@ export class AgentFlowChat extends HTMLElement {
   }
 
   /** Drawn once: the bubble keeps the picture after the message is logged, until the window is reloaded or cleared. */
-  #paintFile(node: HTMLElement, waiting: Waiting | null, logged: 'file' | 'screenshot' | null): void {
-    if (slotted(node, 'file') || (!waiting && !logged)) return;
-    place(node, 'file', 'span').append(waiting ? sentFile(waiting) : goneFile(logged!, this.#t(logged === 'screenshot' ? 'screenshotSent' : 'fileSent')));
+  #paintFile(node: HTMLElement, waiting: Waiting | null, gone: { kind: Waiting['kind']; text: string } | null): void {
+    const drawn = slotted(node, 'file');
+    if (drawn) {
+      const line = drawn.querySelector<HTMLElement>("[part='file-gone'] > span");
+      if (line && gone) setText(line, gone.text);
+    } else if (waiting) place(node, 'file', 'span').append(sentFile(waiting, nameOf(waiting, (key) => this.#t(key))));
+    else if (gone) place(node, 'file', 'span').append(goneFile(gone.kind, gone.text));
+  }
+
+  /** The line of a file the window no longer shows: its name until the message has gone. */
+  #goneText(row: LoggedMessage | null, pending: Pending | null): { kind: Waiting['kind']; text: string } | null {
+    const kind = row?.file ?? pending?.fileGone;
+    if (!kind) return null;
+    const file = pending?.state === 'sent' ? undefined : pending?.file;
+    return { kind, text: file ? nameOf(file, (key) => this.#t(key)) : this.#t(kind === 'screenshot' ? 'screenshotSent' : 'fileSent') };
   }
 
   #paintProgress(node: HTMLElement, percent: number | null): void {

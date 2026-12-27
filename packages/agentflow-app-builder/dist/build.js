@@ -12,7 +12,7 @@ import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conve
 import { checkDocumentNarrowings, DOCUMENT_NARROWING_PLATFORM, holdsDocumentNarrowing } from "./document-narrowing.js";
 import { checkDocumentScopes, holdsDocumentScope } from "./document-scope.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
-import { checkRelationshipSteps, relationshipObject } from "./relationship.js";
+import { checkRelationshipSteps, holdsLinkIdentity, RELATIONSHIP_FIND_PLATFORM, relationshipObject } from "./relationship.js";
 import { assistantOf } from "./assistant.js";
 import { launcherOf } from "./launcher.js";
 import { DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
@@ -506,6 +506,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     [holdsViewAudience(objects), VIEW_AUDIENCE_PLATFORM, "a view's audience"],
                     [holdsRecommendedReaders(objects), RECOMMENDED_READERS_PLATFORM, "a field's recommendedReaders"],
                     [holdsPermissionGrant(grants), PERMISSION_GRANTS_PLATFORM, "an entity grant to an app permission"],
+                    [holdsLinkIdentity(objects), RELATIONSHIP_FIND_PLATFORM, "a relationship's identity, or a relationship step's find or link"],
                 ].flatMap(([used, month, cause]) => (used ? [[month, cause]] : [])), onRaise);
             case "suggestedRoles":
                 return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)), carriedPlatformPermissions(source.requires, grants));

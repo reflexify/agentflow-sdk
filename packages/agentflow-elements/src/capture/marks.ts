@@ -23,7 +23,28 @@ export type Edit =
   | { type: 'reset' };
 
 /** The picture's size on screen, in CSS pixels, not the image's own size. */
-type Size = { width: number; height: number };
+export type Size = { width: number; height: number };
+
+/** A mark under the pointer, from the press to the release. */
+export interface Drag {
+  /** The mark as it was when the drag started; null for one being drawn. */
+  start: Mark | null;
+  moves: (to: Point) => Mark;
+  resizes: boolean;
+  /** Null until the pointer has moved. */
+  mark: Mark | null;
+}
+
+export const ZOOMS = [1, 1.5, 2, 3, 4];
+/** Room round a mark that is scrolled into view, for its handles and its remove button. */
+const MARGIN = 36;
+const KEY_STEP = 0.01;
+const ARROW_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-KEY_STEP, 0],
+  ArrowRight: [KEY_STEP, 0],
+  ArrowUp: [0, -KEY_STEP],
+  ArrowDown: [0, KEY_STEP],
+};
 
 const HANDLE_REACH = { mouse: 9, touch: 20 };
 const REMOVE_REACH = { mouse: 10, touch: 16 };
@@ -169,4 +190,120 @@ export function tooSmall(mark: Mark, size: Size): boolean {
     return Math.min(mark.w * size.width, mark.h * size.height) < SMALLEST_BOX - ROUNDING;
   }
   return distance(mark, { x: mark.x2, y: mark.y2 }, size) < SMALLEST_ARROW - ROUNDING;
+}
+
+export const nextId = ({ marks, past }: Editor) => 1 + Math.max(0, ...[...past, marks].flat().map((mark) => mark.id));
+
+/** Bottom to top: the arrows lie over every box, as they do in the picture that is sent. */
+export const stacked = (marks: Mark[]) => [
+  ...marks.filter(({ kind }) => kind === 'box'),
+  ...marks.filter(({ kind }) => kind === 'arrow'),
+];
+
+/** A box's bottom right corner, or an arrow's head: what a resize from the keyboard moves. */
+const farEnd = (mark: Mark) => handles(mark)[mark.kind === 'box' ? 2 : 1]!;
+
+function middle(mark: Mark): Point {
+  const [from, to] = [handles(mark)[0]!, farEnd(mark)];
+  return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+}
+
+const same = (a: Mark, b: Mark) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Where the keyboard puts a new mark. */
+export const placed = (kind: Mark['kind'], id: number): Mark =>
+  kind === 'box' ? { id, kind, x: 0.4, y: 0.46, w: 0.2, h: 0.08 } : { id, kind, x: 0.6, y: 0.6, x2: 0.5, y2: 0.5 };
+
+/** What a press starts, or the mark whose remove button it is on. */
+export function press(state: Editor, tool: Mark['kind'], at: Point, size: Size, touch: boolean): Drag | { remove: number } {
+  const hit = hitTest({ ...state, marks: stacked(state.marks) }, at, size, touch);
+  if (hit.on === 'remove') return { remove: hit.id };
+  const start = hit.on === 'nothing' ? undefined : state.marks.find(({ id }) => id === hit.id);
+  if (!start) {
+    const id = nextId(state);
+    return { start: null, moves: (to) => drawn(tool, id, at, to), resizes: true, mark: null };
+  }
+  if (hit.on === 'handle') return { start, moves: (to) => dragHandle(start, hit.handle, to), resizes: true, mark: null };
+  return { start, moves: (to) => moveBy(start, to.x - at.x, to.y - at.y), resizes: false, mark: null };
+}
+
+/** However a drag ends, its mark stays as it was last drawn: what looked covered has to be covered. */
+export function released({ start, mark, resizes }: Drag, size: Size): Edit[] {
+  if (!start) return [!mark || tooSmall(mark, size) ? { type: 'select', id: null } : { type: 'add', mark: settled(mark, size) }];
+  const end = mark && resizes ? settled(mark, size) : mark;
+  const select: Edit = { type: 'select', id: start.id };
+  return end && !same(start, end) ? [select, { type: 'replace', mark: end }] : [select];
+}
+
+/**
+ * What a key does to the marks, and the points to show for it, in turn; null for a key that is the browser's. After the
+ * last mark, Tab is.
+ */
+export function pressKey(state: Editor, key: string, shift: boolean): { change: Edit | null; show: Point[][] } | null {
+  const index = state.marks.findIndex((mark) => mark.id === state.selected);
+  if (key === 'Tab') {
+    const next = state.marks[index + (shift ? -1 : 1)];
+    return next ? { change: { type: 'select', id: next.id }, show: [handles(next)] } : null;
+  }
+  const selected = state.marks[index];
+  if (!selected) return null;
+  if (key === 'Delete' || key === 'Backspace') return { change: { type: 'remove', id: selected.id }, show: [handles(selected)] };
+  const step = ARROW_KEYS[key];
+  if (!step) return null;
+  const mark = (shift ? resizeBy : moveBy)(selected, ...step);
+  return {
+    change: same(selected, mark) ? null : { type: 'replace', mark },
+    // Its far end last, for a mark too large to be shown whole.
+    show: shift ? [handles(mark), [farEnd(mark)]] : [handles(mark)],
+  };
+}
+
+/** The mark that an undo changes, brings back or takes away. */
+export function undone({ marks, past }: Editor): Mark | undefined {
+  const before = past.at(-1) ?? marks;
+  const missing = (from: Mark[], other: Mark[]) => from.find((mark) => !other.some((one) => same(mark, one)));
+  return missing(before, marks) ?? missing(marks, before);
+}
+
+export function cursorAt(state: Editor, at: Point, size: Size): string {
+  const hit = hitTest({ ...state, marks: stacked(state.marks) }, at, size, false);
+  if (hit.on === 'nothing') return '';
+  if (hit.on !== 'handle') return hit.on === 'remove' ? 'pointer' : 'move';
+  const isBox = state.marks.find(({ id }) => id === hit.id)?.kind === 'box';
+  if (!isBox) return 'grab';
+  return hit.handle % 2 ? 'nesw-resize' : 'nwse-resize';
+}
+
+/** Zooms with `resize`, about the selected mark, or else about the middle of what `frame` shows of the `whole` picture. */
+export function zoomAbout(state: Editor, frame: HTMLElement, whole: HTMLElement, resize: () => void): void {
+  const selected = state.marks.find(({ id }) => id === state.selected);
+  const centre = selected
+    ? middle(selected)
+    : {
+        x: (frame.scrollLeft + frame.clientWidth / 2) / whole.offsetWidth,
+        y: (frame.scrollTop + frame.clientHeight / 2) / whole.offsetHeight,
+      };
+  resize();
+  frame.scrollLeft = centre.x * whole.offsetWidth - frame.clientWidth / 2;
+  frame.scrollTop = centre.y * whole.offsetHeight - frame.clientHeight / 2;
+}
+
+/** Scrolls `frame` as little as it takes to show all of these points of the `whole` picture, or the first where they do not fit. */
+export function reveal(points: Point[], frame: HTMLElement, whole: HTMLElement): void {
+  const scrolled = (now: number, shown: number, places: number[]) => {
+    const from = Math.min(...places) - MARGIN;
+    const to = Math.max(...places) + MARGIN;
+    return from < now || to - from > shown ? from : Math.max(now, to - shown);
+  };
+  const { offsetWidth: width, offsetHeight: height } = whole;
+  frame.scrollLeft = scrolled(
+    frame.scrollLeft,
+    frame.clientWidth,
+    points.map(({ x }) => x * width),
+  );
+  frame.scrollTop = scrolled(
+    frame.scrollTop,
+    frame.clientHeight,
+    points.map(({ y }) => y * height),
+  );
 }

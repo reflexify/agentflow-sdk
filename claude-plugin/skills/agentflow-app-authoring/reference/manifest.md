@@ -71,7 +71,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.28.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.29.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -127,6 +127,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | an entity's `work.message_actions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | an Agent step with `attachments` (the files it sends) | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | a read of a website chat message's `channel_data.captured` or `channel_data.capture`, in a trigger or a step | `2028.03` (the builder raises it, except under an input that copies the event's `properties`; lint reports `platform_too_old` below it) |
+  | a relationship with `identity`, or a relationship step that finds links or names one by `link` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -138,7 +139,7 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   `agentRef.narrowing.documents` (`2028.03`). Every other row shares its month with
   deployments that lack the feature. That includes `2028.03` for a Human step's `messageActions`: a deployment that has
   the narrowing alone takes the package and sends no buttons, and it refuses an entity's `work.message_actions` as
-  `PACKAGE_BODY_INVALID`. It takes an Agent step's `attachments` too, and the agent answers as if there were no file; and one that filters on `channel_data.captured`, which never matches there. It includes `2028.02` too, which an agent's document scope, the channel thread's
+  `PACKAGE_BODY_INVALID`. It refuses a relationship's `identity` the same way, and a step that names a link by `link` as `workflow_invalid`; it takes a step that finds links, which then fails in every run. It takes an Agent step's `attachments` too, and the agent answers as if there were no file; and one that filters on `channel_data.captured`, which never matches there. It includes `2028.02` too, which an agent's document scope, the channel thread's
   new names, connection sets and app permissions (with each member above that names one) share: a deployment whose build has the document scope alone reports `2028.02`, takes
   a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
   `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has
@@ -401,7 +402,7 @@ not list parks the run (`field_not_readable`), an entity or an operation the ent
 mappings read the record cut the same way, so a field you did not list reads as absent there. `lint` checks the
 declaration: it reports a field that is missing as `ceiling_uncovered`, at the step or the trigger member that names it,
 so list a field before a workflow uses it. `fields: []` is for a package that names none; the access level alone does
-not cover a named field, and `read` covers reading while `write` also covers create and update (an Entity Relationship step updates the entities at both ends of its relationship, so each end needs `write`). The id is
+not cover a named field, and `read` covers reading while `write` also covers create and update (an Entity Relationship step that writes a link updates the entities at both ends of its relationship, so each end needs `write`; one that only finds links reads them, so `read` is enough). The id is
 `<prefix>/<name>`: a prefix of 2 to 16 lower-case letters and digits, then a name of lower-case letters, digits and
 single hyphens.
 

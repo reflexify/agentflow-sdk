@@ -426,7 +426,7 @@ export function viewBody(
     });
     body.filters = translate(view.filters, where, stated("filters"));
   }
-  if ("sort" in view && !isObject(view.sort)) refuse(where, stated("sort"), "must be an object");
+  if ("sort" in view && !isObject(view.sort)) refuse(where, stated("sort"), 'must be an object such as { "key": "title", "dir": "asc" }');
   body.sort = "sort" in view ? translate(view.sort, where, stated("sort")) : { key: "updated_at", dir: "desc" };
   if ("audience" in view) body.audience = permissionList(view.audience, where, stated("audience"), "the view's audience");
   return [`entity_view:${entityKey}/${view.key}`, body];

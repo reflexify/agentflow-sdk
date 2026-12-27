@@ -25,7 +25,7 @@ network: in any project where `pnpm install` has run, the builder is in `node_mo
 builder from GitHub, so it needs the network:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.28.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme --no-site
 cd my-app && pnpm install && pnpm build
 ```
@@ -146,7 +146,7 @@ config/
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work, comments, source, and whether its records are filed in a unit
   entity_extensions/<key>.json  one file per extension: fields this package adds to a required package's sourced entity, each filled from a `custom.<key>` of the ERP record
   entity_sources/<key>.json  one file per source that fills records of a required package's entity
-  relationships/<key>.json  one file per relationship between records of two entities that a workflow step links
+  relationships/<key>.json  one file per relationship between records of two entities whose links a workflow step makes, changes and finds
   agents/<key>.json         one file per agent: name, profile, access, and an optional read_limit (the entities and memory types it may read)
   memory_types/<key>.json   one file per memory type an agent learns or saves into
   memory_relationships/<key>.json  one file per memory relationship

@@ -81,7 +81,7 @@ export const CONFIG_MEMBERS: Readonly<Record<string, readonly string[]>> = {
   memory_end: ["kind", "id"],
   relationship: [
     "key", "display_name", "description", "start_entity", "end_entity", "cardinality", "allow_self_reference",
-    "attribute_schema", "deprecated",
+    "attribute_schema", "identity", "deprecated",
   ],
   relationship_cardinality: ["ends_per_start", "starts_per_end"],
   relationship_occurrence: ["minimum", "maximum"],

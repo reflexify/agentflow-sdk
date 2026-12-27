@@ -7,6 +7,7 @@ import {
   PUBLIC_KEY,
   SITE,
   VERIFY_FIRST,
+  WITH_FILES,
   answer,
   askCode,
   chatWith,
@@ -15,6 +16,8 @@ import {
   fakeChat,
   input,
   mountChat,
+  never,
+  pdf,
   problem,
   row,
   settle,
@@ -22,6 +25,7 @@ import {
   shown,
   siteToken,
   statusOf,
+  texts,
   until,
   type Chat,
   type ChatElement,
@@ -611,6 +615,7 @@ describe('confirming who the visitor is', () => {
       siteSub: null,
       lostSiteSub: null,
       openedBlank: true,
+      askedAt: expect.any(Number),
       unknownIdentity: false,
     });
   });
@@ -2501,6 +2506,217 @@ describe('messages not yet posted', () => {
     }
     expect([...seen].sort(), 'every kind of event happened in some run').toEqual([...QUEUE_EVENTS].sort());
   }, 120_000);
+});
+
+describe('a stored chat that is another person’s by now', () => {
+  const KEY = `agentflow-chat:${PUBLIC_KEY}`;
+  const NEXT = { token: 'afv_next', marks: JSON.stringify({ resentIds: [], hasEmail: true, verified: true }) };
+  const nextPerson = () => {
+    localStorage.setItem(KEY, NEXT.token);
+    localStorage.setItem(`${KEY}:marks`, NEXT.marks);
+  };
+  const stored = () => ({ token: localStorage.getItem(KEY), marks: localStorage.getItem(`${KEY}:marks`) });
+  const opened = (chat: Chat) => chat.calls.filter((c) => c.path === 'sessions').length;
+  const waiting = (path: string, late: () => Response) => {
+    let release!: () => void;
+    const held = new Promise<Response>((resolve) => (release = () => resolve(late())));
+    let asked = false;
+    const chat = chatWith({ ...SITE, files: WITH_FILES.files }, (call) => {
+      if (asked || call.path.split('?')[0] !== path) return undefined;
+      asked = true;
+      return held;
+    });
+    return { chat, release, asked: () => asked };
+  };
+  const closed = () => problem(409, 'MESSAGE_THREAD_CLOSED');
+
+  it.each<{ name: string; path?: string; late?: () => Response; removed?: boolean; next?: boolean; ends?: boolean; file?: boolean; lost?: string[] }>([
+    { name: 'the window removed and no chat stored yet', removed: true, next: false },
+    { name: 'the window still in the page, the post refused' },
+    { name: 'the window still in the page, told the chat is closed before the post is taken', ends: true, late: () => answer(200, { position: 1 }), lost: ['two'] },
+    { name: 'the window still in the page, told so before the post is refused as unverified', ends: true, late: () => problem(409, 'CHAT_VERIFICATION_REQUIRED') },
+    { name: 'the page’s identity refused for the closed chat', path: 'session/identity' },
+    { name: 'a file refused, with a text behind it', path: 'messages/file', file: true, lost: ['two'] },
+    { name: 'a file still going up when the chat closes, with a text behind it', path: 'messages/file', file: true, ends: true, lost: ['two'] },
+  ])('texts that waited for the ended chat open no new one, and go when the visitor sends again: $name', async ({ path = 'messages', late = closed, removed = false, next = true, ends = false, file = false, lost = ['one', 'two'] }) => {
+    const { chat, release, asked } = waiting(path, late);
+    const { element, root, send } = await mountChat(chat);
+    if (path === 'session/identity') {
+      const first = await send('zero');
+      await until(() => statusOf(first) === 'Sent', 'a chat open with no identity');
+      element.setAttribute('identity-token', siteToken('a'));
+    }
+    if (file) {
+      const paste = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: { files: [pdf()], types: ['Files'] } });
+      input(root).dispatchEvent(paste);
+      await until(() => root.querySelector("[part='tray']")?.getAttribute('data-state') === 'ready', 'the file waiting');
+    }
+    await send('one');
+    await until(asked, 'the request on its way');
+    await send('two');
+    if (removed) element.remove();
+    localStorage.clear();
+    if (next) nextPerson();
+    if (ends) {
+      chat.streams.at(-1)!.push('closed', { reason: 'thread_closed' });
+      await until(() => shown(root, 'notice') !== null, 'the chat ended');
+    }
+    release();
+    const unsent = () => [...root.querySelectorAll<HTMLElement>("[part='message']")].filter((bubble) => statusOf(bubble) === 'Not sent');
+    await until(() => unsent().length === lost.length, 'the texts Not sent');
+    await settle();
+    expect(unsent().map((bubble) => bubble.querySelector("[part='text']")!.textContent)).toEqual(lost);
+    expect([opened(chat), stored()]).toEqual([1, next ? NEXT : { token: null, marks: null }]);
+
+    if (removed) document.body.append(element);
+    unsent()[0]!.querySelector<HTMLButtonElement>("[part='retry']")!.click();
+    const inNewChat = () => texts(chat).filter((c) => c.headers.get('authorization') === 'Bearer afv_2');
+    await until(() => unsent().length === 0 && inNewChat().length === lost.length, 'sent again');
+    expect(inNewChat().map((c) => (c.body as { text: string }).text)).toEqual(lost);
+  });
+
+  it('a chat another tab ended, with none stored since, gives its texts to a new one by itself', async () => {
+    const { chat, release, asked } = waiting('messages', closed);
+    const { send } = await mountChat(chat);
+    const bubbles = [await send('one'), await send('two')];
+    await until(asked, 'the post on its way');
+    localStorage.clear();
+    release();
+    await until(() => bubbles.every((bubble) => statusOf(bubble) === 'Sent'), 'both sent');
+    expect([opened(chat), stored().token]).toEqual([2, 'afv_2']);
+  });
+
+  it.each([
+    { name: 'takes the place of the stored one', removed: false, kept: 'afv_2' },
+    { name: 'is not stored over another once the window is gone', removed: true, kept: NEXT.token },
+  ])('a text typed after the chat ended goes by itself, and its chat $name', async ({ removed, kept }) => {
+    const { chat, release, asked } = waiting('messages', () => answer(200, { position: 1 }));
+    const { element, root, send } = await mountChat(chat);
+    await send('one');
+    await until(asked, 'the post on its way');
+    nextPerson();
+    chat.streams.at(-1)!.push('closed', { reason: 'thread_closed' });
+    await until(() => shown(root, 'notice') !== null, 'the chat ended');
+    const typed = await send('two');
+    if (removed) element.remove();
+    release();
+    await until(() => statusOf(typed) === 'Sent', 'the new text sent');
+    expect(stored().token).toBe(kept);
+  });
+
+  it.each([
+    { name: 'the window gone, the next person’s stored meanwhile', removed: true, next: true, kept: NEXT.token },
+    { name: 'the window gone, none stored', removed: true, next: false, kept: 'afv_late' },
+    { name: 'the window in the page, its first chat, the next person’s stored meanwhile', removed: false, next: true, kept: NEXT.token },
+    { name: 'the window in the page, a chat after one that ended, the next person’s stored meanwhile', removed: false, next: true, ended: true, kept: NEXT.token },
+  ])('a chat takes its text, and is stored only if no other was while it opened: $name', async ({ removed, next, ended = false, kept }) => {
+    let open!: () => void;
+    const late = new Promise<Response>((resolve) => (open = () => resolve(answer(201, { token: 'afv_late', expires_at: '2026-12-30T00:00:00Z' }))));
+    const chat: Chat = chatWith(SITE, (call) => {
+      if (call.path === 'sessions' && opened(chat) === (ended ? 2 : 1)) return late;
+      return ended && call.path === 'messages' && texts(chat).length === 1 ? closed() : undefined;
+    });
+    const { element, send } = await mountChat(chat);
+    const bubble = await send('one');
+    await until(() => opened(chat) === (ended ? 2 : 1), 'the chat opening');
+    if (removed) element.remove();
+    if (next) nextPerson();
+    open();
+    await until(() => statusOf(bubble) === 'Sent', 'the text sent');
+    expect(texts(chat).at(-1)!.headers.get('authorization')).toBe('Bearer afv_late');
+    expect(stored().token).toBe(kept);
+    expect(stored().marks === NEXT.marks).toBe(next);
+  });
+
+  describe.each<{ name: string; still?: boolean; again?: 'retry' | 'confirm-send'; more?: boolean; kept: string }>([
+    { name: 'a view change, the first window gone', kept: 'afv_second' },
+    { name: 'a chat after one that ended, in a window still in the page', still: true, kept: 'afv_second' },
+    { name: 'a text tried again last in the first window', still: true, again: 'retry', kept: 'afv_first' },
+    { name: 'a text confirmed last in the first window', still: true, again: 'confirm-send', kept: 'afv_first' },
+    { name: 'a second text written last in the first window', still: true, more: true, kept: 'afv_first' },
+  ])('two chats opened at once: $name', ({ still = false, again, more = false, kept }) => {
+    it.each([{ order: ['first', 'second'] }, { order: ['second', 'first'] }])('the one written to last is stored, answered $order', async ({ order }) => {
+      let now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const windows = ['first', 'second'].map((name) => {
+        let open!: () => void;
+        const late = new Promise<Response>((resolve) => (open = () => resolve(answer(201, { token: `afv_${name}`, expires_at: '2026-12-30T00:00:00Z' }))));
+        const ended = name === 'first' && still;
+        const chat: Chat = chatWith(ended && again === 'confirm-send' ? VERIFY_FIRST : CHAT_CONFIG, (call) => {
+          if (call.path === 'sessions' && opened(chat) === (ended ? 2 : 1)) return late;
+          if (!ended || call.path !== 'messages' || texts(chat).length > 1) return undefined;
+          return again ? never() : closed();
+        });
+        return { name, chat, open, opening: () => opened(chat) === (ended ? 2 : 1) };
+      });
+      const [first, second] = [windows[0]!, windows[1]!];
+      const old = await mountChat(first.chat);
+      const one = await old.send('one');
+      const asks = () => sheetOf(old.root).hidden === false;
+      await until(() => (again === 'confirm-send' ? asks() : again ? texts(first.chat).length === 1 : first.opening()), 'the first text on its way');
+      if (again) old.root.querySelector<HTMLButtonElement>("[part='end']")!.click();
+      if (!still) old.element.remove();
+      const next = await mountChat(second.chat, { alongside: true });
+      now += 1_000;
+      const two = await next.send('two');
+      now += 1_000;
+      if (again) one.querySelector<HTMLButtonElement>(`[part='${again}']`)!.click();
+      if (more) await old.send('more');
+      await until(() => first.opening() && second.opening(), 'both opening');
+      for (const name of order) {
+        windows.find((w) => w.name === name)!.open();
+        const taken = name === 'first' && again === 'confirm-send' ? asks : () => statusOf(name === 'first' ? one : two) === 'Sent';
+        await until(taken, `the ${name} chat open`);
+      }
+      expect(stored().token).toBe(kept);
+    });
+  });
+
+  it('a stored chat the server no longer knows gives its text to no new one once another is stored', async () => {
+    localStorage.setItem(KEY, 'afv_gone');
+    let release!: () => void;
+    const answered = new Promise<void>((resolve) => (release = resolve));
+    const chat = fakeChat((call) => (call.headers.get('authorization') === 'Bearer afv_gone' ? answered.then(() => problem(401, 'CHAT_SESSION_INVALID')) : undefined));
+    const { root, send } = await mountChat(chat);
+    const bubble = await send('one');
+    await until(() => texts(chat).length === 1, 'the log asked for and the post on its way');
+    nextPerson();
+    release();
+    await until(() => statusOf(bubble) === 'Not sent', 'the text Not sent');
+    await settle();
+    expect([opened(chat), stored(), shown(root, 'notice')]).toEqual([0, NEXT, 'This chat has ended. Write again to start a new one.']);
+  });
+
+  it('an ended window does not take the next person’s chat for its own when it is opened', async () => {
+    const chat = chatWith(SITE);
+    const { root, send } = await mountChat(chat, { attributes: { 'identity-token': siteToken('a') } });
+    const bubble = await send('one');
+    await until(() => statusOf(bubble) === 'Sent', 'the chat open');
+    root.querySelector<HTMLButtonElement>("[part='end']")!.click();
+    root.querySelector<HTMLElement>("[part='close']")!.click();
+    nextPerson();
+    const marks = JSON.stringify({ ...JSON.parse(NEXT.marks), siteSub: 'b' });
+    localStorage.setItem(`${KEY}:marks`, marks);
+    window.dispatchEvent(new StorageEvent('storage', { key: `${KEY}:marks`, newValue: marks, storageArea: localStorage }));
+    root.querySelector<HTMLElement>("[part='launcher']")!.click();
+    expect(stored()).toEqual({ token: NEXT.token, marks });
+  });
+
+  it.each<{ name: string; leave(element: ChatElement, root: ShadowRoot, chat: Chat): void; kept: typeof NEXT | { token: null; marks: null } }>([
+    { name: 'endChat()', leave: (element) => element.endChat(), kept: { token: null, marks: null } },
+    { name: 'another user on the page', leave: (element) => element.setAttribute('identity-token', siteToken('b')), kept: { token: null, marks: null } },
+    { name: 'End chat', leave: (_, root) => root.querySelector<HTMLButtonElement>("[part='end']")!.click(), kept: NEXT },
+    { name: 'the stream', leave: (_element, _root, chat) => chat.streams.at(-1)!.push('closed', { reason: 'thread_closed' }), kept: NEXT },
+  ])('ending the window’s chat leaves the stored one unless the person is leaving: $name', async ({ leave, kept }) => {
+    const chat = chatWith(SITE);
+    const { element, root, send } = await mountChat(chat, { attributes: { 'identity-token': siteToken('a') } });
+    const bubble = await send('one');
+    await until(() => statusOf(bubble) === 'Sent' && chat.streams.length > 0, 'the chat open');
+    nextPerson();
+    leave(element, root, chat);
+    await until(() => root.querySelector<HTMLElement>("[part='end']")!.hidden === true, 'the chat ended');
+    expect(stored()).toEqual(kept);
+  });
 });
 
 type SignInStep = (element: ChatElement, open: () => void, root: ShadowRoot) => Promise<void>;

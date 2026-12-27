@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.28.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.29.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.28.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -854,12 +854,17 @@ description: How to answer a customer who asks for a refund, and what you may pr
 ## Relationships
 
 `relationships/<key>.json` declares a relationship between the records of two entities, for a workflow step to create,
-update and retire; it becomes `relationship:<key>`, after the entities. The key is the file name. Members:
+update, retire and find; it becomes `relationship:<key>`, after the entities. The key is the file name. Members:
 `display_name`, `start_entity` and `end_entity` (`${entity:<key>}` or `${dep:…}`, never Users, Groups or Units),
 `cardinality` (`{ ends_per_start, starts_per_end }`, each `{ minimum, maximum }`, `maximum` `null` or left out for no limit), and
 optionally `description`, `allow_self_reference` (`false` when left out; `true` when both ends are one entity),
-`attribute_schema` and `deprecated`. The build checks the attribute schema as AgentFlow does, and that each step binds
-only declared attributes and, on a create or an update, every required one. A reference field makes its own
+`attribute_schema`, `identity` and `deprecated`. `identity` lists the attributes that tell two links between the same
+records apart, such as `["kind", "clause"]`: at most 8, each once, each text, one option, a boolean or a date. Leave it
+out and two records have at most one live link. An upgrade cannot change it, so decide it before the first release. A
+step that updates or retires a link of a relationship with an `identity` names it with `link`, never by its two ends.
+The build checks the attribute schema as AgentFlow does, and that each step binds only declared attributes and, on a
+create or an update between two records, every required one. `identity`, and a step's `find` or `link`, need platform
+`2028.03` (`RELATIONSHIP_FIND_PLATFORM`), which the build raises `minPlatformVersion` to. A reference field makes its own
 relationship and needs no file. The authoring skill's `reference/relationships.md` says when to use one, and what an
 upgrade and an undo refuse.
 
@@ -1190,7 +1195,13 @@ above; these only save typing.
   refuse any `delivery` on a read and an `operator` outside a `search`, which AgentFlow would ignore.
   `relationship(id, name, key, operation, { start, end, attributes?, expectedUpdatedAt?, idempotencyKey?, captureTo? }, settings?)` creates, updates or retires the
   relationship `key` of `relationships/` between two records; `start` and `end` are context paths or bindings, and
-  `attributes` an object of attribute key to binding. A retire takes no attributes.
+  `attributes` an object of attribute key to binding. A retire takes no attributes. An update and a retire take
+  `{ link, … }` in place of `start` and `end`, the id of one link; an update by `link` changes only the attributes it
+  binds. `relationship(id, name, key, "find", { start?, end?, link?, where?, ended?, sort?, dir?, limit?, captureTo? }, settings?)`
+  reads links and writes nothing: it names at least one of `start`, `end` and `link`, each one id or a list of ids.
+  `where` is a list of `flt(attribute, operator, binding)`, all of which a link meets; `ended` is `"exclude"` (the
+  default), `"include"` or `"only"`; `sort` is `"updated_at"` (the default), `"created_at"` or an attribute; `limit` is
+  1 to 5000, 10 when left out. Its output is `links`, `returnedCount` and `total`, which counts every link that matches.
   `message(id, name, { connection, channelThread?, conversation?, draft?, answers?, to?, text?, attachments?, typing?, cc?, subject?, replyTo?, channel? })`
   sends one message through the messaging connection the `connection_ref` parameter `connection` names: a reply on
   `channelThread` (a template, such as `"{{ trigger.channel_thread_id }}"`), a reply on `conversation`, a record of a

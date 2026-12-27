@@ -49,7 +49,7 @@ function effectiveType(field: Field): string | undefined {
   return type;
 }
 
-function windowIsValid(slug: string): boolean {
+export function windowIsValid(slug: string): boolean {
   if (WINDOWS.includes(slug)) return true;
   const days = LAST_N_DAYS.exec(slug);
   return days !== null && Number(days[1]) <= MAX_LAST_N_DAYS;

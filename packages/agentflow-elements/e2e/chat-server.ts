@@ -8,6 +8,7 @@ const VISITOR_ECHO_MS = 1_200;
 const TYPING_AFTER_MS = 200;
 const ANSWER_AFTER_MS = 1_200;
 const DELTA_EVERY_MS = 40;
+const SLOW_UPLOAD_MS = 1_000;
 export const CHAT_SERVER_CODE = '123456';
 
 export const CHAT_SERVER_CONFIG: ChatConfig = {
@@ -21,15 +22,30 @@ export const CHAT_SERVER_CONFIG: ChatConfig = {
 };
 
 const FILES = { types: ['.png', '.jpg', '.jpeg', '.webp', '.txt', '.csv', '.pdf', '.docx', '.xlsx'], max_bytes: 5 * 1024 * 1024 };
-/** The chat takes files on the connections whose key starts so. */
-const FILES_KEY = 'pub_files';
+/** What visitors may send, by how the connection's key starts. */
+const TAKES = {
+  pub_files: { files: FILES },
+  pub_capture: { files: FILES, capture: true as const },
+  pub_held: { files: FILES, capture: true as const, verify_before_first_message: true },
+};
 
 export interface SentFile {
   parts: string[];
   text: string;
+  /** The page a capture shows. */
+  capture?: Record<string, unknown>;
   name: string;
   type: string;
   bytes: Buffer;
+}
+
+export interface Received {
+  method: string;
+  url: string;
+  type: string;
+  /** What the request says it carries, which `body` is once a route has read it. */
+  length: number;
+  body: Buffer;
 }
 
 interface Thread {
@@ -49,8 +65,14 @@ export interface ChatServer {
   sessions(publicKey: string): number;
   posts(publicKey: string): number;
   files(publicKey: string): SentFile[];
+  /** Every request to the connection, refused ones included. */
+  received(publicKey: string): Received[];
   /** Leaves the connection's next upload unread until the browser gives it up. */
   stallUpload(publicKey: string): void;
+  /** Answers the connection's next upload only once the page has had time to go; resolves when that upload arrives. */
+  slowUpload(publicKey: string): Promise<void>;
+  /** Refuses the connection's next upload once it has all arrived, and stores nothing of it. */
+  refuseUpload(publicKey: string, status: number, code: string): void;
   close(): Promise<void>;
 }
 
@@ -62,6 +84,9 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
   const posted = new Map<string, number>();
   const files = new Map<string, SentFile[]>();
   const stalled = new Set<string>();
+  const slow = new Map<string, () => void>();
+  const requests = new Map<IncomingMessage, Received>();
+  const refusals = new Map<string, [status: number, code: string]>();
   let answers = 0;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (ms: number, run: () => void) => {
@@ -115,9 +140,13 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
   };
   const problem = (res: ServerResponse, status: number, type: string, headers: Record<string, string> = {}) =>
     send(res, status, { type, title: type, status, detail: type }, headers);
+  const read = async (req: IncomingMessage): Promise<Buffer> => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    return (requests.get(req)!.body = Buffer.concat(chunks));
+  };
   const readJson = async (req: IncomingMessage): Promise<Record<string, unknown>> => {
-    let text = '';
-    for await (const chunk of req) text += chunk;
+    const text = (await read(req)).toString();
     return text ? (JSON.parse(text) as Record<string, unknown>) : {};
   };
   const threadOf = (req: IncomingMessage, publicKey: string): Thread | undefined => {
@@ -128,6 +157,7 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://chat.test');
+    requests.set(req, { method: req.method!, url: req.url!, type: req.headers['content-type'] ?? '', length: Number(req.headers['content-length'] ?? 0), body: Buffer.alloc(0) });
     const match = /^\/api\/v1\/chat\/(pub_[A-Za-z0-9_-]+)\/([a-z/]+)$/.exec(url.pathname);
     if (!match) return problem(res, 404, 'NOT_FOUND');
     if (req.headers.origin !== allowedOrigin) return problem(res, 403, 'CHAT_ORIGIN_REFUSED');
@@ -148,8 +178,9 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
 
     switch (`${req.method} ${route}`) {
       case 'GET config':
-        return send(res, 200, publicKey.startsWith(FILES_KEY) ? { ...CHAT_SERVER_CONFIG, files: FILES } : CHAT_SERVER_CONFIG);
+        return send(res, 200, { ...CHAT_SERVER_CONFIG, ...Object.entries(TAKES).find(([start]) => publicKey.startsWith(start))?.[1] });
       case 'POST sessions': {
+        await read(req);
         const token = `afv_${randomBytes(32).toString('base64url')}`;
         threads.set(token, { publicKey, rows: [], shown: [], open: true, typingUntil: null, streams: new Set(), verified: false, code: null, email: null });
         opened.set(publicKey, (opened.get(publicKey) ?? 0) + 1);
@@ -190,13 +221,20 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
         const thread = threadOf(req, publicKey);
         if (!thread) return problem(res, 401, 'CHAT_SESSION_INVALID');
         if (stalled.delete(publicKey)) await once(req, 'close');
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk as Buffer);
-        const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': req.headers['content-type']! } }).formData();
+        const arrived = slow.get(publicKey);
+        if (arrived) {
+          slow.delete(publicKey);
+          arrived();
+          await new Promise<void>((resolve) => later(SLOW_UPLOAD_MS, resolve));
+        }
+        const form = await new Response(new Uint8Array(await read(req)), { headers: { 'content-type': req.headers['content-type']! } }).formData();
         const [text, file] = [form.get('text') as string, form.get('file') as File];
+        const capture = form.get('capture') as string | null;
+        const refusal = refusals.get(publicKey);
+        if (refusals.delete(publicKey)) return problem(res, ...refusal!);
         if (file.name.startsWith('locked')) return problem(res, 422, 'VISITOR_FILE_PROTECTED');
-        files.set(publicKey, [...(files.get(publicKey) ?? []), { parts: [...form.keys()], text, name: file.name, type: file.type, bytes: Buffer.from(await file.arrayBuffer()) }]);
-        const row = log(thread, { author: 'visitor', author_display: null, text, client_message_id: url.searchParams.get('client_message_id'), file: 'file' });
+        files.set(publicKey, [...(files.get(publicKey) ?? []), { parts: [...form.keys()], text, ...(capture ? { capture: JSON.parse(capture) } : {}), name: file.name, type: file.type, bytes: Buffer.from(await file.arrayBuffer()) }]);
+        const row = log(thread, { author: 'visitor', author_display: null, text, client_message_id: url.searchParams.get('client_message_id'), file: capture ? 'screenshot' : 'file' });
         send(res, 200, { position: row.position });
         later(VISITOR_ECHO_MS, () => show(thread, row));
         return;
@@ -264,7 +302,10 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
     sessions: (publicKey) => opened.get(publicKey) ?? 0,
     posts: (publicKey) => posted.get(publicKey) ?? 0,
     files: (publicKey) => files.get(publicKey) ?? [],
+    received: (publicKey) => [...requests.values()].filter(({ url }) => url.startsWith(`/api/v1/chat/${publicKey}/`)),
     stallUpload: (publicKey) => void stalled.add(publicKey),
+    refuseUpload: (publicKey, status, code) => void refusals.set(publicKey, [status, code]),
+    slowUpload: (publicKey) => new Promise((resolve) => slow.set(publicKey, resolve)),
     close: async () => {
       for (const timer of timers) clearTimeout(timer);
       server.closeAllConnections();

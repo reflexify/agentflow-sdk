@@ -452,21 +452,39 @@ export declare function integration(id: string, name: string, options: Integrati
     parameters: Record<string, any>;
     settings: Record<string, unknown>;
 };
-export interface RelationshipOptions {
-    start: string | object;
-    end: string | object;
+interface RelationshipWriteOptions {
     attributes?: Record<string, object>;
     expectedUpdatedAt?: string | object;
     idempotencyKey?: string | object;
     captureTo?: string;
 }
-export declare function relationship(id: string, name: string, key: string, operation: "create" | "update" | "retire", options: RelationshipOptions, settings?: Record<string, unknown>): {
-    id: string;
-    name: string;
-    node_type: string;
-    parameters: Record<string, any>;
-    settings: Record<string, unknown>;
-};
+export type RelationshipOptions = RelationshipWriteOptions & ({
+    start: string | object;
+    end: string | object;
+    link?: undefined;
+} | {
+    link: string | object;
+    start?: undefined;
+    end?: undefined;
+});
+export interface RelationshipFilter {
+    field: string;
+    op: string;
+    value?: unknown;
+}
+export interface RelationshipFindOptions {
+    start?: string | object;
+    end?: string | object;
+    link?: string | object;
+    where?: RelationshipFilter[];
+    ended?: "exclude" | "include" | "only";
+    sort?: string;
+    dir?: "asc" | "desc";
+    limit?: number;
+    captureTo?: string;
+}
+export declare function relationship(id: string, name: string, key: string, operation: "find", options: RelationshipFindOptions, settings?: Record<string, unknown>): ReturnType<typeof node>;
+export declare function relationship(id: string, name: string, key: string, operation: "create" | "update" | "retire", options: RelationshipOptions, settings?: Record<string, unknown>): ReturnType<typeof node>;
 export type NotifySource = {
     type: "field";
     path: string;

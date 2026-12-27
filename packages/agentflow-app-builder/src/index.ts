@@ -37,6 +37,7 @@ export { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFOR
 export { DOCUMENT_NARROWING_PLATFORM, holdsDocumentNarrowing } from "./document-narrowing.js";
 export { holdsMessageActions, MESSAGE_ACTIONS_PLATFORM } from "./message-actions.js";
 export { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
+export { RELATIONSHIP_FIND_PLATFORM } from "./relationship.js";
 export { notificationsOf } from "./notifications.js";
 export { CONFIG_MEMBERS } from "./members.js";
 export { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, RUN_FOLLOW_PLATFORM, usesConnectionSet } from "./manifest.js";

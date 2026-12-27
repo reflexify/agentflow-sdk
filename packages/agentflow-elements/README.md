@@ -60,6 +60,32 @@ The other elements must sit inside an `<agentflow-provider>`, at any depth, and 
 
 Website chat is a separate element, `<agentflow-chat>`, which AgentFlow serves as `/embed/chat.js` and which needs no provider: the authoring skill's `reference/workflows.md` ("Putting the chat on a website") describes it.
 
+### Website chat
+
+Where the connection lets visitors capture their screen, the page can offer it on a button of its own, and say what goes with a capture:
+
+```html
+<button id="report" hidden>Report a problem</button>
+<script src="https://agentflow.example.com/embed/chat.js" async></script>
+<agentflow-chat connection="pub_…"></agentflow-chat>
+<script>
+  customElements.whenDefined('agentflow-chat').then(() => {
+    const chat = document.querySelector('agentflow-chat');
+    const button = document.getElementById('report');
+    const show = () => { button.hidden = !chat.canCapture; };
+    chat.setPageContext({ release: '2026.12.1', order: 'SO-2208' });
+    chat.addEventListener('agentflow-chat:capture-ready', show);
+    button.addEventListener('click', () => chat.captureScreen());
+    show();
+  });
+</script>
+```
+
+- `captureScreen()` does what Capture screen in the window does. Call it in the click itself, with nothing awaited first, or the browser refuses. The browser asks the visitor what to share, the visitor covers what is private, and the picture waits in the chat until they send it. The promise resolves when the visitor has added the picture, cancelled or refused, and never rejects.
+- `canCapture` says whether it can capture now. It is `false` until the chat has read its settings, while the connection's switches for files or captures are off, while the chat is unavailable or open to members only and the visitor is not signed in, and where the browser cannot capture. `agentflow-chat:capture-ready` is dispatched each time it becomes `true`. No event says that it became `false`. A click then opens the chat, except that it does nothing once files or captures are turned off, so read `canCapture` again before you rely on the button.
+- **Where it cannot capture**, as on a phone or a page without https, `captureScreen()` opens the chat instead, so that the visitor can write or attach a picture. In a frame the page needs `allow="display-capture"` on it, and a `Permissions-Policy` header of the site must not turn `display-capture` off; the connection's allowed websites name the page's own origin, not that of the site around the frame. With the connection's switches off it does nothing, and says so once in the console.
+- `setPageContext()` takes `release` and at most 20 other values, all text, 3 KB of JSON in all. Each call replaces the one before. Anything more or other keeps nothing, not even the earlier values, with a warning in the console. They stay until the next call, `endChat()` included, so call it again when the user or the view changes. The values go with a capture alone, beside the page's path, the browser, the window's size and the language. They come from the visitor's browser, so they prove nothing: never pass a secret, and never decide access by them.
+
 ### Provider
 
 - On connect, it creates the API client for `{origin}{base-path}/api`, answers its descendants' context requests and calls `GET /caller`. It reads `base-path`, `fetchImpl` and `client` once, at connect.

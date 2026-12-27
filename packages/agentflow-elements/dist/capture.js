@@ -1,12 +1,23 @@
 //#region src/capture/marks.ts
-var e = {
+var e = [
+	1,
+	1.5,
+	2,
+	3,
+	4
+], t = 36, n = .01, r = {
+	ArrowLeft: [-.01, 0],
+	ArrowRight: [n, 0],
+	ArrowUp: [0, -.01],
+	ArrowDown: [0, n]
+}, i = {
 	mouse: 9,
 	touch: 20
-}, t = {
+}, a = {
 	mouse: 10,
 	touch: 16
-}, n = 8, r = 6, i = .01, a = (e, t = 0, n = 1) => Math.max(t, Math.min(n, e)), o = (e, t, n) => Math.hypot((e.x - t.x) * n.width, (e.y - t.y) * n.height);
-function s(e, t) {
+}, o = 8, s = 6, c = .01, l = (e, t = 0, n = 1) => Math.max(t, Math.min(n, e)), u = (e, t, n) => Math.hypot((e.x - t.x) * n.width, (e.y - t.y) * n.height);
+function ee(e, t) {
 	let n = [...e.past, e.marks];
 	switch (t.type) {
 		case "add": return {
@@ -43,32 +54,32 @@ function s(e, t) {
 		};
 	}
 }
-function c(n, r, i, a) {
-	let s = a ? "touch" : "mouse", c = n.marks.find((e) => e.id === n.selected);
-	if (c) {
-		if (o(r, d(c, i), i) <= t[s]) return {
+function d(e, t, n, r) {
+	let o = r ? "touch" : "mouse", s = e.marks.find((t) => t.id === e.selected);
+	if (s) {
+		if (u(t, p(s, n), n) <= a[o]) return {
 			on: "remove",
-			id: c.id
+			id: s.id
 		};
-		let n = u(c).map((e) => o(r, e, i)), a = Math.min(...n);
-		if (a <= e[s]) return {
+		let e = f(s).map((e) => u(t, e, n)), r = Math.min(...e);
+		if (r <= i[o]) return {
 			on: "handle",
-			id: c.id,
-			handle: n.indexOf(a)
+			id: s.id,
+			handle: e.indexOf(r)
 		};
 	}
-	let f = [...n.marks].reverse().find((e) => l(e, r, i));
-	return f ? {
+	let c = [...e.marks].reverse().find((e) => te(e, t, n));
+	return c ? {
 		on: "body",
-		id: f.id
+		id: c.id
 	} : { on: "nothing" };
 }
-function l(e, t, r) {
+function te(e, t, n) {
 	if (e.kind === "box") return t.x >= e.x && t.x <= e.x + e.w && t.y >= e.y && t.y <= e.y + e.h;
-	let i = (e.x2 - e.x) * r.width, o = (e.y2 - e.y) * r.height, s = (t.x - e.x) * r.width, c = (t.y - e.y) * r.height, l = a((i * s + o * c) / (i * i + o * o || 1));
-	return Math.hypot(s - l * i, c - l * o) <= n;
+	let r = (e.x2 - e.x) * n.width, i = (e.y2 - e.y) * n.height, a = (t.x - e.x) * n.width, s = (t.y - e.y) * n.height, c = l((r * a + i * s) / (r * r + i * i || 1));
+	return Math.hypot(a - c * r, s - c * i) <= o;
 }
-function u(e) {
+function f(e) {
 	if (e.kind === "arrow") return [{
 		x: e.x,
 		y: e.y
@@ -96,16 +107,16 @@ function u(e) {
 		}
 	];
 }
-function d(e, t) {
-	let { x: n, y: r } = u(e)[1], i = 22 / t.width;
+function p(e, t) {
+	let { x: n, y: r } = f(e)[1], i = 22 / t.width;
 	return {
 		x: n + i > .99 ? n - i : n + i,
-		y: a(r - 12 / t.height, 10 / t.height)
+		y: l(r - 12 / t.height, 10 / t.height)
 	};
 }
-function f(e, t, n) {
-	if (e.kind === "box") return g("box", e.id, u(e)[(t + 2) % 4], n);
-	let r = a(n.x), i = a(n.y);
+function m(e, t, n) {
+	if (e.kind === "box") return v("box", e.id, f(e)[(t + 2) % 4], n);
+	let r = l(n.x), i = l(n.y);
 	return t === 0 ? {
 		...e,
 		x: r,
@@ -116,13 +127,13 @@ function f(e, t, n) {
 		y2: i
 	};
 }
-function p(e, t, n) {
+function h(e, t, n) {
 	if (e.kind === "box") return {
 		...e,
-		x: a(e.x + t, 0, 1 - e.w),
-		y: a(e.y + n, 0, 1 - e.h)
+		x: l(e.x + t, 0, 1 - e.w),
+		y: l(e.y + n, 0, 1 - e.h)
 	};
-	let r = a(t, -Math.min(e.x, e.x2), 1 - Math.max(e.x, e.x2)), i = a(n, -Math.min(e.y, e.y2), 1 - Math.max(e.y, e.y2));
+	let r = l(t, -Math.min(e.x, e.x2), 1 - Math.max(e.x, e.x2)), i = l(n, -Math.min(e.y, e.y2), 1 - Math.max(e.y, e.y2));
 	return {
 		...e,
 		x: e.x + r,
@@ -131,88 +142,230 @@ function p(e, t, n) {
 		y2: e.y2 + i
 	};
 }
-function m(e, t, n) {
+function g(e, t, n) {
 	return e.kind === "arrow" ? {
 		...e,
-		x2: a(e.x2 + t),
-		y2: a(e.y2 + n)
+		x2: l(e.x2 + t),
+		y2: l(e.y2 + n)
 	} : {
 		...e,
-		w: a(e.w + t, Math.min(e.w, i), 1 - e.x),
-		h: a(e.h + n, Math.min(e.h, i), 1 - e.y)
+		w: l(e.w + t, Math.min(e.w, c), 1 - e.x),
+		h: l(e.h + n, Math.min(e.h, c), 1 - e.y)
 	};
 }
-function h(e, t) {
+function _(e, t) {
 	if (e.kind === "arrow") return e;
-	let n = Math.max(e.w, r / t.width), i = Math.max(e.h, r / t.height);
-	return p({
+	let n = Math.max(e.w, s / t.width), r = Math.max(e.h, s / t.height);
+	return h({
 		...e,
 		w: n,
-		h: i
+		h: r
 	}, 0, 0);
 }
-function g(e, t, n, r) {
+function v(e, t, n, r) {
 	let i = {
-		x: a(n.x),
-		y: a(n.y)
-	}, o = {
-		x: a(r.x),
-		y: a(r.y)
+		x: l(n.x),
+		y: l(n.y)
+	}, a = {
+		x: l(r.x),
+		y: l(r.y)
 	};
 	return e === "arrow" ? {
 		id: t,
 		kind: e,
 		x: i.x,
 		y: i.y,
-		x2: o.x,
-		y2: o.y
+		x2: a.x,
+		y2: a.y
 	} : {
 		id: t,
 		kind: e,
-		x: Math.min(i.x, o.x),
-		y: Math.min(i.y, o.y),
-		w: Math.abs(o.x - i.x),
-		h: Math.abs(o.y - i.y)
+		x: Math.min(i.x, a.x),
+		y: Math.min(i.y, a.y),
+		w: Math.abs(a.x - i.x),
+		h: Math.abs(a.y - i.y)
 	};
 }
-function _(e, t) {
-	return e.kind === "box" ? Math.min(e.w * t.width, e.h * t.height) < 4.999999 : o(e, {
+function y(e, t) {
+	return e.kind === "box" ? Math.min(e.w * t.width, e.h * t.height) < 4.999999 : u(e, {
 		x: e.x2,
 		y: e.y2
 	}, t) < 7.999999;
 }
+var b = ({ marks: e, past: t }) => 1 + Math.max(0, ...[...t, e].flat().map((e) => e.id)), x = (e) => [...e.filter(({ kind: e }) => e === "box"), ...e.filter(({ kind: e }) => e === "arrow")], S = (e) => f(e)[e.kind === "box" ? 2 : 1];
+function ne(e) {
+	let [t, n] = [f(e)[0], S(e)];
+	return {
+		x: (t.x + n.x) / 2,
+		y: (t.y + n.y) / 2
+	};
+}
+var C = (e, t) => JSON.stringify(e) === JSON.stringify(t), w = (e, t) => e === "box" ? {
+	id: t,
+	kind: e,
+	x: .4,
+	y: .46,
+	w: .2,
+	h: .08
+} : {
+	id: t,
+	kind: e,
+	x: .6,
+	y: .6,
+	x2: .5,
+	y2: .5
+};
+function T(e, t, n, r, i) {
+	let a = d({
+		...e,
+		marks: x(e.marks)
+	}, n, r, i);
+	if (a.on === "remove") return { remove: a.id };
+	let o = a.on === "nothing" ? void 0 : e.marks.find(({ id: e }) => e === a.id);
+	if (!o) {
+		let r = b(e);
+		return {
+			start: null,
+			moves: (e) => v(t, r, n, e),
+			resizes: !0,
+			mark: null
+		};
+	}
+	return a.on === "handle" ? {
+		start: o,
+		moves: (e) => m(o, a.handle, e),
+		resizes: !0,
+		mark: null
+	} : {
+		start: o,
+		moves: (e) => h(o, e.x - n.x, e.y - n.y),
+		resizes: !1,
+		mark: null
+	};
+}
+function E({ start: e, mark: t, resizes: n }, r) {
+	if (!e) return [!t || y(t, r) ? {
+		type: "select",
+		id: null
+	} : {
+		type: "add",
+		mark: _(t, r)
+	}];
+	let i = t && n ? _(t, r) : t, a = {
+		type: "select",
+		id: e.id
+	};
+	return i && !C(e, i) ? [a, {
+		type: "replace",
+		mark: i
+	}] : [a];
+}
+function D(e, t, n) {
+	let i = e.marks.findIndex((t) => t.id === e.selected);
+	if (t === "Tab") {
+		let t = e.marks[i + (n ? -1 : 1)];
+		return t ? {
+			change: {
+				type: "select",
+				id: t.id
+			},
+			show: [f(t)]
+		} : null;
+	}
+	let a = e.marks[i];
+	if (!a) return null;
+	if (t === "Delete" || t === "Backspace") return {
+		change: {
+			type: "remove",
+			id: a.id
+		},
+		show: [f(a)]
+	};
+	let o = r[t];
+	if (!o) return null;
+	let s = (n ? g : h)(a, ...o);
+	return {
+		change: C(a, s) ? null : {
+			type: "replace",
+			mark: s
+		},
+		show: n ? [f(s), [S(s)]] : [f(s)]
+	};
+}
+function O({ marks: e, past: t }) {
+	let n = t.at(-1) ?? e, r = (e, t) => e.find((e) => !t.some((t) => C(e, t)));
+	return r(n, e) ?? r(e, n);
+}
+function k(e, t, n) {
+	let r = d({
+		...e,
+		marks: x(e.marks)
+	}, t, n, !1);
+	return r.on === "nothing" ? "" : r.on === "handle" ? e.marks.find(({ id: e }) => e === r.id)?.kind === "box" ? r.handle % 2 ? "nesw-resize" : "nwse-resize" : "grab" : r.on === "remove" ? "pointer" : "move";
+}
+function re(e, t, n, r) {
+	let i = e.marks.find(({ id: t }) => t === e.selected), a = i ? ne(i) : {
+		x: (t.scrollLeft + t.clientWidth / 2) / n.offsetWidth,
+		y: (t.scrollTop + t.clientHeight / 2) / n.offsetHeight
+	};
+	r(), t.scrollLeft = a.x * n.offsetWidth - t.clientWidth / 2, t.scrollTop = a.y * n.offsetHeight - t.clientHeight / 2;
+}
+function ie(e, n, r) {
+	let i = (e, n, r) => {
+		let i = Math.min(...r) - t, a = Math.max(...r) + t;
+		return i < e || a - i > n ? i : Math.max(e, a - n);
+	}, { offsetWidth: a, offsetHeight: o } = r;
+	n.scrollLeft = i(n.scrollLeft, n.clientWidth, e.map(({ x: e }) => e * a)), n.scrollTop = i(n.scrollTop, n.clientHeight, e.map(({ y: e }) => e * o));
+}
 //#endregion
 //#region src/capture/picture.ts
-var v = 2560, y = 5242880, b = 5e3, x = 300, S = .85, C = .75, w = "#e5484d", T = {
+var A = 2560, j = 5242880, ae = 5e3, oe = 250, M = 300, N = .85, P = .75, F = "#e5484d", I = {
 	video: { displaySurface: "browser" },
 	audio: !1,
 	preferCurrentTab: !0,
 	selfBrowserSurface: "include"
 };
-function E() {
-	return typeof navigator.mediaDevices?.getDisplayMedia == "function";
-}
-async function D() {
-	let e;
+function L() {
 	try {
-		e = await navigator.mediaDevices.getDisplayMedia(T);
-		let t = document.createElement("video");
-		return t.muted = !0, t.playsInline = !0, t.srcObject = e, await O(t), await new Promise((e) => setTimeout(e, x)), e.getVideoTracks()[0]?.readyState === "live" ? I(t, t.videoWidth, t.videoHeight) : null;
+		if (typeof CaptureController != "function" || !("setFocusBehavior" in CaptureController.prototype)) return I;
+		let e = new CaptureController();
+		return e.setFocusBehavior("no-focus-change"), {
+			...I,
+			controller: e
+		};
+	} catch {
+		return I;
+	}
+}
+function R() {
+	let { featurePolicy: e } = document;
+	return typeof navigator.mediaDevices?.getDisplayMedia == "function" && e?.allowsFeature("display-capture") !== !1;
+}
+async function z(e) {
+	let t, n = document.createElement("video"), r = () => {
+		t?.getTracks().forEach((e) => e.stop()), n.srcObject = null;
+	};
+	e?.addEventListener("abort", r);
+	try {
+		let r = L();
+		return t = await navigator.mediaDevices.getDisplayMedia(r), e?.aborted || (n.muted = !0, n.playsInline = !0, n.srcObject = t, await B(n, r.controller ? t.getVideoTracks()[0] : void 0, e), await new Promise((e) => setTimeout(e, M)), t.getVideoTracks()[0]?.readyState !== "live") ? null : q(n, n.videoWidth, n.videoHeight);
 	} catch {
 		return null;
 	} finally {
-		e?.getTracks().forEach((e) => e.stop());
+		e?.removeEventListener("abort", r), r();
 	}
 }
-function O(e) {
-	let t, n = k();
-	return new Promise((n, r) => {
-		t = setTimeout(() => r(/* @__PURE__ */ Error("No frame came")), b), typeof e.requestVideoFrameCallback == "function" ? e.requestVideoFrameCallback(() => n()) : e.addEventListener("loadeddata", () => n(), { once: !0 }), e.play().catch(r);
+function B(e, t, n) {
+	let r, i = V(), a = 30, o = oe, s = () => {
+		t?.applyConstraints({ frameRate: a = 59 - a }).catch(() => void 0), c = setTimeout(s, o *= 2);
+	}, c = setTimeout(s, o);
+	return new Promise((t, i) => {
+		r = setTimeout(() => i(/* @__PURE__ */ Error("No frame came")), ae), n?.addEventListener("abort", () => i(n.reason), { once: !0 }), typeof e.requestVideoFrameCallback == "function" ? e.requestVideoFrameCallback(() => t()) : e.addEventListener("loadeddata", () => t(), { once: !0 }), e.play().catch(i);
 	}).finally(() => {
-		clearTimeout(t), n();
+		clearTimeout(r), clearTimeout(c), i();
 	});
 }
-function k() {
+function V() {
 	let e = document.createElement("div");
 	e.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;z-index:2147483647;pointer-events:none", document.body.append(e);
 	let t, n = !1, r = () => {
@@ -222,20 +375,20 @@ function k() {
 		cancelAnimationFrame(t), e.remove();
 	};
 }
-async function A(e) {
-	return j(e, "#fff");
+async function H(e) {
+	return U(e, "#fff");
 }
-async function j(e, t) {
+async function U(e, t) {
 	let n;
 	try {
-		return n = await M(e), I(n, n.width, n.height, t);
+		return n = await W(e), q(n, n.width, n.height, t);
 	} catch {
 		return null;
 	} finally {
 		n?.close();
 	}
 }
-async function M(e) {
+async function W(e) {
 	try {
 		return await createImageBitmap(e, { imageOrientation: "from-image" });
 	} catch (t) {
@@ -243,30 +396,30 @@ async function M(e) {
 		throw t;
 	}
 }
-var N = {
+var G = {
 	"image/png": "png",
 	"image/jpeg": "jpg",
 	"image/webp": "webp"
-}, P = (e) => Object.hasOwn(N, e);
-async function F(e) {
-	let t = P(e.type) ? e.type : "image/png", n = await j(e, t === "image/jpeg" ? "#fff" : null);
+}, K = (e) => Object.hasOwn(G, e);
+async function se(e) {
+	let t = K(e.type) ? e.type : "image/png", n = await U(e, t === "image/jpeg" ? "#fff" : null);
 	if (!n) return null;
 	try {
-		let e = await W(n, t);
-		return e.size > 5242880 && (e = await B(I(n, n.width, n.height), [], "image/jpeg")), P(e.type) ? {
+		let e = await $(n, t);
+		return e.size > 5242880 && (e = await X(q(n, n.width, n.height), [], "image/jpeg")), K(e.type) ? {
 			blob: e,
-			extension: N[e.type]
+			extension: G[e.type]
 		} : null;
 	} catch {
 		return null;
 	}
 }
-function I(e, t, n, r = "#fff") {
+function q(e, t, n, r = "#fff") {
 	if (!t || !n) return null;
-	let { canvas: i, context: a } = L(t, n, Math.min(1, v / Math.max(t, n)));
+	let { canvas: i, context: a } = J(t, n, Math.min(1, A / Math.max(t, n)));
 	return r && (a.fillStyle = r, a.fillRect(0, 0, i.width, i.height)), a.drawImage(e, 0, 0, i.width, i.height), i;
 }
-function L(e, t, n) {
+function J(e, t, n) {
 	let r = document.createElement("canvas");
 	r.width = Math.max(1, Math.round(e * n)), r.height = Math.max(1, Math.round(t * n));
 	let i = r.getContext("2d");
@@ -276,7 +429,7 @@ function L(e, t, n) {
 		context: i
 	};
 }
-function R(e, t, n) {
+function Y(e, t, n) {
 	let r = Math.max(0, Math.floor(e.x * t)), i = Math.max(0, Math.floor(e.y * n)), a = Math.min(t, Math.ceil((e.x + e.w) * t)), o = Math.min(n, Math.ceil((e.y + e.h) * n));
 	return {
 		x: r,
@@ -285,28 +438,28 @@ function R(e, t, n) {
 		h: o - i
 	};
 }
-async function z(e, t) {
-	return B(V(e, t, 1), t, "image/png");
+async function ce(e, t) {
+	return X(Z(e, t, 1), t, "image/png");
 }
-async function B(e, t, n) {
-	let r = await W(e, n);
+async function X(e, t, n) {
+	let r = await $(e, n);
 	if (r.size <= 5242880) return r;
-	let i = n === "image/jpeg" ? r : await W(e, "image/jpeg");
-	for (let n = C; i.size > y; n *= C) i = await W(V(e, t, n), "image/jpeg");
+	let i = n === "image/jpeg" ? r : await $(e, "image/jpeg");
+	for (let n = P; i.size > j; n *= P) i = await $(Z(e, t, n), "image/jpeg");
 	return i;
 }
-function V(e, t, n) {
-	let { canvas: r, context: i } = L(e.width, e.height, n), { width: a, height: o } = r;
+function Z(e, t, n) {
+	let { canvas: r, context: i } = J(e.width, e.height, n), { width: a, height: o } = r;
 	i.drawImage(e, 0, 0, a, o), i.fillStyle = "#000";
 	for (let e of t) {
 		if (e.kind !== "box") continue;
-		let { x: t, y: n, w: r, h: s } = R(e, a, o);
+		let { x: t, y: n, w: r, h: s } = Y(e, a, o);
 		i.fillRect(t, n, r, s);
 	}
-	for (let e of t) e.kind === "arrow" && U(i, e, a, o);
+	for (let e of t) e.kind === "arrow" && ue(i, e, a, o);
 	return r;
 }
-function H(e, t, n) {
+function Q(e, t, n) {
 	let r = Math.max(2, Math.max(t, n) / 200), i = r * 10 / 3, a = {
 		x: e.x2 * t,
 		y: e.y2 * n
@@ -324,14 +477,21 @@ function H(e, t, n) {
 		barbs: [c(.5), c(-.5)]
 	};
 }
-function U(e, t, n, r) {
-	let { line: i, tail: a, tip: o, barbs: s } = H(t, n, r);
-	e.strokeStyle = w, e.lineWidth = i, e.lineCap = "round", e.lineJoin = "round", e.beginPath(), e.moveTo(a.x, a.y), e.lineTo(o.x, o.y), e.moveTo(s[0].x, s[0].y), e.lineTo(o.x, o.y), e.lineTo(s[1].x, s[1].y), e.stroke();
+function le(e, t, n) {
+	let { line: r, tail: i, tip: a, barbs: o } = Q(e, t, n);
+	return {
+		line: r,
+		d: `M${i.x} ${i.y}L${a.x} ${a.y}M${o[0].x} ${o[0].y}L${a.x} ${a.y}L${o[1].x} ${o[1].y}`
+	};
 }
-function W(e, t) {
+function ue(e, t, n, r) {
+	let { line: i, tail: a, tip: o, barbs: s } = Q(t, n, r);
+	e.strokeStyle = F, e.lineWidth = i, e.lineCap = "round", e.lineJoin = "round", e.beginPath(), e.moveTo(a.x, a.y), e.lineTo(o.x, o.y), e.moveTo(s[0].x, s[0].y), e.lineTo(o.x, o.y), e.lineTo(s[1].x, s[1].y), e.stroke();
+}
+function $(e, t) {
 	return new Promise((n, r) => {
-		e.toBlob((e) => e ? n(e) : r(/* @__PURE__ */ Error("The picture could not be encoded")), t, t === "image/png" ? void 0 : S);
+		e.toBlob((e) => e ? n(e) : r(/* @__PURE__ */ Error("The picture could not be encoded")), t, t === "image/png" ? void 0 : N);
 	});
 }
 //#endregion
-export { w as ARROW_COLOUR, y as MAX_BYTES, v as MAX_SIDE, H as arrowShape, E as canCapture, D as captureTab, f as dragHandle, g as drawn, s as edit, z as flatten, u as handles, c as hitTest, p as moveBy, R as pixelBox, A as readPicture, F as redraw, d as removeButton, m as resizeBy, h as settled, _ as tooSmall };
+export { F as ARROW_COLOUR, j as MAX_BYTES, A as MAX_SIDE, e as ZOOMS, le as arrowPath, R as canCapture, z as captureTab, k as cursorAt, m as dragHandle, v as drawn, ee as edit, ce as flatten, f as handles, d as hitTest, h as moveBy, b as nextId, Y as pixelBox, w as placed, T as press, D as pressKey, H as readPicture, se as redraw, E as released, p as removeButton, g as resizeBy, ie as reveal, _ as settled, x as stacked, y as tooSmall, O as undone, re as zoomAbout };

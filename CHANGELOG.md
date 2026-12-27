@@ -7,6 +7,33 @@ platform month a package it builds can name; a package that uses a later feature
 raises and prints), and the result of running the skills on a fresh copy of the template.
 Its `Skills dry run:` line names every skill the dry run covered, and the release check refuses a line that leaves out a skill the plugin ships.
 
+## sdk-v0.29.0
+
+configVersion: 1
+formatVersion: 1
+minPlatformVersion: 2026.10
+Skills dry run: 2026-12-27, a fresh agent (sonnet) on a fresh copy of the template built from this branch's SDK — agentflow-app-authoring, agentflow-app-release, agentflow-ui-module and agentflow-from-draft: 1 pass (a drawing register, `acme/drawings`: one drawing changing another several times, told apart by kind and sheet, found, counted, corrected and withdrawn by workflows, and a public website whose own button starts a screen capture; what a new option in the next release and a dealer's frame need was written as notes only; then converting a draft that holds such links and rewriting three workflows with the helpers), build, the project's tests, typecheck, `sandbox check` and seal pass, the rewritten draft holds what the converted package holds, and AgentFlow's lint rules run offline find no problem in the package; 8 findings (0 high, 5 medium, 3 low): 6 fixed in this release and 2 filed; the wording fixed after the pass was reviewed but not run again; deployment lint, deploy, sandbox runs and the browser not checked (no deployment, no browser)
+
+**A visitor can capture the screen in the website chat.** Where the connection takes captures too, the button beside the box offers Capture screen. The visitor covers what is private before the picture is sent, and only the covered picture leaves the browser. The page can start one from a button of its own with `captureScreen()`, ask `canCapture` or wait for `agentflow-chat:capture-ready`, and add its release and up to 20 texts with `setPageContext()`. It needs https and, in a frame, `allow="display-capture"`; on a phone the window offers files alone. The README of the elements package has an example.
+
+**A late text in the website chat no longer replaces the next person's chat.** On a shared computer, a text still waiting when its page was left could open a chat of its own, which was stored in place of the one the next person had started: after a reload the window showed the late text, and their chat was gone. The text now reads Not sent with Try again, or goes into a chat that is not stored, and the next person's chat stays.
+
+**A relationship can have several links between the same two records.** `identity` in `relationships/<key>.json` lists the attributes that tell such links apart: at most 8, each a text, one option, a boolean or a date. It is fixed when the relationship is first installed. The plan of a release that changes it is blocked with `IDENTITY_IMMUTABLE`, whatever the admin chooses, so ship another `identity` as a relationship under a new key.
+
+**A workflow can find and count links.** `relationship(…, "find", { start?, end?, link?, where?, ended?, sort?, dir?, limit? })` returns `links`, `returnedCount` (how many came back, 10 unless you set `limit`) and `total` (how many match).
+
+**A workflow can change or end one link by its id.** An `update` and a `retire` take `link` in place of `start` and `end`, and must where the relationship has an `identity`. An update by `link` changes only the attributes it binds; one by the two ends still writes them all anew.
+
+**What the tools check.** The builder refuses a step or an `identity` that AgentFlow would refuse, and raises `minPlatformVersion` to `2028.03` for each of the three. A `2028.03` deployment from before this change refuses `identity` as `PACKAGE_BODY_INVALID`. `lint` reports `relationship_identity_invalid`, and refuses a step the relationship cannot take as `workflow_invalid`. The new names are `RELATIONSHIP_FIND_PLATFORM`, `RelationshipFindOptions` and `RelationshipFilter`. A relationship or a step without the new members builds as before. `RelationshipOptions` is now a union of two types, a link named by `start` and `end` or by `link`, so an `interface` that `extends` it no longer compiles: write `type MyOptions = RelationshipOptions & { … }`.
+
+**More failed relationship steps say why.** A step that finds links, names one by `link` or creates one on a relationship with `identity` fails with its own code, such as `RELATIONSHIP_NOT_FOUND` or `RELATIONSHIP_CARDINALITY_EXCEEDED`. The older forms still fail with `STEP_FAILED`, with one change in an installed app's run: a start or an end that is empty or not an id fails with `RELATIONSHIP_ENDPOINT_REQUIRED`, and one whose record is gone or of another entity with `RELATIONSHIP_ENDPOINT_NOT_FOUND`. This is AgentFlow's change.
+
+**AgentFlow refuses to publish a relationship step it cannot read**, such as one with an unknown `operation` (`entity_relationship.params_invalid`). Before, the step published and failed in every run.
+
+**A new option of an attribute no longer needs a new relationship.** A release may add options to an attribute and change their order. Removing one, or changing its `const`, is still refused. This is AgentFlow's change.
+
+**Skills.** `relationships.md` covers which kind of link to use, `identity`, "Finding links", "Changing or ending one link" and what a release may change. `steps.md`, `workflows.md`, `manifest.md` and `pitfalls.md` follow it, the release skill's `lint-problems.md` and `refusals.md` cover the new refusals, and `agentflow-from-draft` maps the new members. The skills also say that nobody adds, changes or ends a link by hand, how a module can show links, which languages the chat window takes, and what the website chat needs inside a frame on another site.
+
 ## sdk-v0.28.0
 
 configVersion: 1

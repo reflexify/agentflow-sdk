@@ -6,6 +6,10 @@ import { eachNode } from "./workflow.js";
 const KEY = /^[a-z][a-z0-9_]*$/;
 // A local key as the package manifest takes one.
 const LOCAL_KEY = /^[a-z](?:[a-z0-9]|_(?!_)){0,39}$/;
+// The first platform month whose AgentFlow reads a relationship's `identity`, and a step's `find` and `link`. A
+// deployment that reports the month from before them refuses `identity` as `PACKAGE_BODY_INVALID`.
+export const RELATIONSHIP_FIND_PLATFORM = "2028.03";
+const MAX_IDENTITY_ATTRIBUTES = 8;
 const SCALARS = ["string", "number", "boolean"];
 const FORMATS = ["date", "date-time"];
 
@@ -118,6 +122,24 @@ function attributeSchema(value: unknown, where: string): void {
   }
 }
 
+// What tells two links between the same records apart: attributes whose value is written one way only. Mirrors
+// identity_issues in backend/crates/agentflow-core/src/context_graph/link_identity.rs.
+function checkIdentity(value: unknown, schema: unknown, where: string): void {
+  const pointer = "/identity";
+  if (!Array.isArray(value)) refuse(where, pointer, "must be a list of attribute keys");
+  if (value.length > MAX_IDENTITY_ATTRIBUTES) refuse(where, pointer, `names at most ${MAX_IDENTITY_ATTRIBUTES} attributes`);
+  const properties = ((schema as { properties?: unknown } | undefined)?.properties ?? {}) as Record<string, Record<string, unknown>>;
+  value.forEach((key: unknown, i: number) => {
+    const here = at(pointer, i);
+    if (typeof key !== "string" || !Object.hasOwn(properties, key)) refuse(where, here, `${String(key)} is not an attribute of the relationship`);
+    if (value.indexOf(key) !== i) refuse(where, here, `${key} is listed twice`);
+    const { type, format } = properties[key]!;
+    if (type === "number" || type === "array" || format === "date-time") {
+      refuse(where, here, `${key} is ${type === "number" ? "a number" : type === "array" ? "a list" : "a date and time"}: identity takes text, one option, a boolean or a date`);
+    }
+  });
+}
+
 export function relationshipObject(configDir: string, key: string): ObjectEntry {
   const where = `relationships/${key}.json`;
   const file: unknown = readJson(path.join(configDir, where));
@@ -140,13 +162,36 @@ export function relationshipObject(configDir: string, key: string): ObjectEntry 
   }
   cardinalityOf(body.cardinality, where);
   if (body.attribute_schema !== undefined) attributeSchema(body.attribute_schema, where);
+  if (body.identity !== undefined) checkIdentity(body.identity, body.attribute_schema, where);
+  if (Array.isArray(body.identity) && body.identity.length === 0) delete body.identity;
   return [`relationship:${key}`, body];
 }
 
 const STEP_KEY = "@obj.key:relationship:";
 
-// What a relationship step binds against the relationship it names. A create and an update write every attribute, so
-// each required one is bound; AgentFlow finds either mistake only when the step runs.
+type Step = Record<string, unknown>;
+
+const namesLink = ({ link }: Step): boolean =>
+  typeof link === "string" ? link.trim() !== "" : isObject(link) && (link.valueJson !== undefined || String(link.value ?? "").trim() !== "");
+
+// Whether a relationship of the package names an identity, or a step of it finds links or names one by its id, any of
+// which needs RELATIONSHIP_FIND_PLATFORM.
+export function holdsLinkIdentity(objects: readonly ObjectEntry[]): boolean {
+  let held = false;
+  for (const [key, body] of objects) {
+    if (kindOf(key) === "relationship") held ||= isObject(body) && "identity" in body;
+    if (kindOf(key) !== "workflow") continue;
+    eachNode((body as { nodes?: unknown }).nodes, (node) => {
+      if (node.node_type === "entity_relationship") held ||= node.parameters?.operation === "find" || (node.parameters?.link ?? null) !== null;
+    }, "");
+  }
+  return held;
+}
+
+// What a relationship step asks of the relationship it names. A create, and an update between two records, write every
+// attribute, so each required one is bound; AgentFlow finds that mistake, and an unknown attribute, only when the step
+// runs. An unknown attribute in a find and a link named by its records where several can join them are refused at
+// publish: that part mirrors relationship_step_issues in backend/crates/reflexify-workflows/src/validate.rs.
 export function checkRelationshipSteps(objects: ObjectEntry[]): void {
   const bodies = new Map(objects);
   for (const [key, workflow] of objects) {
@@ -155,16 +200,33 @@ export function checkRelationshipSteps(objects: ObjectEntry[]): void {
       if (node.node_type !== "entity_relationship") return;
       const { relationshipTypeKey, operation = "create", attributes } = node.parameters;
       const named = String(relationshipTypeKey).slice(STEP_KEY.length);
-      const relationship = bodies.get(`relationship:${named}`) as { attribute_schema?: { properties?: object; required?: string[] } } | undefined;
-      if (!relationship || operation === "retire") return;
+      const relationship = bodies.get(`relationship:${named}`) as
+        | { attribute_schema?: { properties?: object; required?: string[] }; identity?: string[] }
+        | undefined;
+      if (!relationship) return;
       const where = `workflow ${key.slice("workflow:".length)}`;
-      const here = at(at(pointer, "parameters"), "attributes");
-      const bound = (Array.isArray(attributes) ? attributes : []).map((entry: { attribute?: unknown }) => String(entry?.attribute).trim());
+      const parameters = at(pointer, "parameters");
       const schema = relationship.attribute_schema ?? {};
-      bound.forEach((name, i) => {
-        if (!Object.hasOwn(schema.properties ?? {}, name)) refuse(where, at(here, i), `${name} is not an attribute of the relationship ${named}`);
-      });
-      for (const name of schema.required ?? []) {
+      const declared = (name: string, here: string): void => {
+        if (!Object.hasOwn(schema.properties ?? {}, name)) refuse(where, here, `${name} is not an attribute of the relationship ${named}`);
+      };
+      if (operation === "find") {
+        const { where: filters, sort } = node.parameters;
+        (Array.isArray(filters) ? filters : []).forEach((filter: { field?: unknown }, i: number) =>
+          declared(String(filter?.field).trim(), at(at(at(parameters, "where"), i), "field")));
+        const order = typeof sort === "string" ? sort.trim() : "";
+        if (!["", "updated_at", "created_at"].includes(order)) declared(order, at(parameters, "sort"));
+        return;
+      }
+      const byLink = operation !== "create" && namesLink(node.parameters);
+      if (operation !== "create" && !byLink && relationship.identity?.length) {
+        refuse(where, at(parameters, "link"), `two records can have several ${named} links, so step ${String(node.id)} names the one to ${String(operation)} by its id: pass link in place of start and end`);
+      }
+      if (operation === "retire") return;
+      const here = at(parameters, "attributes");
+      const bound = (Array.isArray(attributes) ? attributes : []).map((entry: { attribute?: unknown }) => String(entry?.attribute).trim());
+      bound.forEach((name, i) => declared(name, at(here, i)));
+      for (const name of byLink ? [] : (schema.required ?? [])) {
         if (!bound.includes(name)) refuse(where, here, `step ${String(node.id)} binds no ${name}, which the relationship ${named} requires on every ${String(operation)}`);
       }
     }, "/graph/nodes");

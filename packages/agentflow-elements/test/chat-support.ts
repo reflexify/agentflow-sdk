@@ -1,4 +1,5 @@
-import { expect } from 'vitest';
+import { beforeEach, expect, vi, type Mock } from 'vitest';
+import type { AgentFlowChat } from '../src/chat/element.js';
 import type { ChatConfig, LoggedMessage, UploadImpl } from '../src/chat/transport.js';
 
 export const CHAT_ORIGIN = 'https://api.test';
@@ -119,7 +120,10 @@ export async function until(ready: () => boolean, what: string, limit = 200): Pr
 }
 
 export type Chat = ReturnType<typeof fakeChat>;
-export type ChatElement = HTMLElement & { fetchImpl?: typeof fetch; uploadImpl?: UploadImpl; endChat(): void };
+export type ChatElement = HTMLElement & { fetchImpl?: typeof fetch; uploadImpl?: UploadImpl } & Pick<
+  AgentFlowChat,
+  'endChat' | 'captureScreen' | 'canCapture' | 'setPageContext'
+>;
 
 interface Mount {
   alongside?: boolean;
@@ -195,4 +199,79 @@ export async function enterCode(root: ShadowRoot) {
 export async function confirmByEmail(root: ShadowRoot) {
   await enterCode(root);
   await until(() => sheetOf(root).hidden === true, 'the form closed');
+}
+
+export const MB = 1024 * 1024;
+export const FILES = { types: ['.png', '.jpg', '.jpeg', '.webp', '.txt', '.csv', '.pdf', '.docx', '.xlsx'], max_bytes: 5 * MB };
+export const WITH_FILES = { ...CHAT_CONFIG, files: FILES };
+export const PDF_BYTES = '%PDF-1.7 invoice';
+export const pdf = (name = 'invoice.pdf', bytes: BlobPart = PDF_BYTES) => new File([bytes], name, { type: 'application/pdf' });
+export const photo = (name = 'corner.jpeg', type = 'image/jpeg') => new File(['photo with a location'], name, { type });
+
+/** What a picture is redrawn as: its bytes say so, and its type is what the canvas was asked for. */
+export const REDRAWN = 'redrawn';
+
+/** jsdom draws nothing: stands in for what decodes a picture, which it answers, and what draws and encodes one. */
+export function fakePictures() {
+  const decode: Mock<(blob: Blob) => Promise<object>> = vi.fn();
+  beforeEach(() => {
+    decode.mockReset().mockImplementation(async () => ({ width: 800, height: 600, close: () => undefined }));
+    vi.stubGlobal('createImageBitmap', decode);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect: vi.fn(), drawImage: vi.fn() }) as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done, type) => done(new Blob([REDRAWN], { type })));
+  });
+  return decode;
+}
+
+export const isUpload = (call: ChatCall) => call.path.startsWith('messages/file?');
+export const uploads = (chat: Chat) => chat.calls.filter(isUpload);
+export const texts = (chat: Chat) => chat.calls.filter((c) => c.method === 'POST' && c.path === 'messages');
+export const idOf = (call: ChatCall) => new URLSearchParams(call.path.split('?')[1]).get('client_message_id');
+export const never = () => new Promise<Response>(() => undefined);
+
+export async function sentParts(call: ChatCall) {
+  return Promise.all(call.form!.map(async ([name, value]) => (typeof value === 'string' ? [name, value] : [name, value.name, value.type, await value.text()])));
+}
+
+export async function mountFiles(override: Route = () => undefined, config: object = WITH_FILES, attributes: Record<string, string> = {}, open = true) {
+  const chat = chatWith(config, override);
+  const mounted = await mountChat(chat, { attributes, open });
+  const { root } = mounted;
+  const part = (name: string) => root.querySelector<HTMLElement>(`[part='${name}']`);
+  const bubbles = () => [...root.querySelectorAll<HTMLElement>("[part='message']")];
+  /** As a browser hands over a file copied in Finder, with its name as text, or one dropped. */
+  const give = (type: 'paste' | 'drop', files: File[], types = type === 'paste' ? ['text/plain', 'Files'] : ['Files']) => {
+    const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: { files, types } });
+    input(root).dispatchEvent(event);
+    return event;
+  };
+  const waiting = () => (part('tray') && !part('tray')!.hidden ? part('file-name')!.textContent : null);
+  const attach = async (file: File, name = file.name) => {
+    give('paste', [file]);
+    await until(() => waiting() === name && part('tray')!.getAttribute('data-state') === 'ready', `${name} waiting`);
+  };
+  const submit = () => part('composer')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  const write = (text: string) => {
+    input(root).value = text;
+    submit();
+    return bubbles().at(-1)!;
+  };
+  /** Sends the file with its words, and waits until it is going up. */
+  const upload = async (text: string, file = pdf()) => {
+    const before = uploads(chat).length;
+    await attach(file);
+    const bubble = write(text);
+    await until(() => uploads(chat).length === before + 1, 'the upload');
+    return bubble;
+  };
+  return { ...mounted, chat, part, bubbles, give, waiting, attach, submit, write, upload };
+}
+
+export type Mounted = Awaited<ReturnType<typeof mountFiles>>;
+
+/** Whether the page can find any trace of the file: in the window, its log lines' pictures, or the site's storage. */
+export function traces({ root }: Mounted, ...words: string[]): string[] {
+  const held = [root.innerHTML, input(root).value, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join('\n');
+  return [...words.filter((word) => held.includes(word)), ...(root.querySelector('canvas') ? ['a picture'] : [])];
 }

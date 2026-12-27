@@ -295,7 +295,7 @@ describe('captureTab', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     for (const track of tracks) {
-      track.stop.mockClear();
+      track.stop.mockReset();
       track.readyState = 'live';
     }
     getDisplayMedia.mockReset().mockResolvedValue({ getTracks: () => tracks, getVideoTracks: () => [tracks[0]] });
@@ -321,6 +321,49 @@ describe('captureTab', () => {
     });
     await vi.runAllTimersAsync();
     await captured;
+  });
+
+  it.each<[string, (() => void) | undefined, boolean]>([
+    ['keeps its focus, or this page would be hidden and get no frame', () => undefined, true],
+    ['that will not say so is captured all the same', () => { throw new DOMException('no', 'InvalidStateError'); }, false],
+    ['in a browser that knows only the rest of it is captured all the same', undefined, false],
+  ])('another tab the person chooses %s', async (_, setFocusBehavior, passed) => {
+    stubVideo();
+    const focus = vi.fn(setFocusBehavior);
+    class Controller {}
+    if (setFocusBehavior) Object.assign(Controller.prototype, { setFocusBehavior: focus });
+    vi.stubGlobal('CaptureController', Controller);
+    for (let i = 0; i < 2; i++) {
+      const captured = captureTab();
+      expect(getDisplayMedia, 'nothing is awaited before it').toHaveBeenCalledTimes(i + 1);
+      await vi.runAllTimersAsync();
+      expect(sizeOf(await captured)).toEqual([800, 600]);
+    }
+    const controllers = getDisplayMedia.mock.calls.map(([options]) => options.controller);
+    expect(controllers.map((controller) => controller instanceof Controller)).toEqual([passed, passed]);
+    if (!passed) return;
+    expect(controllers[0], 'one serves a single capture').not.toBe(controllers[1]);
+    expect(focus.mock.calls).toEqual([['no-focus-change'], ['no-focus-change']]);
+  });
+
+  it('another tab that stands still is asked for a frame again until one comes, each time after a longer wait', async () => {
+    stubVideo({ frame: false });
+    vi.stubGlobal('CaptureController', class { setFocusBehavior() {} });
+    const rates: unknown[] = [];
+    const times: number[] = [];
+    const applyConstraints = vi.fn(async ({ frameRate }: MediaTrackConstraints) => {
+      rates.push(frameRate);
+      times.push(Date.now());
+      if (rates.length === 2) waiting.forEach((callback) => callback());
+      else throw new DOMException('not now', 'OverconstrainedError');
+    });
+    getDisplayMedia.mockResolvedValue({ getTracks: () => tracks, getVideoTracks: () => [Object.assign(tracks[0]!, { applyConstraints })] });
+    const captured = captureTab();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sizeOf(await captured)).toEqual([800, 600]);
+    expect([rates.length, vi.getTimerCount()], 'none after the frame').toEqual([2, 0]);
+    expect(times[1]! - times[0]!, 'a change starts a slow window’s first frame over').toBeGreaterThanOrEqual(500);
+    expect(rates[0], 'the same again brings no frame').not.toBe(rates[1]);
   });
 
   it('draws once a menu that has just closed is out of the frame, then stops sharing', async () => {
@@ -384,6 +427,26 @@ describe('captureTab', () => {
     expectSharingStopped();
   });
 
+  it.each([
+    ['before the prompt is answered', async (stop: () => void, allow: () => void) => (stop(), allow())],
+    ['before the first frame', async (stop: () => void, allow: () => void) => (allow(), await vi.advanceTimersByTimeAsync(0), stop())],
+    ['during the wait', async (stop: () => void, allow: () => void) => (allow(), await vi.advanceTimersByTimeAsync(200), stop())],
+  ])('a capture given up %s ends the share and draws nothing', async (when, giveUp) => {
+    stubVideo({ frame: when === 'during the wait' });
+    let allow!: () => void;
+    const stream = { getTracks: () => tracks, getVideoTracks: () => tracks };
+    tracks.forEach((track) => track.stop.mockImplementation(() => (track.readyState = 'ended')));
+    getDisplayMedia.mockImplementation(() => new Promise((resolve) => (allow = () => resolve(stream))));
+    const stop = new AbortController();
+    const captured = captureTab(stop.signal);
+    await giveUp(() => stop.abort(), () => allow());
+    await vi.advanceTimersByTimeAsync(0);
+    for (const track of tracks) expect(track.readyState).toBe('ended');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await captured).toBeNull();
+    expect([calls, vi.getTimerCount()]).toEqual([[], 0]);
+  });
+
   it('the capture stops sharing when drawing fails', async () => {
     stubVideo();
     drawingFails = true;
@@ -416,6 +479,17 @@ describe('captureTab', () => {
   it('a refused prompt is no picture', async () => {
     getDisplayMedia.mockRejectedValue(new DOMException('refused', 'NotAllowedError'));
     expect(await captureTab()).toBeNull();
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])('a page whose policy says %s to sharing the screen: %s', (allowed, can) => {
+    const allowsFeature = vi.fn((_feature: string) => allowed);
+    Object.defineProperty(document, 'featurePolicy', { value: { allowsFeature }, configurable: true });
+    expect(canCapture()).toBe(can);
+    expect(allowsFeature).toHaveBeenCalledWith('display-capture');
+    delete (document as { featurePolicy?: unknown }).featurePolicy;
   });
 
   it('an insecure page cannot capture', async () => {
