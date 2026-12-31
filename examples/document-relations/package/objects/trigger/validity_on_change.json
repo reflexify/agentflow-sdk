@@ -1,0 +1,63 @@
+{
+  "workflow": "@obj:workflow:validity_on_change",
+  "kind": "entity_record",
+  "enabled": false,
+  "config": {
+    "entity_id": "@obj:relationship:document_relation",
+    "change_kind": "updated",
+    "filter": {
+      "or": [
+        {
+          "in": [
+            "status",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "type",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "link_end",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "link_ended_at",
+            {
+              "var": "event.changed"
+            }
+          ]
+        }
+      ]
+    },
+    "input_mappings": [
+      {
+        "from": "event.link_end",
+        "to": "document"
+      },
+      {
+        "from": "event.event.previous.link_end",
+        "to": "previous"
+      }
+    ],
+    "group": {
+      "by": {
+        "kind": "field",
+        "field": "link_end_key"
+      },
+      "linger_ms": 5000,
+      "max_batch": 200
+    }
+  }
+}

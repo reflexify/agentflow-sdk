@@ -19,7 +19,7 @@
   import Scroller, { revealItem } from './scroll/Scroller.svelte';
   import Direction from './Direction.svelte';
   import KitStyles from './KitStyles.svelte';
-  import { deepActiveElement, directionOf, emit, raise } from './environment.js';
+  import { deepActiveElement, directionOf, emit, guardLateFocus, raise } from './environment.js';
   import { onFormEvents, writeForm } from './form/associate.js';
   import { kitText, orEnglish } from './text.js';
   import { followSource, paged } from './picker/paged.svelte.js';
@@ -82,6 +82,9 @@
   const fixed = $derived(locked || !!readonly);
   const described = $derived([description, error].filter(Boolean).join(' '));
   let input = $state<HTMLInputElement | null>(null);
+  $effect(() => {
+    if (input) guardLateFocus(self, input);
+  });
   // When the input last lost focus and last took it, as event times, for telling a press outside from a label's click.
   let leftAt = -Infinity;
   let backAt = -Infinity;

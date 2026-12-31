@@ -350,6 +350,21 @@ for (const g of r.groups) show(g.keys[0]?.value, g.measures.n);
 
 An AgentFlow older than the operation throws `PlatformTooOldError` (an `AgentFlowError` whose `operation` is `total_records`), so a module can fall back. An entity key that names no entity of the app, or one that is off, throws `TotalRecordsError` with `code` `ENTITY_NOT_FOUND` before the totals are requested. Every other refusal is an `AgentFlowError` with the server's code.
 
+## A record's links
+
+`recordRelationships(client, entity, recordId, options?)` lists one record's links to other records, across relationships, newest first (`GET /entities/{entity_id}/records/{record_id}/relationships`), as the signed-in person. `entity` is the entity's key, resolved with `getAppObjects`, or its id. `relationships` takes the app's own relationships, each by the package's name or its installed key, and each link of one carries the package's name in `relationship`. Left out, the list holds every relationship of the record the caller may read. Inside AgentFlow that includes the organization's own and other packages', under their installed keys, so name the ones your screen shows. The other options are `direction` (`outgoing` or `incoming`), `ended` (`exclude` unless you set `include` or `only`), `limit` and `cursor` (a page's `next_cursor`; `null` reads the first page).
+
+A link whose other record the person may not read is left out. Where only its name is missing or hidden, `label` is the entity's name.
+
+```ts
+import { recordRelationships } from '@reflexify/agentflow-sdk';
+
+const page = await recordRelationships(host.api, 'document', documentId, { relationships: 'document_relation' });
+for (const link of page.items) show(link.direction, link.other.label, link.attributes.status);
+```
+
+A name that is no entity or relationship of the app, or one that is off, throws `RecordRelationshipsError` with `code` `ENTITY_NOT_FOUND` or `RELATIONSHIP_NOT_FOUND` before the links are requested. An AgentFlow older than the operation throws `PlatformTooOldError`, whose `operation` is `list_record_relationships`. Every other refusal is an `AgentFlowError` with the server's code. For a client that is no installed app, or an app registered without a package, give the entity's id and the relationships' installed keys; the answer then keeps installed keys. An app registered without a package can do so only until an administrator sets its ceiling: under one it reads no links.
+
 ## Directory sources
 
 `directory` lists the organization's people, groups and units for the kit's pickers. Each call returns a `PickerSource`: one function that takes what was typed, the cursor where the last page ended and a `signal`, and answers one page, `{ items, next }`, with `next` the cursor for the page after it, or `null` at the end. Make a source once and keep it for as long as the picker is on screen, as a constant or in `mount`: a picker that is handed a new function starts its list again. The `signal` goes to the request, so a page the picker no longer wants is cancelled.

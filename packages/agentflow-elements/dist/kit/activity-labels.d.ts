@@ -1,5 +1,8 @@
+import type { ActivityEvent } from '@reflexify/agentflow-sdk';
 import { type KitStrings } from './text.js';
 type Text = Required<KitStrings>;
+/** What the change was made through, or null when the line does not say, or names no app. */
+export declare function viaText(line: ActivityEvent, text: Text): string | null;
 /** Whether the kit has a phrase of its own for the type: the page may draw the generic line differently. */
 export declare function hasActivityLabel(eventType: string): boolean;
 /**

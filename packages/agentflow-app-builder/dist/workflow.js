@@ -1,11 +1,13 @@
 import path from "node:path";
-import { at, clip, isObject, members, onlyMembers, parameterOf, readEmbeddedText, refuse, relationshipReference, translate, REQUIRED_ENTITIES } from "./core.js";
+import { listedRelationships } from "./agent-relationships.js";
+import { at, clip, isObject, linksReference, members, onlyMembers, parameterOf, readEmbeddedText, refuse, relationshipReference, translate, REQUIRED_ENTITIES } from "./core.js";
 import { undeclaredInputs } from "./code-inputs.js";
 import { CONFIG_MEMBERS, kindsOf } from "./members.js";
 import { grantKey, xEntity } from "./entity.js";
 import { checkConnectionUse, classifiedByUnit, nameableKeysOf, SYSTEM_FIELDS } from "./invariants.js";
 import { checkDocumentNarrowing } from "./document-narrowing.js";
 import { checkMessageActions } from "./message-actions.js";
+import { checkMessageChoices } from "./message-choices.js";
 import { openDefect } from "./notifications.js";
 import { RUN_OUTCOME, runOutcomeWatch } from "./run-outcome.js";
 import { appCreatesThreadRecords } from "./conversation.js";
@@ -830,7 +832,7 @@ export function relationship(id, name, key, operation, options, settings) {
     const where = `relationship step ${id}`;
     const base = "/parameters";
     const finds = operation === "find";
-    checkOptions(where, base, options, ["start", "end", "link", ...(finds ? RELATIONSHIP_FINDS : RELATIONSHIP_WRITES), "captureTo"], (finds ? RELATIONSHIP_WRITES : RELATIONSHIP_FINDS).map((member) => [member, finds ? "a find writes nothing" : "only a find takes it"]));
+    checkOptions(where, base, options, ["start", "end", "endKey", "link", ...(finds ? RELATIONSHIP_FINDS : RELATIONSHIP_WRITES), "captureTo"], (finds ? RELATIONSHIP_WRITES : RELATIONSHIP_FINDS).map((member) => [member, finds ? "a find writes nothing" : "only a find takes it"]));
     const reference = `\${relationship:${key}}`;
     if (relationshipReference(reference) === undefined)
         refuse(where, at(base, "relationshipTypeKey"), `the key of a relationship of the package, such as "case_contact", not ${shown(key)}`);
@@ -852,13 +854,38 @@ export function relationship(id, name, key, operation, options, settings) {
             refuse(where, at(base, member), `takes one id, not a list: only a find reads a list of ids, so ${operation} the links one at a time, in a For Each`);
         return binding;
     };
+    // One entry of `endKey`: the value a field has.
+    const valued = (value, here) => {
+        const binding = typeof value === "string" && value.trim() !== "" && !value.includes("{") ? ref(value) : value;
+        if (!isBinding(binding) || isBlank(binding))
+            refuse(where, here, `a context path such as "input.number", ref(...), tpl(...) or lit(...), not ${shown(value)}`);
+        if (Array.isArray(binding.valueJson))
+            refuse(where, here, "takes one value, not a list");
+        return binding;
+    };
+    const keyed = (endKey) => {
+        const here = at(base, "endKey");
+        if (!isObject(endKey) || isBinding(endKey))
+            return [{ value: valued(endKey, here) }];
+        if (Object.keys(endKey).length === 0)
+            refuse(where, here, "names no field: leave it out, or give each field of the end_match its value");
+        return Object.entries(endKey).map(([field, value]) => ({ field, value: valued(value, at(here, field)) }));
+    };
+    if (options.endKey !== undefined) {
+        if (operation === "update" || operation === "retire")
+            refuse(where, at(base, "endKey"), `${operation === "update" ? "an update" : "a retire"} names the link: pass link, which a find returns as id`);
+        if (options.end !== undefined)
+            refuse(where, at(base, "endKey"), "stands in place of end: leave end out");
+        if (idempotencyKey !== undefined && !finds)
+            refuse(where, at(base, "idempotencyKey"), "a link that names its end by a value is found again by that value: leave idempotencyKey out");
+    }
     if (options.link !== undefined && !finds) {
         if (operation === "create")
             refuse(where, at(base, "link"), "a create makes a new link between start and end: only an update, a retire and a find name one by its id");
         if (options.start !== undefined || options.end !== undefined)
             refuse(where, at(base, "link"), "names the link in place of its two records: leave start and end out");
     }
-    if (finds && options.start === undefined && options.end === undefined && options.link === undefined) {
+    if (finds && options.start === undefined && options.end === undefined && options.endKey === undefined && options.link === undefined) {
         refuse(where, at(base, "start"), "a find names a start, an end or a link");
     }
     if (operation === "retire" && isObject(attributes) && Object.keys(attributes).length)
@@ -880,7 +907,7 @@ export function relationship(id, name, key, operation, options, settings) {
         operation,
         relationshipTypeKey: reference,
         ...(byEnds || options.start !== undefined ? { startRecord: named("start") } : {}),
-        ...(byEnds || options.end !== undefined ? { endRecord: named("end") } : {}),
+        ...(options.endKey !== undefined ? { endKey: keyed(options.endKey) } : byEnds || options.end !== undefined ? { endRecord: named("end") } : {}),
         ...(options.link === undefined ? {} : { link: named("link") }),
         ...(finds ? findSettings(where, base, options) : {}),
         ...(attributes === undefined ? {} : { attributes: written }),
@@ -931,22 +958,23 @@ const written = (value) => typeof value === "string" && value.trim() !== "";
 // reply on `channelThread`, such as "{{ trigger.channel_thread_id }}", a reply on the channel thread of a conversation
 // record bound to a channel, `conversation`, such as "{{ subject.record_id }}", which the platform also writes into
 // that conversation, or, with no thread yet, a message to `to` (an address, an E.164 number or a handle, as a
-// template). `text` is a template; a message carries text, attachments or both, or with `typing: true` neither, which
+// template; on a chat app, such as Slack, a channel's id, and each send opens a new thread there). `text` is a template; a message carries text, attachments or both, or with `typing: true` neither, which
 // only shows the customer that a reply is being written. `draft` names a draft reply of `conversation` that the send
 // turns into the reply, its body the text unless `text` says otherwise. `answers` names the Agent step whose answer
-// the reply sends, when `text` reaches the step through another step.
+// the reply sends, when `text` reaches the step through another step. `choices` are up to five short answers `text` offers:
+// buttons where the channel has them, else a list below the text. They do not pause the run; the answer is the next message.
 export function message(id, name, options, settings) {
     const where = `message step ${id}`;
     const base = "/parameters";
     checkOptions(where, base, options, [
-        "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "attachments", "typing", "author", "authorDisplay", "cc",
-        "subject", "replyTo", "channel",
+        "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "choices", "attachments", "typing", "author", "authorDisplay",
+        "cc", "subject", "replyTo", "channel",
     ], [
         ["thread", renamedThread("thread", "channelThread")],
         ["provider", "a package names the connection with connection: \"<connection_ref parameter>\"; the installer writes its provider and account"],
         wireName("externalAccountId", "connection"),
     ]);
-    const { connection, channelThread, conversation, draft, answers, to, text, attachments, typing, author, authorDisplay, cc, subject, replyTo, channel } = options;
+    const { connection, channelThread, conversation, draft, answers, to, text, choices, attachments, typing, author, authorDisplay, cc, subject, replyTo, channel } = options;
     if (typeof connection !== "string" || connection === "" || connection.includes("{")) {
         refuse(where, at(base, "connection"), `connection is the key of a connection_ref parameter of category messaging, such as "chat", not ${shown(connection)}`);
     }
@@ -978,6 +1006,7 @@ export function message(id, name, options, settings) {
     if (!written(text) && !attachments?.length && !typing && !written(draft)) {
         refuse(where, at(base, "text"), "a Message step sends text, an attachment or both, or with typing: true only shows that a reply is being written");
     }
+    checkMessageChoices(where, base, id, options);
     if (author !== undefined && !MESSAGE_AUTHORS.includes(author)) {
         refuse(where, at(base, "author"), `author is "agent", "person" or "system", not ${shown(author)}`);
     }
@@ -1000,6 +1029,7 @@ export function message(id, name, options, settings) {
         ...(answers === undefined ? {} : { answers }),
         ...(to === undefined ? {} : { to }),
         text: text ?? "",
+        ...(choices?.length ? { choices } : {}),
         ...(attachments?.length ? { attachments } : {}),
         ...(typing ? { typing } : {}),
         ...(author === undefined ? {} : { author }),
@@ -1448,6 +1478,28 @@ export function holdsToolSettings(graph) {
     eachNode(graph, (node) => {
         const settings = node.node_type === "agent" ? node.parameters?.toolSettings : undefined;
         if (settings && typeof settings === "object" && Object.keys(settings).length > 0)
+            found = true;
+    }, "");
+    return found;
+}
+// The first platform month whose builds may read a tool's `requires: "private_sender"` and write workflow.sender.place.
+// An older build refuses both.
+export const PRIVATE_SENDER_PLATFORM = "2028.03";
+// Whether any Agent step, at any loop depth, has a tool that answers only in private.
+export function holdsPrivateSender(graph) {
+    let found = false;
+    eachNode(graph, (node) => {
+        const settings = node.node_type === "agent" ? node.parameters?.toolSettings : undefined;
+        if (isObject(settings) && Object.values(settings).some((setting) => isObject(setting) && setting.requires === "private_sender"))
+            found = true;
+    }, "");
+    return found;
+}
+// Whether a workflow reads where the message was written, workflow.sender.place, in any string of it.
+export function readsSenderPlace(workflow) {
+    let found = false;
+    eachString(workflow, (text) => {
+        if (readsPath(text, "workflow.sender.place", "parent."))
             found = true;
     }, "");
     return found;
@@ -1982,8 +2034,10 @@ export function checkGraph(where, g, inBody = false, outer, pointer = "/graph", 
         if (g.transaction === "atomic" && Object.hasOwn(ATOMIC_REFUSED, n.node_type)) {
             refuse(rootWhere, `${pointer}/nodes/${i}/node_type`, `${n.id} (${n.node_type}) can't run in an all-or-nothing workflow: ${ATOMIC_REFUSED[n.node_type]}`);
         }
-        if (n.node_type === "message" && isObject(n.parameters))
+        if (n.node_type === "message" && isObject(n.parameters)) {
             checkMessageReply(rootWhere, `${pointer}/nodes/${i}/parameters`, n, g, g.transaction === "atomic");
+            checkMessageChoices(rootWhere, `${pointer}/nodes/${i}/parameters`, n.id, n.parameters);
+        }
         if (n.node_type === "agent" && isObject(n.parameters?.conversation)) {
             checkAgentConversation(rootWhere, `${pointer}/nodes/${i}/parameters/conversation`, n, inBody, subjectEntity);
         }
@@ -2417,7 +2471,7 @@ export function checkToolSettings(where, nodes, packageId) {
             const setting = Object.hasOwn(settings, name) ? settings[name] : undefined;
             if (isObject(setting) && setting.requires != null)
                 return;
-            refuse(where, at(at(at(pointer, "parameters"), "workflowTools"), i), `step ${String(node.id)} offers the tool ${clip(name)} in a workflow a message starts, and its toolSettings does not say who may use it: set toolSettings.${clip(name)}.requires to "verified_sender" for a tool only a verified customer may use, or "none" for one anyone may`);
+            refuse(where, at(at(at(pointer, "parameters"), "workflowTools"), i), `step ${String(node.id)} offers the tool ${clip(name)} in a workflow a message starts, and its toolSettings does not say who may use it: set toolSettings.${clip(name)}.requires to "verified_sender" for a tool only a verified customer may use, "private_sender" for one that answers them only in a private conversation, or "none" for one anyone may`);
         });
     }, "/graph/nodes");
 }
@@ -2445,6 +2499,17 @@ function calleesIn(nodes, keys) {
             found.push(m[1]);
     }, "");
     return found;
+}
+// Refuses a Call step, at any loop depth, whose workflow one of the package's triggers starts, as AgentFlow's lint does
+// (call_target_triggered). `triggered` holds each such workflow's key and its trigger's name.
+export function checkCallTargets(where, nodes, triggered) {
+    eachNode(nodes, (node, pointer) => {
+        const callee = node.node_type === "call_workflow" ? /^@obj:workflow:(.+)$/.exec(String(node.parameters?.workflowId))?.[1] : undefined;
+        const trigger = callee === undefined ? undefined : triggered.get(callee);
+        if (trigger === undefined)
+            return;
+        refuse(where, at(at(pointer, "parameters"), "workflowId"), `step ${String(node.id)} calls ${callee}, which trigger ${trigger} starts, and a workflow that starts from a trigger cannot be called: once the trigger is on, every run of this step fails (SUBWORKFLOW_TARGET_INELIGIBLE). Move the steps both need into a workflow no trigger starts and call that one from both, or let the trigger start a workflow that only calls it`);
+    }, "/graph/nodes");
 }
 // The first platform month whose builds install a workflow after the workflows its Agent steps bind as tools, as they
 // install it after the workflows its Call steps call. An older build installs them in ORDER, each moved after its
@@ -2615,7 +2680,7 @@ function finishNode(node, where, pointer, configDir, connections) {
 // publish refuses a step with agentRef that sets any of them (agent.step_mixed_source).
 const INLINE_PROFILE = [
     ...["systemPrompt", "model"].map((m) => [m, (v) => typeof v === "string" && v.trim() !== ""]),
-    ...["tools", "knowledgeRefs", "mcpServers", "workflowTools"].map((m) => [m, (v) => Array.isArray(v) && v.length > 0]),
+    ...["tools", "knowledgeRefs", "mcpServers", "workflowTools", "relationships"].map((m) => [m, (v) => Array.isArray(v) && v.length > 0]),
     ["budget", (v) => isObject(v) && (v.maxTokens != null || v.maxToolCalls != null)],
     ...["maxIterations", "provider", "temperature", "reasoningEffort", "verbosity"].map((m) => [m, (v) => v != null]),
 ];
@@ -2643,7 +2708,9 @@ function checkAgentSource(node, where, parameters) {
                     ? "a step that offers the package's own workflow tools names no agent and carries its own systemPrompt and model, and an agent's workflow tools are the ones the organization gives it after installing"
                     : OVERRIDABLE.includes(member)
                         ? `move it to agentRef.overrides.${member}, which replaces the agent's value for this step`
-                        : `leave ${member} out, or leave out agentRef and give the step its own systemPrompt and model`));
+                        : member === "relationships"
+                            ? "list them in the agent's own profile (agents/<key>.json)"
+                            : `leave ${member} out, or leave out agentRef and give the step its own systemPrompt and model`));
         }
     }
     else if (p.memory != null) {
@@ -2659,8 +2726,27 @@ function toolWorkflowKey(value, where, pointer) {
         return `@obj.key:workflow:${out.slice("@obj:workflow:".length)}`;
     return refuse(where, pointer, `a workflow tool names a workflow of the package with \${workflow:<key>}, not ${clip(String(JSON.stringify(value)))}: the package cannot know the key a workflow installs as`);
 }
-// No member but a relationship step's key takes a relationship reference.
 const relationshipTypeKey = (value, where, pointer) => relationshipReference(value) ?? translate(value, where, pointer);
+// The steps of a graph, those in a loop's body too. Only an Agent step's own `relationships` is a list of
+// relationships: a Learn step's names memory relationships. Only a Start step's subject takes a relationship's links.
+function stepsOf(nodes, where, pointer) {
+    const special = { entityId: stepEntity, workflowKey: toolWorkflowKey, relationshipTypeKey, nodes: stepsOf };
+    if (!Array.isArray(nodes))
+        return translate(nodes, where, pointer, special);
+    return nodes.map((node, i) => {
+        const here = at(pointer, i);
+        if (isObject(node) && node.node_type === "start") {
+            const subject = `${here}/parameters/inputContract/subject/entityId`;
+            const entityId = (value, w, p) => (p === subject && linksReference(value)) || stepEntity(value, w, p);
+            return translate(node, where, here, { ...special, entityId });
+        }
+        if (!isObject(node) || node.node_type !== "agent")
+            return translate(node, where, here, special);
+        const list = at(at(here, "parameters"), "relationships");
+        const relationships = (value, w, p) => (p === list && value !== undefined ? listedRelationships(value, w, p) : translate(value, w, p, special));
+        return translate(node, where, here, { ...special, relationships });
+    });
+}
 // A step names a built-in entity (Users, Groups, units) by its reserved id, as an entity's reference field does, and
 // the package carries it as the required entity it is. Anything else is translated as every other string is.
 function stepEntity(value, where, pointer) {
@@ -2671,7 +2757,7 @@ function stepEntity(value, where, pointer) {
 // What `workflow.sender` holds: the customer a message run answers. Publish refuses a path past these leaves as a
 // broken template reference. It also holds thread_id, the old name of channel_thread_id, which publish accepts and
 // checkChannelThreadNames refuses where it reads the path as AgentFlow's lint does.
-const SENDER_LEAVES = ["channel", "channel_thread_id", "thread_id", "verified"];
+const SENDER_LEAVES = ["channel", "channel_thread_id", "thread_id", "place", "verified"];
 const VERIFIED_LEAVES = ["method", "sub", "email", "name", "phone", "user_id"];
 // Publish reads a string as a path only when it is one whole, and otherwise only inside {{ }} and {% %}, so prose
 // that names a path, as in a systemPrompt, is not judged.
@@ -2687,7 +2773,7 @@ function checkSenderPaths(value, where, pointer) {
             const known = first === undefined || (SENDER_LEAVES.includes(first) && second === undefined) ||
                 (first === "verified" && VERIFIED_LEAVES.includes(second) && rest.length === 0);
             if (!known) {
-                refuse(where, pointer, `${m[0]} names nothing: workflow.sender holds channel, channel_thread_id and verified, and verified holds ${VERIFIED_LEAVES.join(", ")}; it holds no unproved identity`);
+                refuse(where, pointer, `${m[0]} names nothing: workflow.sender holds channel, channel_thread_id, place and verified, and verified holds ${VERIFIED_LEAVES.join(", ")}; it holds no unproved identity`);
             }
         }
     }
@@ -2711,7 +2797,7 @@ export function workflowObject(w, configDir, exposed = {}, entities = [], connec
         runAs = parameterOf(w.run_as.service_principal_id, where, "/run_as/service_principal_id");
     else
         refuse(where, "/run_as", `a run-as policy the builder has no rule for: ${clip(JSON.stringify(w.run_as))}`);
-    const nodes = translate(g.nodes, where, "/graph/nodes", { entityId: stepEntity, workflowKey: toolWorkflowKey, relationshipTypeKey });
+    const nodes = stepsOf(g.nodes, where, "/graph/nodes");
     const edges = translate(g.edges, where, "/graph/edges");
     checkChannelThreadNames(w, where);
     // Before finishNode embeds a Code step's source, which is not read as templates.
@@ -2802,7 +2888,7 @@ export function triggerObject(name, trigger, workflowKeys, connections = new Map
             checkConnectionUse(connections, "trigger", config.account.slice("@param:".length), where, at("/config", key));
         }
         else
-            config[key] = translate(value, where, at("/config", key));
+            config[key] = (trigger.kind === "entity_record" && key === "entity_id" && linksReference(value)) || translate(value, where, at("/config", key));
     }
     if (connected && !("account" in config))
         refuse(where, "/config", "a connected_app trigger names its connection with connection: ${param:…}");
@@ -2952,11 +3038,15 @@ function checkMappingFroms(mappings, where) {
         }
     });
 }
-export function actionObject(name, entry, workflowKeys, entities) {
+export function actionObject(name, entry, workflowKeys, entities, relationships = []) {
     const where = `action ${name}`;
     onlyMembers(entry, CONFIG_MEMBERS.action, where, "");
     const action = entry.action;
     onlyMembers(action, CONFIG_MEMBERS.action_body, where, "/action");
+    const links = /^(?:relationship\.(.+)|\$\{relationship:(.+)\})$/.exec(String(entry.entity));
+    if (!entities.includes(entry.entity) && relationships.includes(links?.[1] ?? links?.[2] ?? entry.entity)) {
+        refuse(where, "/entity", `${entry.entity} is a relationship: this gives its links a record action, and a package gives them only views and metrics`);
+    }
     if (!entities.includes(entry.entity))
         refuse(where, "/entity", `${entry.entity} is not an entity of the package`);
     if (typeof action.key !== "string" || action.key === "")

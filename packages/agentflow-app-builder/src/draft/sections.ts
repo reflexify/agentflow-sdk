@@ -1,7 +1,7 @@
 import { at, isObject, objectPath } from "../core.js";
 import type { Draft, Json } from "./manifest.js";
 import { entityPicker } from "./entities.js";
-import { parameter, relationshipKey, unsentinel, unsupported, shown } from "./unsentinel.js";
+import { linksOr, parameter, relationshipKey, relationshipKeys, unsentinel, unsupported, shown } from "./unsentinel.js";
 
 const WORKFLOW_MEMBERS = [
   "schemaVersion", "name", "description", "runAs", "exposedSteps", "toolEnabled", "inputSchema", "outputSchema",
@@ -112,7 +112,7 @@ export function workflowSource(draft: Draft, key: string, entities: readonly str
   calls.delete(key);
 
   const graph: Json = { schemaVersion: body.schemaVersion, start: body.start, end: body.end };
-  graph.nodes = unsentinel(nodes, where, "/nodes", { relationshipTypeKey: relationshipKey });
+  graph.nodes = unsentinel(nodes, where, "/nodes", { entityId: linksOr(unsentinel), relationshipTypeKey: relationshipKey, relationships: relationshipKeys });
   graph.edges = unsentinel(body.edges, where, "/edges");
   if ("variables" in body) graph.variables = unsentinel(body.variables, where, "/variables");
   if ("transaction" in body) graph.transaction = body.transaction;
@@ -144,7 +144,7 @@ export function triggerSource(draft: Draft, name: string): Json {
   for (const [key, value] of Object.entries(body.config)) {
     if (connected && key === "account") {
       config.connection = parameter(value, where, at("/config", key));
-    } else config[key] = unsentinel(value, where, at("/config", key));
+    } else config[key] = (key === "entity_id" ? linksOr(unsentinel) : unsentinel)(value, where, at("/config", key));
   }
   return { workflow: workflowOf(body.workflow, where, "/workflow"), kind: body.kind, config };
 }

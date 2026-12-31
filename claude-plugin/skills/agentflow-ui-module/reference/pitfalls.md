@@ -91,6 +91,21 @@ and what to write instead.
   workflows the package covers, among the record's newest 20 runs.
   Instead: set `minPlatformVersion` to `2027.07`. Offer Load more from `next_cursor`, never from the page's size, since a page can come
   back short while there are more.
+- **The list of links shows links that have ended.**
+  Cause: it reads a relationship's links as records, which include ended ones. `recordRelationships` leaves them out, so the
+  two disagree about one record.
+  Instead: filter `{ field: 'link_ended_at', op: 'is_empty' }`, in the list and in its count (`records-api.md`, "A record's links").
+- **The other record has no name, only its entity's.**
+  Cause: `other.label` falls back to the entity's name when the link waits for its record (`other.waiting`, and
+  `other.record_id` is null), when the record's title is empty, when the entity has no
+  `display_field`, or when the person, or the app through its ceiling, may not read that field. The link is still told, because
+  the person may read both records, or the start of one that waits.
+  Instead: show `other.key` for a link that waits. Otherwise set `display_field` on the entity. Where the entity is another package's, list that field in your package's access to it.
+  For a title the person may not read, show the label as it is, with the link's type and date beside it.
+- **A record's links show relationships the app does not know, but only inside AgentFlow.**
+  Cause: `recordRelationships` was called without `relationships`. Inside AgentFlow the module calls as the person, who may read
+  the organization's own relationships and other packages' too.
+  Instead: name the relationships the screen shows.
 - **Following a run answers 404 or 400 on an AgentFlow that cannot follow runs.**
   Cause: the code reads `GET /instances/{instance_id}/stream`, or opens `/events/stream` with `follow`, and the manifest
   still says an earlier month, so nothing keeps a deployment before `2028.01` from taking the package. There the run's
@@ -452,6 +467,9 @@ and what to write instead.
 
 ## Tests
 
+- **`TS6142: … was resolved to '….tsx', but '--jsx' is not set`** from `pnpm typecheck`, for a test.
+  Cause: a test named `.test.ts` that imports a screen. The starter's `tsconfig.node.json` takes the `.ts` tests, without JSX.
+  Instead: name a test that imports a screen `.test.tsx`.
 - **A test of the module's styles sees no CSS.**
   Cause: under Vitest a stylesheet imported with `?inline` is an empty string, so a screen or mount test renders
   without the module's CSS.
@@ -476,6 +494,9 @@ and what to write instead.
   closed, and what it would focus is no longer on the page. A browser's console shows the same line.
   Instead: nothing is required. To keep the output clean, keep the `af-popover` mounted and drive it with `open`, or
   remove it a frame after closing it.
+- **A test misses a state that lasts a moment**, such as a button that is busy.
+  Cause: Testing Library's `waitFor` hears no change inside a shadow root and looks every 50 ms.
+  Instead: let the fake API wait on a promise that the test resolves, and check the state before that.
 - **A screen test passes, and the same flow fails in a sandbox.**
   Cause: the in-memory API does what AgentFlow does not, so the test proves the fake. Three seen: the fake
   kept every key a create sent, where AgentFlow keeps only the keys the entity's create form binds and drops the

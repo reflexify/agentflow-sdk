@@ -568,7 +568,7 @@ describe("usage", () => {
     expect(COMMANDS.deploy).toEqual(["--file", "--parameters", "--decisions", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--url", "--json"]);
     expect(COMMANDS.sandbox).toEqual([
       "--name", "--ttl-days", "--id", "--as", "--connection", "--stream", "--file", "--from", "--to", "--thread-key", "--text",
-      "--verified-email", "--verified-phone", "--capture", "--page", "--release", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
+      "--verified-email", "--verified-phone", "--capture", "--page", "--release", "--choice", "--place", "--place-id", "--sender-kind", "--linked-user", "--no-linked-user", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
     ]);
     expect(COMMANDS.publish).toEqual(["--file", "--url", "--json"]);
     expect(COMMANDS.withdraw).toEqual(["--reason", "--url", "--json"]);

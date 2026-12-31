@@ -206,6 +206,18 @@ describe('<af-activity-feed>', () => {
     expect(vi.el.shadowRoot!.textContent).toContain('qua trợ lý');
   });
 
+  it.each([['en', 'slack', 'via Slack'], ['vi', 'slack', 'qua Slack'], ['en', 'teamline', 'via teamline']])('marks a decision made in a chat app, in %s from %s', async (locale, app, words) => {
+    const { el } = await feed({ events: [event('work.transitioned', { via: 'chat_app', via_app: app }), event('record.created')], locale });
+    const [through, plain] = parts(el, 'item');
+    expect(through!.querySelector('.via')!.textContent).toBe(words);
+    expect(plain!.querySelector('.via')).toBeNull();
+  });
+
+  it('leaves out the mark of a chat app it is not told the name of', async () => {
+    const { el } = await feed({ events: [event('record.created', { via: 'chat_app' }), event('record.created', { via: 'chat_app', via_app: ' ' })] });
+    expect(el.shadowRoot!.querySelector('.via')).toBeNull();
+  });
+
   it('colours the dot by who acted', async () => {
     const { el } = await feed({ events: [event('record.created'), event('agent.started', { actor: { kind: 'agent' } }), event('instance.started', { actor: { kind: 'system' } }), event('task.claimed', { actor: { kind: 'admin' } }), event('task.opened', { actor: { kind: 'api_key' } }), event('task.opened', { actor: { kind: 'unknown' } })] });
     expect(parts(el, 'item').map((i) => i.getAttribute('data-kind'))).toEqual(['person', 'agent', 'system', 'admin', 'api', null]);

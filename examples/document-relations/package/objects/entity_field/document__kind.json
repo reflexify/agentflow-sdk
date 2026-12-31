@@ -1,0 +1,19 @@
+{
+  "label": "Kind",
+  "type": "enum",
+  "filterable": true,
+  "enum_values": [
+    {
+      "value": "regulation",
+      "label": "Regulation"
+    },
+    {
+      "value": "decision",
+      "label": "Decision"
+    },
+    {
+      "value": "notice",
+      "label": "Notice"
+    }
+  ]
+}

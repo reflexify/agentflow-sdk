@@ -1,0 +1,7 @@
+{
+  "label": "Number",
+  "type": "text",
+  "required": true,
+  "searchable": true,
+  "description": "As people write it."
+}

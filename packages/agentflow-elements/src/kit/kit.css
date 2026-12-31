@@ -50,6 +50,8 @@
    own [popover] elements keep theirs when the page itself is the .af-kit container; the :where keeps the weight the rule
    had before. */
 :host :where(.af-kit) [popover] { margin: 0; padding: 0; border: 0; background: transparent; inset: auto; overflow: visible; color: inherit; }
+/* A layer shown and not yet placed (`raise` in environment.ts). */
+:host [popover][data-placing] { clip-path: inset(100%); }
 
 /* Buttons: AgentFlow's Button, whose outline variant is the base here. Each variant sets the --k-btn-* values and
    the rules below paint them; a value that differs in the dark picks between two colours with the dark switch.

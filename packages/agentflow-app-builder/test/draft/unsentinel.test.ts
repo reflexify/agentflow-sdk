@@ -22,6 +22,8 @@ describe("unsentinel", () => {
     ["@obj:document_template:x", "${document_template:x}"],
     ["@obj:skill:account_access", "${skill:account_access}"],
     ["@obj:entity_view:task/open", "${entity_view:task/open}"],
+    ["@obj:entity_view:relationship.owns/open", "${entity_view:relationship.owns/open}"],
+    ["@obj:entity_metric:relationship.owns/open", "${entity_metric:relationship.owns/open}"],
     ["@param:x", "${param:x}"],
   ])("turns %s into %s, which translate turns back", (sentinel, reference) => {
     const out = unsentinel(sentinel, "objects/entity/task.json", "/a");
@@ -43,6 +45,7 @@ describe("unsentinel", () => {
     ["@dep:acme/other:entity:x"],
     ["@sys:now"],
     ["@obj:form:task"],
+    ["@obj:relationship:owns"],
   ])("refuses %s in a generic position, naming the file and the place", (value) => {
     const error = refusal(() => unsentinel({ nodes: [{ value }] }, "objects/workflow/w.json", ""));
     expect(error.code).toBe("DRAFT_UNSUPPORTED");

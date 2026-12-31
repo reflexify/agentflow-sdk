@@ -3,7 +3,8 @@ import { CliError } from "../errors.js";
 const OBJECT = /^@obj:(entity|workflow|agent|skill|dashboard|document_template|memory_type|memory_relationship|app_permission):([a-z][a-z0-9_]*)$/;
 const PERMISSION_KEY = /^@obj\.key:app_permission:([a-z][a-z0-9_]*)$/;
 const RELATIONSHIP_KEY = /^@obj\.key:relationship:([a-z][a-z0-9_]*)$/;
-const SCOPED_OBJECT = /^@obj:(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)$/;
+const LINKS = /^@obj:relationship:([a-z][a-z0-9_]*)$/;
+const SCOPED_OBJECT = /^@obj:(entity_view|entity_metric):((?:relationship\.)?[a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)$/;
 const DEP_ENTITY = /^@dep:([^#]+#entity:[a-z][a-z0-9_]*)$/;
 const PARAMETER = /^@param:([a-z][a-z0-9_]*)$/;
 export const shown = (value) => clip(JSON.stringify(value) ?? "nothing");
@@ -52,10 +53,14 @@ export function unsentinel(value, where, pointer, special = {}) {
     return value;
 }
 const REQUIRED_IDS = new Map(Object.entries(REQUIRED_ENTITIES).map(([id, key]) => [`@req:entity:${key}`, id]));
-// The inverse of a relationship step's `relationshipTypeKey`, the one member that takes the reference.
+// The inverse of a relationship step's `relationshipTypeKey`.
 export function relationshipKey(value, where, pointer) {
     const key = typeof value === "string" ? RELATIONSHIP_KEY.exec(value)?.[1] : undefined;
     return key ? `\${relationship:${key}}` : unsentinel(value, where, pointer);
+}
+// The inverse of the relationships an agent or an Agent step lists. Elsewhere the member names memory relationships.
+export function relationshipKeys(value, where, pointer) {
+    return Array.isArray(value) ? value.map((item, i) => relationshipKey(item, where, at(pointer, i))) : unsentinel(value, where, pointer);
 }
 // The inverse of `targetEntity`.
 export function entityTarget(value, where, pointer) {
@@ -67,6 +72,11 @@ export function entityTarget(value, where, pointer) {
     }
     return out;
 }
+// The inverse of an entity id's place that also takes a relationship's links. `other` reads any other value.
+export const linksOr = (other) => (value, where, pointer) => {
+    const key = typeof value === "string" ? LINKS.exec(value)?.[1] : undefined;
+    return key ? `\${relationship:${key}}` : other(value, where, pointer);
+};
 // A whole `@param:key`, as `parameterOf` writes it, back as `${param:key}`.
 export function parameter(value, where, pointer) {
     const key = typeof value === "string" ? PARAMETER.exec(value)?.[1] : undefined;

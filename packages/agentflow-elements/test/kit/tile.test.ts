@@ -277,22 +277,26 @@ describe('<af-tile> before and without its drawing code', () => {
   it('draws the loading frame the drawing code draws, so the tile does not jump when it arrives', async () => {
     // A title that is derived, not authored, so the shell has to work it out from the spec and the fields.
     const spec = { ...REVENUE_SPEC, label: undefined } as AfTileSpec;
-    vi.doMock(VIEW_CHUNK, () => new Promise(() => {}));
-    const { el: shell } = await mount({ spec, result: null, fields: TILE_FIELDS });
-    await expect.poll(() => part(shell, 'frame')).not.toBeNull();
-    const shellMarkup = frameMarkup(shell);
-    const shellClass = part(shell, 'frame')!.className;
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+    vi.doMock(VIEW_CHUNK, async (importOriginal) => {
+      await arrived;
+      return importOriginal();
+    });
+    const { el } = await mount({ spec, result: null, fields: TILE_FIELDS });
+    await expect.poll(() => part(el, 'frame')).not.toBeNull();
+    const shellMarkup = frameMarkup(el);
+    const shellClass = part(el, 'frame')!.className;
     expect(shellMarkup).toContain('sum · Amount');
-    expect(part(shell, 'state')?.getAttribute('role')).toBe('status');
-    expect(words(part(shell, 'head')), 'a host that hides the head hides the loading title with it').toBe('sum · Amount');
+    expect(part(el, 'state')?.getAttribute('role')).toBe('status');
+    expect(words(part(el, 'head')), 'a host that hides the head hides the loading title with it').toBe('sum · Amount');
 
-    vi.doUnmock(VIEW_CHUNK);
-    const { el: view } = await mount({ spec, result: null, fields: TILE_FIELDS });
+    arrive();
     await expect.poll(() => {
-      const frame = part(view, 'frame');
+      const frame = part(el, 'frame');
       return frame !== null && frame.className !== shellClass;
     }, { timeout: 5000 }).toBe(true);
-    expect(frameMarkup(view)).toBe(shellMarkup);
+    expect(frameMarkup(el)).toBe(shellMarkup);
   });
 });
 

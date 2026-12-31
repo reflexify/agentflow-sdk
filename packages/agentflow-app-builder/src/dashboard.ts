@@ -1,19 +1,24 @@
 import path from "node:path";
-import { at, clip, isObject, onlyMembers, readJson, refuse, targetEntity, translate, type ObjectEntry } from "./core.js";
+import { at, clip, isObject, LINKS_ID, linksReference, onlyMembers, readJson, refuse, targetEntity, translate, type ObjectEntry } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
 import { nearest } from "./suggest.js";
 import { installedKey } from "./workflow.js";
 
+// Where a tile may name a relationship: what it measures, what it lists and the target it compares with.
+const LINKS_PLACES = /^\/tiles\/\d+\/(?:query\/|transform\/target\/)?entity_id$/;
+
 const TILE_KINDS = ["number", "chart", "list", "text"];
 
-// A measure follows a metric of its tile's entity by key. A package cannot know the id the organization will give the
-// metric, so it names none, and the key must be a metric this build ships on that entity (`metrics` holds the logical
-// keys, `entity_metric:<entity>/<key>`, of every one it does).
+// A measure follows a metric of its tile's entity, or of the relationship whose links it measures, by key. A package
+// cannot know the id the organization will give the metric, so it names none, and the key must be a metric this build
+// ships there (`metrics` holds the logical keys, `entity_metric:<entity>/<key>` and
+// `entity_metric:relationship.<relationship>/<key>`, of every one it does).
 function checkFollowedMetrics(tiles: unknown, metrics: ReadonlySet<string>, where: string): void {
   if (!Array.isArray(tiles)) return;
   tiles.forEach((tile: unknown, t: number) => {
     if (!isObject(tile) || !isObject(tile.query) || !Array.isArray(tile.query.measures)) return;
-    const entity = typeof tile.query.entity_id === "string" ? /^@obj:entity:(.+)$/.exec(tile.query.entity_id)?.[1] : undefined;
+    const [, kind, key] = /^@obj:(entity|relationship):(.+)$/.exec(String(tile.query.entity_id)) ?? [];
+    const scope = kind === "relationship" ? `relationship.${key}` : key;
     const name = typeof tile.label === "string" && tile.label !== "" ? `the tile ${JSON.stringify(clip(tile.label))}` : `tile ${t}`;
     const measuresAt = at(at(at("/tiles", t), "query"), "measures");
     tile.query.measures.forEach((measure: unknown, m: number) => {
@@ -26,11 +31,11 @@ function checkFollowedMetrics(tiles: unknown, metrics: ReadonlySet<string>, wher
       const keyAt = at(here, "metric");
       if (typeof measure.metric !== "string") refuse(where, keyAt, "must be a metric key");
       const follows = `${name} follows the metric ${clip(measure.metric)}`;
-      if (entity === undefined) refuse(where, keyAt, `${follows}, but measures no entity of the package`);
-      if (!metrics.has(`entity_metric:${entity}/${measure.metric}`)) {
-        const prefix = `entity_metric:${entity}/`;
+      if (scope === undefined) refuse(where, keyAt, `${follows}, but measures no entity of the package`);
+      if (!metrics.has(`entity_metric:${scope}/${measure.metric}`)) {
+        const prefix = `entity_metric:${scope}/`;
         const near = nearest(measure.metric, [...metrics].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
-        refuse(where, keyAt, `${follows}, which ${entity} does not define${near ? ` (did you mean ${near}?)` : ""}`);
+        refuse(where, keyAt, `${follows}, which ${kind === "relationship" ? `the links of ${key} do not define` : `${key} does not define`}${near ? ` (did you mean ${near}?)` : ""}`);
       }
       const extra = Object.keys(measure).find((member) => !CONFIG_MEMBERS.followed_measure!.includes(member));
       if (extra !== undefined) {
@@ -58,6 +63,7 @@ export function dashboardObject(
   entities: readonly string[],
   metrics: ReadonlySet<string> = new Set(),
   packageId = "",
+  relationships: readonly string[] = [],
 ): ObjectEntry {
   const where = `dashboards/${fileName}`;
   const file = readJson(path.join(configDir, where));
@@ -73,6 +79,12 @@ export function dashboardObject(
     if (!TILE_KINDS.includes(tile.kind as string)) refuse(where, at(here, "kind"), `a tile kind the builder has no rule for: ${String(tile.kind)}`);
   });
   const entity = (value: unknown, w: string, pointer: string): string => {
+    const links = LINKS_PLACES.test(pointer) ? linksReference(value) : undefined;
+    if (links !== undefined) {
+      const named = links.slice(LINKS_ID.length);
+      if (!relationships.includes(named)) refuse(w, pointer, `${named} is not a relationship of the package`);
+      return links;
+    }
     const out = targetEntity(value, w, pointer);
     const key = out.slice("@obj:entity:".length);
     if (out.startsWith("@obj:entity:") && !entities.includes(key)) refuse(w, pointer, `${key} is not an entity of the package`);

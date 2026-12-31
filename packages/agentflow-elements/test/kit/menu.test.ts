@@ -14,6 +14,17 @@ async function menu(items: unknown) {
 }
 
 describe('<af-menu>', () => {
+  it('is drawn from the frame after it opens, by when the library has placed it', async () => {
+    const el = await menu([{ id: 'rename', label: 'Đổi tên' }]);
+    (shadow(el).querySelector('[part="trigger"]') as HTMLButtonElement).click();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(el.dataset.raised).toBe('true');
+    const layer = shadow(el).querySelector('[popover]') as HTMLElement;
+    expect(layer.matches('[data-placing]')).toBe(true);
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(layer.matches('[data-placing]')).toBe(false);
+  });
+
   it('names its trigger, lists items, and emits select with the id', async () => {
     const el = await menu([{ id: 'rename', label: 'Đổi tên' }, { id: 'delete', label: 'Xoá', danger: true }]);
     const trigger = shadow(el).querySelector('[part="trigger"]') as HTMLButtonElement;

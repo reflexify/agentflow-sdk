@@ -1,0 +1,22 @@
+{
+  "name": "Move problems",
+  "type": "grid",
+  "columns": [
+    "source",
+    "type",
+    "clause",
+    "target",
+    "target_number",
+    "move_problem"
+  ],
+  "filters": [
+    {
+      "field": "move_problem",
+      "op": "is_not_empty"
+    }
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

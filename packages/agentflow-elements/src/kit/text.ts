@@ -230,6 +230,7 @@ export interface KitStrings {
   activity?: string;
   activityEmpty?: string;
   activityViaAssistant?: string;
+  activityViaApp?: string;
   activityActorSomeone?: string;
   activityActorSystem?: string;
   activityActorAgent?: string;
@@ -411,7 +412,7 @@ export const KIT_TEXT: Record<KitLocale, Required<KitStrings>> = {
     tileVerdictPartitionsStackedNoTotal: 'Segments add up to each bar; bars add up to the total',
     tileVerdictFansOut: 'Bars sum to {bucketSum}; the population total is {total}. {gap} is counted more than once.',
     tileVerdictOverlaps: 'Buckets overlap and cannot be combined', tileVerdictNotApplicable: 'No total to reconcile against',
-    activity: 'Activity', activityEmpty: 'No activity yet.', activityViaAssistant: 'via assistant', activityActorSomeone: 'Someone', activityActorSystem: 'System', activityActorAgent: 'Agent',
+    activity: 'Activity', activityEmpty: 'No activity yet.', activityViaAssistant: 'via assistant', activityViaApp: 'via {app}', activityActorSomeone: 'Someone', activityActorSystem: 'System', activityActorAgent: 'Agent',
     activityChanged: 'Changed: {fields}', activityListAdded: '{field}: added “{item}”', activityListRemoved: '{field}: removed “{item}”', activityListMoved: '{field}: moved “{item}”', activityListChanged: '{field}: “{item}” {column} {from} → {to}', activityListMore: '+{count} more', activityListYes: 'yes', activityListNo: 'no', activityListUntitled: 'an item',
     activityInstanceStarted: 'started the instance', activityInstanceCompleted: 'completed the instance', activityInstanceFailed: 'marked the instance failed',
     activityInstanceCancelled: 'cancelled the instance', activityInstancePaused: 'paused the instance', activityInstanceResumed: 'resumed the instance',
@@ -518,7 +519,7 @@ export const KIT_TEXT: Record<KitLocale, Required<KitStrings>> = {
     tileVerdictPartitionsStackedNoTotal: 'Các phân đoạn cộng lại bằng mỗi cột; các cột cộng lại bằng tổng',
     tileVerdictFansOut: 'Các cột cộng lại là {bucketSum}; tổng của tập bản ghi là {total}. {gap} được đếm nhiều hơn một lần.',
     tileVerdictOverlaps: 'Các nhóm chồng lấn và không thể gộp lại', tileVerdictNotApplicable: 'Không có tổng để đối chiếu',
-    activity: 'Hoạt động', activityEmpty: 'Chưa có hoạt động.', activityViaAssistant: 'qua trợ lý', activityActorSomeone: 'Ai đó', activityActorSystem: 'Hệ thống', activityActorAgent: 'Tác tử',
+    activity: 'Hoạt động', activityEmpty: 'Chưa có hoạt động.', activityViaAssistant: 'qua trợ lý', activityViaApp: 'qua {app}', activityActorSomeone: 'Ai đó', activityActorSystem: 'Hệ thống', activityActorAgent: 'Tác tử',
     activityChanged: 'Đã đổi: {fields}', activityListAdded: '{field}: đã thêm “{item}”', activityListRemoved: '{field}: đã xóa “{item}”', activityListMoved: '{field}: đã chuyển “{item}”', activityListChanged: '{field}: “{item}” {column} {from} → {to}', activityListMore: '+{count} mục nữa', activityListYes: 'có', activityListNo: 'không', activityListUntitled: 'một mục',
     activityInstanceStarted: 'đã khởi tạo phiên', activityInstanceCompleted: 'đã hoàn tất phiên', activityInstanceFailed: 'đã ghi nhận phiên thất bại',
     activityInstanceCancelled: 'đã hủy phiên', activityInstancePaused: 'đã tạm dừng phiên', activityInstanceResumed: 'đã tiếp tục phiên',

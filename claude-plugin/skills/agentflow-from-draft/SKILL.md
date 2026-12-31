@@ -19,13 +19,15 @@ In AgentFlow, an admin opens **Admin → Apps → Pack**, packs the app, and dow
 key**. That gives the draft zip. Pack asks for an **overlay**, a JSON file with the members only a person writes
 (id, version, publisher, requirements). When the app has a `launcher`, write its targets with `@obj:` references,
 `@obj:entity_view:leave_request/all`: the `${entity_view:…}` form is the config's, not the overlay's, and the pack
-answers `manifest_invalid  PACKAGE_MANIFEST_INVALID: manifest.json` without naming a place. Pack does not raise the overlay's `minPlatformVersion`: an app whose emails have buttons needs `2028.03` there, or Pack reports `platform_too_old` and gives no draft.
+answers `manifest_invalid  PACKAGE_MANIFEST_INVALID: manifest.json` without naming a place. Pack does not raise the overlay's `minPlatformVersion`: an app whose emails have buttons, or one with a view, a metric, a tile, a trigger or a Start step over a relationship's links, needs `2028.03` there, or Pack reports `platform_too_old` and gives no draft.
 
 Pack derives what the draft requires from its use, and the fields it names are empty: a dependency's `access` entry
 carries `fields: []` and a required entity `fields: {}`. A workflow or trigger that names a field of such an entity
 (a step's body, filter or sort, a bound form, a trigger's filter or mapping) is therefore refused `ceiling_uncovered`
 until the overlay lists the fields, in `requires.packages[].access[<entity>].fields` (and `requires.entities[].fields`
 for an organization's entity); the release skill's `lint-problems.md` says what the code means.
+
+**When the app keeps links between records**, read `reference/links-in-a-draft.md` before you pack: which views and metrics of the links come along, and what Pack refuses.
 
 A package sealed with a key is refused:
 
@@ -36,7 +38,7 @@ DRAFT_INVALID: this is a sealed package, not a draft: use Admin → Apps → Pac
 ## 2. Convert it
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --from ./draft.zip
 cd my-app && pnpm install && pnpm build && pnpm check
 ```
@@ -80,7 +82,7 @@ against a sandbox go in their own folder and script, so `pnpm test` stays offlin
 | a Code step's source | `config/code/<workflow>-<step>.js`, which the step reads with `{ "$file": "code/<workflow>-<step>.js" }` |
 | an agent | `config/agents/<key>.json` |
 | a skill | `config/skills/<key>.SKILL.md`, whose `name` is the key |
-| a relationship between two entities (not one a reference field makes), a memory type, a memory relationship | `config/relationships/<key>.json` (a step names it `${relationship:<key>}`), `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
+| a relationship between two entities (not one a reference field makes), a memory type, a memory relationship | `config/relationships/<key>.json` (a step, a tile, a trigger and a Start step name it `${relationship:<key>}`), with the draft's saved views and metrics of its links in its `views` and `metrics`; `config/memory_types/<key>.json`, `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory) |
 | a dashboard | `config/dashboards/<key>.json` |
 | a document template | `config/document_templates/<key>.json` |
 | an app permission | `config/app_permissions/<key>.json`; the manifest's `suggestedRoles` and `audiencePermissions`, and an entity grant's `principal` (`{ "kind": "app_permission" }`), name it `${app_permission:<key>}`; a suggested role keeps its platform permissions |
@@ -109,13 +111,9 @@ There is no `sandbox.json`: write one before `sandbox check` or `deploy --sandbo
   file and the place, `<file>#<pointer>: <reason>`. For example:
   `objects/entity/case.json#/access: the entity has no access member; the builder writes access as "everyone" or "restricted": …`. The builder does
   not write a `client`; non-empty `exports` or `features`; a create form with a layout other
-  than a plain vertical one; a document template with an image; or a sentinel it never writes in that place.
-  Change the app in the designers so that it no longer uses the form named (here, give the entity an access mode,
-  `everyone` or `restricted`), pack it again, and convert again. The designers are an org admin's: ask the admin
-  who packed the draft. Do not patch the zip yourself, since the converted app would then not be the admin's app.
-- **`DRAFT_REBUILD_DIFFERS`**: the converted project builds, but not into the same package; the message
-  lists where it differs, as `manifest.json#/grants` (a few members, then "and N more"). Nothing was written. Report it to the AgentFlow team with that list; do not
-  try to convert by hand.
+  than a plain vertical one, or whose key is not its entity's (Pack makes the key from the form's name without its accented letters, so give the form a name that makes the entity's key, such as `Leave request` for `leave_request`; with a `pack-keys.json`, correct the form's line there; then pack again); a document template with an image; a condition that reads a list item with a bracket (`links[0]`, which always reads `null`: write `links.0`, or for a list of the record itself set a variable first); a Call to a workflow that a trigger of the package starts, also when that trigger is off; or a sentinel it never writes in that place.
+  Change the app in the designers so that it no longer uses the form named, pack it again, and convert again. For the `access` above, set the entity to **Restricted** on its **Access** tab, whatever the message says: a pack leaves the member out of an entity set to **Everyone**, so that one never converts. In **Restricted** only grants give access, so grant each group that needs the entity, with the service accounts in one too, or Everyone. No grant may carry Design, which Pack refuses (`grant_unpackable`): AgentFlow adds one for an admin without `entity.admin` who makes the switch, so let an admin with that permission do it. When the app should be open to everyone after all, set `access.mode` in the converted entity's file. The designers are an org admin's: ask the admin who packed the draft. Do not patch the zip yourself, since the converted app would then not be the admin's app.
+- **`DRAFT_REBUILD_DIFFERS`**: the converted project builds, but not into the same package; the message lists where it differs, as `manifest.json#/grants` (a few members, then "and N more"). Nothing was written. When `manifest.json#/grants` is all it lists, the draft may hold no grant at all: give one on an entity's **Access** tab and pack again. Otherwise report it to the AgentFlow team with that list; do not try to convert by hand.
 
 ## 5. Rewrite one workflow with the helpers
 
@@ -163,7 +161,7 @@ that archive as it is; the proof is step 3's `--values`, so you need not seal th
 | a body item with `"copy": true` | `bind(field, ref(value), { copy: true })`; without it the converted step drops `copy` and the comparison names it |
 | `"operation": "update_many"` with `filters` and a `body` | `updateMany(id, name, entity, [flt(field, op, ref(...))], [bind(field, …)])`; each filter is `{ "field", "op", "value" }` and `flt(field, op, value)` writes it as is, so a filter value read from the run is `ref(path)`'s object |
 | a `decision` with branches | `decision(id, name, [when(edge, condition), otherwise(edge)])` |
-| an `entity_relationship` step | `relationship(id, name, key, operation, { start, end, link, attributes, expectedUpdatedAt, idempotencyKey, captureTo }, settings)`, or for the operation `"find"` `{ start, end, link, where, ended, sort, dir, limit, captureTo }`, each only when the JSON has it and it is bound (`startRecord` is `start`, `endRecord` is `end`; a `where` entry is `flt(field, op, value)`); `"attributes": []`, which the designer saves on a step that writes none, is `attributes: {}`. `key` is the one inside `${relationship:<key>}` (`relationships.md` of the authoring skill) |
+| an `entity_relationship` step | `relationship(id, name, key, operation, { start, end, endKey, link, attributes, expectedUpdatedAt, idempotencyKey, captureTo }, settings)`, or for the operation `"find"` `{ start, end, endKey, link, where, ended, sort, dir, limit, captureTo }`, each only when the JSON has it and it is bound (`startRecord` is `start`, `endRecord` is `end`; a `where` entry is `flt(field, op, value)`); `"attributes": []`, which the designer saves on a step that writes none, is `attributes: {}`. `key` is the one inside `${relationship:<key>}` (`relationships.md` of the authoring skill) |
 | an `end` with `outcomeLabel`, `outputMapping` or both | `end(id, name, outcome, { <output>: ref(…) })`; `undefined` for an outcome the JSON does not have |
 | a `join` step; a `fork` step | `join(id, name)`; keep the fork as `node(id, name, "fork", { arms })`: `fork()` names its arms `arm_1`, `arm_2`, and the designer gives them other ids, which the comparison names as changed |
 | an `extract_text` step | `extractText(id, name, source, { mode, format, onOversize })`, each option only when the JSON has it; `mode` left out is written as `single` |

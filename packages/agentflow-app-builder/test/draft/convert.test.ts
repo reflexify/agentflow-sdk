@@ -8,9 +8,11 @@ import { checkPackage } from "../../src/check.js";
 import { main } from "../../src/cli.js";
 import { compareDraft, describeDifferences } from "../../src/draft/compare.js";
 import { convertDraft } from "../../src/draft/convert.js";
+import { RECORD_PAGE_PLATFORM } from "../../src/entity.js";
 import { CliError } from "../../src/errors.js";
 import { PROJECT_PNPM_WORKSPACE } from "../../src/init.js";
 import { MESSAGE_ACTIONS_PLATFORM } from "../../src/message-actions.js";
+import { MESSAGE_CHOICES_PLATFORM } from "../../src/message-choices.js";
 import { keyFromSeed } from "../../src/seal/keys.js";
 import { readPayloadDir } from "../../src/seal/payload.js";
 import { sign } from "../../src/seal/seal.js";
@@ -327,6 +329,35 @@ describe("convertDraft", { timeout: 30_000 }, () => {
     }
   });
 
+  it("keeps the choices a draft's Message step offers, and who an Agent step's tools answer", async () => {
+    const toolSettings = { my_payslip: { requires: "private_sender" } };
+    const choices = [{ key: "yes", label: "Yes" }, { label: "{{ subject.record.title }}" }];
+    const draft = rezip(fixture("tracker.zip"), (files) => {
+      editJson(files, "objects/workflow/stamp_completion.json", (body) => {
+        const at = body.nodes.findIndex((node: { id: string }) => node.id === "clear");
+        body.nodes[at] = { id: "clear", name: "Ask", node_type: "message", settings: {},
+          parameters: { id: "clear", label: "Ask", connection: "@param:chat", to: "+15550100", text: "Is it done?", choices } };
+      });
+      editJson(files, "objects/workflow/freeze_on_close.json", (body) => {
+        const at = body.nodes.findIndex((node: { id: string }) => node.id === "freeze");
+        body.nodes[at] = { id: "freeze", name: "Answer", node_type: "agent", settings: {},
+          parameters: { id: "freeze", label: "Answer", systemPrompt: "Answer.", model: "claude-sonnet-5", promptTemplate: "Go.", toolSettings } };
+      });
+      editJson(files, "manifest.json", (m) => {
+        m.parameters.push({ key: "chat", type: "connection_ref", required: true, label: "Chat", category: "messaging" });
+        m.minPlatformVersion = MESSAGE_CHOICES_PLATFORM;
+      });
+    });
+    const dir = path.join(scratch(), "app");
+    await convertDraft(draft, dir);
+    linkBuilder(dir);
+    expect(await checkPackage(dir)).toEqual({ stale: [], missing: [], extra: [] });
+    const built = JSON.parse(fs.readFileSync(path.join(dir, "package/objects/workflow/stamp_completion.json"), "utf8"));
+    expect(built.nodes.find((node: { id: string }) => node.id === "clear").parameters.choices).toEqual(choices);
+    const answers = JSON.parse(fs.readFileSync(path.join(dir, "package/objects/workflow/freeze_on_close.json"), "utf8"));
+    expect(answers.nodes.find((node: { id: string }) => node.id === "freeze").parameters.toolSettings).toEqual(toolSettings);
+  });
+
   it("converts a draft entity classified by unit, with a grant at the person's unit, and the rebuild matches", async () => {
     const zip = rezip(fixture("tracker.zip"), (files) => {
       editJson(files, "objects/entity/item.json", (entity) => (entity.requires_unit_classification = true));
@@ -340,6 +371,19 @@ describe("convertDraft", { timeout: 30_000 }, () => {
     const entity = JSON.parse(fs.readFileSync(path.join(dir, "config/entities/item.json"), "utf8"));
     expect(entity.requires_unit_classification).toBe(true);
     expect(JSON.stringify(entity.access.grants)).toContain("placement_subtree");
+    linkBuilder(dir);
+    expect(await checkPackage(dir)).toEqual({ stale: [], missing: [], extra: [] });
+  });
+
+  it("converts a draft entity with a record page, and the rebuild matches", async () => {
+    const zip = rezip(fixture("tracker.zip"), (files) => {
+      editJson(files, "objects/entity/item.json", (entity) => (entity.record_page = "/items/{{ record_id }}"));
+      editJson(files, "manifest.json", (m) => (m.minPlatformVersion = RECORD_PAGE_PLATFORM));
+    });
+    const dir = path.join(scratch(), "app");
+    await convertDraft(zip, dir);
+    const entity = JSON.parse(fs.readFileSync(path.join(dir, "config/entities/item.json"), "utf8"));
+    expect(entity.record_page).toBe("/items/{{ record_id }}");
     linkBuilder(dir);
     expect(await checkPackage(dir)).toEqual({ stale: [], missing: [], extra: [] });
   });

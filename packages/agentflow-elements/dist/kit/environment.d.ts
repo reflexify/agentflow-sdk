@@ -9,6 +9,12 @@ export declare function raise(el: HTMLElement | null | undefined, open: boolean,
 export declare function deepActiveElement(): HTMLElement | null;
 /** Whether `node` is `host` or inside it, across shadow roots: the light DOM slotted into it and any nested element's shadow tree. */
 export declare function within(host: Element, node: Node): boolean;
+/**
+ * Keeps the library behind a list from taking focus back. It focuses the list's input in the frame after the list opens
+ * or closes, wherever focus went in between, and what the person types next would land in the wrong field. Its call is the
+ * one with `preventScroll`; with focus held outside `host` that one does nothing.
+ */
+export declare function guardLateFocus(host: HTMLElement, input: HTMLInputElement): void;
 export declare function isTopModal(host: HTMLElement): boolean;
 export declare function modalSync(host: HTMLElement): (el: HTMLDialogElement | null, open: boolean) => void;
 /**

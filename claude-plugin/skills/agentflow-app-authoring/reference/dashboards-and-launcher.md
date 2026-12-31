@@ -9,7 +9,9 @@
 - Every tile has an `id` and a `position` `{ "row", "col", "w", "h" }` on a grid 24 columns wide
   (`col + w` at most 24), and each kind has a size range of its own (below). A tile outside its range builds, and
   `lint` reports it as `tile_position_invalid` at `/tiles/<n>/position/<member>`.
-- Every `entity_id` inside a tile is an entity: `${entity:<key>}` of the package, or a platform entity's id.
+- Every `entity_id` inside a tile is an entity: `${entity:<key>}` of the package, or a platform entity's id. A tile may
+  also be about the links of a relationship of the package, `${relationship:<key>}` (`relationships.md`, "Links on a
+  dashboard").
 - Each tile, and each measure, has an `id` of its own: a UUID, fixed in the file.
 - A `filter_bar` is refused (`a package cannot install a filter bar yet`): ship tiles only.
 - "Due before today" is `{ "field": "due", "op": "within", "value": "before_today" }`, in a tile's filter as in a
@@ -33,7 +35,7 @@ The four kinds (the whole file builds and lints clean):
 |---|---|
 | `number` | `query`: `{ "entity_id", "measures", "filter"? }`. One figure. |
 | `chart` | `query` as above, `chart` (`bar`, `column`, `line`, `pie` or `donut`), `split_by` (`{ "field", "bucket"? }`: `bucket` is `day`, `week`, `month` or `quarter` and is required for a date field, refused for any other; `via` below), and for a bar or column `stack_by` (a second `split_by`) |
-| `list` | `entity_id` and `view_id`: `${entity_view:<entity>/<key>}`, the records of a view of this package |
+| `list` | `entity_id` and `view_id`: `${entity_view:<entity>/<key>}`, the records of a view of this package; over links `${entity_view:relationship.<key>/<view>}` |
 | `text` | `body`, a string |
 
 **No split across the package's own relationships.** AgentFlow's designer can split by a field of a related record, with
@@ -41,7 +43,8 @@ The four kinds (the whole file builds and lints clean):
 refuses it first, and a draft whose dashboard has such a split does not convert until the split is changed. Split by the
 reference field itself instead, which gives one bar for each record it names. A relationship that a required package's
 reference field makes can be named, by the key it installs as: for the field `batch` of the entity `dossier` in
-`examples/court-batches`, `"via": "reference:acme_court_batches__dossier:batch"`.
+`examples/court-batches`, `"via": "reference:acme_court_batches__dossier:batch"`. A tile over a relationship's links takes no
+`via` at all: split it by an attribute, an end or a date of the link, and filter through an end with `ref_filters`.
 
 A tile's size, in grid units, by kind:
 
@@ -88,7 +91,9 @@ package's own cannot.
 
 A tile's `filter` is `{ "field_filters": [{ "field", "op", "value" }], "relative_dates": [{ "field", "window" }] }`: the
 operators are a view filter's (`entities.md`), and `window` is `today`, `last_<n>_days`, `this_month`,
-`this_quarter`, `this_year`, `before_today` or `after_today`.
+`this_quarter`, `this_year`, `before_today` or `after_today`. A field of a record that a reference names goes in
+`"ref_filters": [{ "ref_field", "target_field", "op", "value" }]`. Spell the members so: `build` and `lint` take another
+name, such as `filters`, AgentFlow then drops it, and the tile counts every record.
 
 ```json config
 { "tiles": [
@@ -126,7 +131,9 @@ placeholder: `computeTiles` refuses a `${param:<key>}` in a filter value, or a `
 entry's `inverse_entity_id`, with `PLACEHOLDER_UNRESOLVED`. `position` is ignored, and results come back by measure
 `key`, or by `id` where a measure has no `key`. This holds for the number, chart and text tiles. A list tile is the
 exception: its `view_id: "${entity_view:<entity>/<key>}"` is one the operation refuses, so the module leaves the
-file's list tiles out and, if it wants one, writes it as `{ kind: 'list', entity: '<entity>', view: '<view key>' }`.
+file's list tiles out and, if it wants one, writes it as `{ kind: 'list', entity: '<entity>', view: '<view key>' }`. A tile
+over a relationship's links is another: the helper does not resolve `${relationship:<key>}`, so the module writes the id it
+gets from `getAppObjects` (the UI module skill's `records-api.md`, "A record's links").
 
 ```ts
 import { computeTiles, type AppHost, type ComputeTile } from '@reflexify/agentflow-sdk';
@@ -224,7 +231,8 @@ app modules on.
     and no `.` or `..` segment. It needs the manifest's `ui` member. A module entry is listed to everyone in
     the app's audience.
   - `object`: `${dashboard:<key>}`, `${entity:<key>}` (its record list) or `${entity_view:<entity>/<key>}`,
-    of this package. A workflow, or an object the package does not build, is refused. An `object` entry opens the
+    of this package. A workflow, or an object the package does not build, is refused, and so are a relationship's links and a
+    view of them: show them on a dashboard and open that. An `object` entry opens the
     record list or view itself: it cannot name a preset or a query. A list that needs one is a `module` entry
     whose route sends it (`entities.md`, "Views").
 - **`launch_url`**: optional, the address of the app's own site, if it has one. It must be `https://`

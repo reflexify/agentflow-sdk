@@ -1,0 +1,17 @@
+{
+  "name": "Old relations",
+  "type": "grid",
+  "columns": [
+    "source",
+    "type",
+    "clause",
+    "target",
+    "target_number",
+    "status",
+    "ended_at"
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

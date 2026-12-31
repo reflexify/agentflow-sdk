@@ -169,7 +169,9 @@ reaches the page; `state.allHidden` says a rule withheld every one, which is not
   item 13), and the press does nothing. The example's `paintActions` is the pattern.
 - **Offer Claim yourself** when `state.work.canClaim` and the person is not the holder: a group's task is locked with
   `claim_first` until `handle.claim()`, and `release()` hands it back (`state.work.canRelease`).
-- **`canSaveDraft` is true only for the holder.** The draft route refuses anyone else, so show Save only when it is true.
+- **`canSaveDraft` is true only for the holder, and only when the step has something to draft**: a form, or a list to choose from.
+  A step your package writes has neither, so it is false there for everybody. Never lock an action on it: use the action's own
+  `enabled` and `reason`.
 - **`state.taken`** is `{ id, label, by }` once the step is finished; `by` is `'person'` in this release (`'deadline'` is reserved).
 - **A refusal is shown, never swallowed.** A failed call rejects with an `AppTaskError`; read `error.problem`, an
   `AppTaskProblem` `{ status, type, title, detail? }`. `status: 0` is the host refusing before it sends, with `type` the reason
@@ -198,7 +200,22 @@ reaches the page; `state.allHidden` says a rule withheld every one, which is not
   locked, the sign action carries the reason `content_not_shown` and the step cannot be signed. Its other actions still submit.
 - **A value the step must carry** (matched lines, a chosen option) is bound to a typed field of the record or validated in the workflow,
   not trusted as it arrives. Keep AgentFlow's own view able to finish the task: a later step handles a missing `output.<key>`.
-- **`saveDraft()`** works for the holder (`canSaveDraft`), and a call without it is refused locally with `draft_not_allowed`.
+- **An action that appears only after your page has written the record.** When an action's `visibleWhen` tests a field that your page
+  writes, such as the reason for a refusal, the action is not in `state.actions` until the task is read again, and the handle does not
+  read it because your page wrote something. Write the record, then open the task once more:
+  `const fresh = host.tasks.open({ record: taskId })`, and wait until `fresh.state.status` is no longer `loading`. Then:
+  1. Call `fresh.setValues(...)` with everything you had put in the first handle. The new one knows nothing of it, and a submit
+     without it leaves those values out with no error.
+  2. Find the action in `fresh.state.actions`. It is not there when the task was finished meanwhile, could not be read, or the condition
+     still does not hold, and it can be locked with a `reason`. Show that as for any action.
+  3. `await fresh.submit(id)`, and show a refusal as usual: somebody may have been faster.
+
+  **When it worked**, show the outcome from `fresh.state`, then close `fresh`: your first handle learns it only at its next read, and
+  `<agentflow-task>` then sends `agentflow-task-changed`, not `agentflow-task-submitted`. **When it was refused** and you opened the first
+  handle yourself, close that one and go on with `fresh`: the assistant follows the handle opened last and does not go back to an older one.
+  Until the field is written, draw the button
+  yourself, locked, with what is missing. **`saveDraft()` does not do this**: it is refused with `draft_not_allowed` when `canSaveDraft`
+  is false.
 - **Lock a button on the first press**, through a flag set in the same tick (the example's `inFlight`): a second press before the first
   settles would otherwise send a second call.
 
@@ -208,7 +225,8 @@ reaches the page; `state.allHidden` says a rule withheld every one, which is not
   `closed` or `nothing_to_sign` (`signing.md`). The action that signs has `kind: 'sign'`, which `submit` refuses; draw it as a button for `sign()`. Close your
   own modal dialog first.
 - **The assistant follows the open handle** when the person has AI mode: it reads `state.values` when they send a message and writes
-  its changes with `setValues`, so your screen updates as it does. With several handles open, the most recent is the one registered.
+  its changes with `setValues`, so your screen updates as it does. With several handles open, the most recent is the one registered,
+  and an older one does not get the assistant back when the newer closes.
   Nothing for the page to call.
 
 ## Documents, the embedded view, the diagram and origins

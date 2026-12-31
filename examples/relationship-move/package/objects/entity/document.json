@@ -1,0 +1,23 @@
+{
+  "name": "Document",
+  "description": "A document with a number.",
+  "icon": "file-text",
+  "accent": "sky",
+  "access": "restricted",
+  "fields": [
+    "@obj:entity_field:document/number",
+    "@obj:entity_field:document/number_key",
+    "@obj:entity_field:document/number_problem"
+  ],
+  "natural_key": [
+    {
+      "id": "by_number",
+      "name": "Number",
+      "fields": [
+        "number_key"
+      ]
+    }
+  ],
+  "display_field": "number",
+  "create_form": "@obj:form:document"
+}

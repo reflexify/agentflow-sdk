@@ -12,6 +12,8 @@ translated: `name`, `description`, `chat_enabled`, `profile`, `access`, `read_li
 - `profile.skills`: the skills it carries, each `{ "skillId": "${skill:<name>}", "activation": "on_demand" }` or
   `"activation": "always"`. The model loads an `on_demand` skill with `load_skill` when it decides to; an `always`
   skill's body is in every call ("A skill in every call, or loaded when asked", below).
+- `profile.relationships`: the relationships of the package whose links it may read, each `"${relationship:<key>}"`
+  ("Following links between records", below).
 - `profile.budget.maxTokens` and `profile.maxIterations`: how long each answer may be and how many times a step calls
   the model. Leave them out and a step gets 8192 tokens per answer and 8 calls ("How long an answer may be, and how
   many calls", below).
@@ -42,7 +44,7 @@ translated: `name`, `description`, `chat_enabled`, `profile`, `access`, `read_li
   `agent_inline_mcp`, `agent_inline_knowledge`), and names its agent as `{ "agentId": "${agent:<key>}" }`. The one
   thing a step may narrow is the agent's documents (`narrowing.documents`, "Searching only some of the agent's documents"
   below); any other `narrowing` is refused (`agent_ref_not_sentinel`). A step that names an agent takes its whole profile from it, so `build`
-  refuses one that also sets `systemPrompt`, `model`, `workflowTools` or another profile setting
+  refuses one that also sets `systemPrompt`, `model`, `workflowTools`, `relationships` or another profile setting
   (`agent.step_mixed_source`). It may replace `temperature`, `reasoningEffort`, `verbosity`, `budget` or
   `maxIterations` for itself in `agentRef.overrides` (below), never the model (`agent_ref_not_sentinel`). A step that offers
   the package's own workflows as tools names no agent: `workflows.md`, "Tools in a workflow a message starts".
@@ -269,6 +271,11 @@ it needs no platform month of its own.
 
 - **Who sees it:** whoever its `access` admits. The picker lists each active, chat-enabled agent the person may use, and a message to
   one they may not use is refused as if it did not exist. Restricted access reaches only the groups named.
+- **What it can look up:** it has no tool that searches or opens records. It reads the records and pages the person attaches
+  or mentions with `@`, the files they attach to a message, the documents of its `document_scope`, the links of its `relationships` for a record it was given, its
+  memory, and the knowledge, MCP servers and workflow tools the organization gives it after the install. When questions begin
+  with a record's name or number, offer a skill to the assistant instead ("Offering a skill to the assistant", below): it
+  searches and opens records as the person asking, and follows links.
 - **Where staff find it:** where a conversation is started, the assistant is the default and an agent is chosen
   before the first message: a labelled row on the landing page, the title of the docked panel while no conversation is
   open, and a chip in Home's chat bar whose menu lists the assistant and each agent with its description. The agent
@@ -335,6 +342,48 @@ Which to use for a file's text:
 (`workflows.md`, "A file's text"). Use an Extract Text step on the file only when you want the
 page count, an `onOversize` cap, or one read shared by several steps (`steps.md`). The agent's document tools cannot be
 pointed at one record: `document_scope` is for searching across records.
+
+### Following links between records
+
+A passage says what one document says, not that another one amends or replaces it. When the package keeps that as links
+(`relationships.md`), list the relationships and the agent can ask for them:
+
+```json
+{ "profile": { "systemPrompt": "…", "model": "${param:model}", "relationships": ["${relationship:document_relation}"] } }
+```
+
+An Agent step with its own `systemPrompt` and `model` takes the same `relationships` beside them. A step that names an
+agent uses the agent's list, and `build` refuses one of its own.
+
+- **What it gives.** The tool `get_entity_context`: the model names records and gets their links, each with the other
+  record's name, the link's attributes, and the value a waiting link names. With the tool on, each passage says which
+  record it is from. Tell the agent in `systemPrompt` when to follow links ("before you answer, ask whether the document
+  was amended or replaced").
+- **It opens no record by itself**, in a step as in a chat. Put the fields it needs into the prompt, or give a step with its own
+  `systemPrompt` a workflow of the package that looks them up (`workflows.md`, "Shipping a workflow as a tool").
+- **One level for each call.** To learn what amended the document that amended this one, the model asks again with the
+  record it was given. A call takes up to 20 records and gives up to 20 links for each, or up to 50 when the model asks, with
+  a token to read on. It can filter by the attributes. Ended links are left out unless the model asks for them, and a
+  long value is cut: at 300 characters, or 1,200 in a call for one record.
+- **What it does not give.** The links of reference fields are not in the answer. A record whose title the reader may not
+  see is named by its entity.
+- **A document scope does not limit it.** `document_scope` and `narrowing.documents` say which documents are searched. A
+  link can name a document outside them.
+- **What it may read.** Both entities of the relationship need `read`: for the app, in the agent's `read_limit` when it
+  has one, and for the person chatting or the run's account. One of those two who may read the start alone gets only
+  the links that wait for their end, on a relationship with an `end_match`. A relationship that is closed is left out
+  with no word, and the run goes on. `lint` warns when the `read_limit` misses an end
+  (`relationship_read_limit_uncovered`). When the app's own access misses an end, or a field of the relationship's
+  `end_match`, for an Agent step that lists the relationship itself or through its agent, `lint` reports
+  `ceiling_uncovered` and the upload is refused.
+- **What `build` refuses**: an empty list (leave the member out), more than 20, a name twice, and anything but
+  `${relationship:<key>}` of the package. Another app's relationship cannot be listed yet.
+- **Not the memory members.** `profile.memorySave.relationships` and a Learn step's `relationships` name
+  `${memory_relationship:<key>}` (`memory.md`).
+- An organization that edits the list customizes the agent, and may meet a conflict when a release changes the agent.
+- Needs platform `2028.03`, which `build` raises `minPlatformVersion` to. A `2028.03` deployment from before it refuses a
+  package whose agent has a list (`PACKAGE_BODY_INVALID`). One that has the list only on a step may install there, and
+  the step then runs without the tool.
 
 ### Searching only some of the agent's documents
 
@@ -463,14 +512,16 @@ what a person asks (in their words), which entity and fields it concerns, what t
 propose and what it should refuse to guess. A skill guides and grants nothing: the assistant still acts as the
 person asking, so it can only do what that person may. In the manifest the key is the local key with
 underscores (`create_team`), never the hyphenated skill `name`. Keep one subject per skill; the assistant loads a skill when
-its description matches the question.
+its description matches the question. The assistant is open to everybody in the organization while its AI mode is on, and so is
+an offered skill: neither the app's `audience` nor a grant narrows it. An admin can take it off the assistant.
 
 What the assistant can call, so a skill names only these:
 
 - **Reads**: `find_work`, `get_task_detail`, `find_runs`, `get_run_status`, `list_entities`, `search_records`,
   `get_record`, `get_dashboard`, `describe_entity`, `find_workflows`, `get_workflow_form`,
-  `get_entity_create_form`, `get_task_form`, and `search_content` when the organization has content bound. It
-  draws a chart with `draw_chart`.
+  `get_entity_create_form` and `get_task_form`; `search_content` and `search_passages` where the deployment has content
+  search, for a person who may list and read records; and `get_entity_context`, which gives the links of the records it names, when the organization has a relationship. It
+  draws a chart with `draw_chart` and asks the person a question with `ask_user`.
 - **Proposals** (a confirmation card the person presses): `propose_record_create`, `propose_records_create`,
   `propose_record_update`, `propose_bulk_update`, `propose_task_submit`, `propose_workflow_launch`,
   `propose_dashboard_create`, `propose_tile_add`, `propose_view_create` and `propose_metric_create`, and
@@ -499,14 +550,40 @@ repeats. Write into it:
   is not enough. Say which records count as open (for example status `todo` or `doing`); the card shows only a match that is
   open and that the person may read, so a skill must not tell the assistant to mention one the card leaves out;
 - how to find candidates, and that the id is always one a search returned and never guessed. Use `search_records`
-  with filters alone when the entity's searchable fields are not indexed (an installed app's are not yet), and compare
-  titles in the skill's own words; give a word search only as a narrowing step;
+  with filters alone (the same team, still open) and compare titles in the skill's own words. A word search misses a
+  title worded differently, so give one only as a narrowing step, when the filters leave more records than one page.
+  On a deployment that searches in Postgres it finds nothing until an admin turns on the field's indexing;
 - that the assistant never refuses or drops the row because of a repeat, and never writes the warning itself: the
   card names the existing record, leaves the row unticked and lets the person tick it back ("Vẫn tạo"). The assistant
   says in its reply which two records look alike, by name.
 
 Names a skill cites (statuses, templates, who may do what) go out of date silently, so keep them in step with the app
 by a test that parses the SKILL.md and compares each name with the app's own config.
+
+### Teaching the assistant to cite a place in a record
+
+When the assistant names a record it links it as `[its name](ref:record/<entity id>/<record id>)`. The link may end in a place on the
+page the record opens at (`record_page`, `entities.md`): `ref:record/<entity id>/<record id>#sick-leave`. The person then lands on the
+passage the answer cites. The assistant adds a place only when its instructions or a result say how places are named, and never makes one up,
+so the skill has to teach it. For a handbook whose articles have sections:
+
+```
+When you cite an article, end its link in the section's anchor. The article's `sections` field lists each section as
+`{ "title": "Sick leave", "anchor": "sick-leave" }`: copy the anchor of the section you used, exactly. If no section fits,
+link the article with no anchor. Link the same article again for another section you cite.
+```
+
+- **Store the list of places on the record, rather than describe the rule that makes them.** A model copies a listed anchor reliably and
+  makes mistakes when it has to derive one from a title. Write the field when the record is saved, with the function the module draws its
+  anchors with, so the two agree.
+- **A place is ASCII:** 1 to 128 characters from letters, digits and `. _ ~ : -`. Give a heading with other letters an ASCII anchor
+  (`Nghỉ ốm` as `nghi-om`). A place with any other character is dropped and the link opens the record at its top.
+- A place that the page does not have should open it at the top, so the module must not treat an unknown one as an error.
+- Teach places only once the deployment opens them: an older AgentFlow draws such a link as plain text. Try one in Ask AI first.
+- **An Agent step whose answer your module shows** is not told of `ref:` links, and a prompt can hold the entity id of the run's
+  own record only (`{{ subject.entity_id }}`). Name a
+  scheme of your own in the prompt, such as `acme-article:<record id>#<anchor>`, put the ids and anchors in the prompt too, and
+  open the links from `af-markdown` (`kit-in-react.md` of the `agentflow-ui-module` skill, "Text").
 
 ### Tying a skill to context the module attaches
 

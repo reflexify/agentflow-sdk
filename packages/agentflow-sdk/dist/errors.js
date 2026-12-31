@@ -15,8 +15,8 @@ export class AgentFlowError extends Error {
     }
 }
 /**
- * The platform serves no such operation: an AgentFlow older than it answers the path with `405`. A module can catch
- * this and fall back to what that platform offers.
+ * The platform serves no such operation: an AgentFlow older than it answers the path with `405`, or with `404` and
+ * `ROUTE_NOT_FOUND`. A module can catch this and fall back to what that platform offers.
  */
 export class PlatformTooOldError extends AgentFlowError {
     operation;

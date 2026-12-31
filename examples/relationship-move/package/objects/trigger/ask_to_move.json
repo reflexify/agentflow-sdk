@@ -1,0 +1,10 @@
+{
+  "workflow": "@obj:workflow:ask_to_move",
+  "kind": "schedule",
+  "enabled": false,
+  "config": {
+    "cron": "*/5 * * * *",
+    "timezone": "@param:timezone",
+    "input_template": {}
+  }
+}

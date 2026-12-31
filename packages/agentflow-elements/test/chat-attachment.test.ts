@@ -347,6 +347,52 @@ it('a file held until the visitor confirms is sent whole once they have', async 
   ]);
 });
 
+it('what is typed after a file left Not sent goes into the new chat once the stream ends this one', async () => {
+  const { chat, root, upload, write } = await mountFiles((call) => (isUpload(call) ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
+  const file = await upload('Look');
+  await until(() => statusOf(file) === 'Not sent' && chat.streams.length === 1, 'the file Not sent');
+  const typed = write('Are you there?');
+  await settle();
+  expect(texts(chat)).toHaveLength(0);
+  chat.streams[0]!.push('closed', { reason: 'expired' });
+  await until(() => statusOf(typed) === 'Sent', 'the message behind it');
+  expect(texts(chat).map((call) => [(call.body as { text: string }).text, call.headers.get('authorization')])).toEqual([['Are you there?', 'Bearer afv_2']]);
+  expect([uploads(chat).length, input(root).value]).toEqual([1, 'Look']);
+});
+
+it('what is typed after a file left Not sent goes into the new chat when the first read of the stored chat finds it over', async () => {
+  localStorage.setItem(`agentflow-chat:${PUBLIC_KEY}`, 'afv_9');
+  let refuse!: () => void;
+  const read = new Promise<Response>((resolve) => (refuse = () => resolve(problem(401, 'CHAT_SESSION_INVALID'))));
+  const { chat, root, upload, write } = await mountFiles((call) => {
+    if (isUpload(call)) return Promise.reject(new TypeError('Failed to fetch'));
+    return call.path.startsWith('messages?') ? read : undefined;
+  });
+  const file = await upload('Look');
+  await until(() => statusOf(file) === 'Not sent', 'the file Not sent');
+  const typed = write('Are you there?');
+  await settle();
+  expect(texts(chat)).toHaveLength(0);
+  refuse();
+  await until(() => statusOf(typed) === 'Sent', 'the message behind it');
+  expect(texts(chat).map((call) => [(call.body as { text: string }).text, call.headers.get('authorization')])).toEqual([['Are you there?', 'Bearer afv_1']]);
+  expect([uploads(chat).length, input(root).value]).toEqual([1, 'Look']);
+});
+
+it('what is typed after a file whose chat could not be opened goes on once another tab ends a chat of its own', async () => {
+  let opens = 0;
+  const { chat, attach, write } = await mountFiles((call) => (call.path === 'sessions' && ++opens === 1 ? Promise.reject(new TypeError('Failed to fetch')) : undefined));
+  await attach(pdf());
+  const file = write('Look');
+  await until(() => statusOf(file) === 'Not sent', 'the file Not sent');
+  const typed = write('Are you there?');
+  await settle();
+  expect(texts(chat)).toHaveLength(0);
+  window.dispatchEvent(new StorageEvent('storage', { key: `agentflow-chat:${PUBLIC_KEY}`, oldValue: 'afv_other', newValue: null, storageArea: localStorage }));
+  await until(() => statusOf(typed) === 'Sent', 'the message behind it');
+  expect([texts(chat).length, uploads(chat).length]).toEqual([1, 0]);
+});
+
 describe('a_tool_that_asks_who_they_are', () => {
   it.each([
     { name: 'the file is still held, so it goes again', kept: true },

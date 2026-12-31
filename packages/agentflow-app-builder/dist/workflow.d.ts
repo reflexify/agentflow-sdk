@@ -1,9 +1,11 @@
 import { type ObjectEntry } from "./core.js";
 import { type Grant } from "./entity.js";
 import { type Connections, type EntitySource } from "./invariants.js";
+import { type MessageChoice } from "./message-choices.js";
 export { RUN_OUTCOME_PLATFORM, RUN_OUTCOMES, type RunOutcome } from "./run-outcome.js";
 export { CONVERSATION_CHANNEL_PLATFORM } from "./conversation.js";
 export { messageActions, type MessageActionsOptions, type Text } from "./message-actions.js";
+export type { MessageChoice } from "./message-choices.js";
 export { APP_ACTOR_TESTS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermission, holdsPermission, permissionCandidate } from "./app-permissions.js";
 export interface WorkflowSource {
     key: string;
@@ -458,14 +460,22 @@ interface RelationshipWriteOptions {
     idempotencyKey?: string | object;
     captureTo?: string;
 }
+export type RelationshipEndKey = string | object | Record<string, string | object>;
 export type RelationshipOptions = RelationshipWriteOptions & ({
     start: string | object;
     end: string | object;
+    endKey?: undefined;
+    link?: undefined;
+} | {
+    start: string | object;
+    endKey: RelationshipEndKey;
+    end?: undefined;
     link?: undefined;
 } | {
     link: string | object;
     start?: undefined;
     end?: undefined;
+    endKey?: undefined;
 });
 export interface RelationshipFilter {
     field: string;
@@ -475,6 +485,7 @@ export interface RelationshipFilter {
 export interface RelationshipFindOptions {
     start?: string | object;
     end?: string | object;
+    endKey?: RelationshipEndKey;
     link?: string | object;
     where?: RelationshipFilter[];
     ended?: "exclude" | "include" | "only";
@@ -529,6 +540,7 @@ export interface MessageOptions {
     answers?: string;
     to?: string;
     text?: string;
+    choices?: MessageChoice[];
     attachments?: MessageAttachment[];
     typing?: boolean;
     author?: MessageAuthor;
@@ -556,6 +568,13 @@ export declare const CHANNEL_THREAD_PLATFORM = "2028.02";
 export declare function holdsChannelThreadNames(workflow: WorkflowSource): boolean;
 export declare const TOOL_SETTINGS_PLATFORM = "2027.08";
 export declare function holdsToolSettings(graph: unknown): boolean;
+export type ToolSetting = {
+    label?: string;
+    requires?: "verified_sender" | "private_sender" | "none";
+};
+export declare const PRIVATE_SENDER_PLATFORM = "2028.03";
+export declare function holdsPrivateSender(graph: unknown): boolean;
+export declare function readsSenderPlace(workflow: WorkflowSource): boolean;
 export type AgentFile = {
     message: true;
 } | MessageAttachment;
@@ -609,6 +628,7 @@ export declare function messageStarted(triggers: Record<string, {
 }>): Set<string>;
 export declare function checkToolSettings(where: string, nodes: unknown, packageId?: string): void;
 export declare function checkStream(where: string, nodes: unknown): void;
+export declare function checkCallTargets(where: string, nodes: unknown, triggered: ReadonlyMap<string, string>): void;
 export declare const WORKFLOW_TOOL_ORDER_PLATFORM = "2027.09";
 export declare function checkWorkflowTools(workflows: [key: string, body: Record<string, unknown>][]): boolean;
 export declare function signingMethodsIn(nodes: unknown): Set<string>;
@@ -622,5 +642,5 @@ export declare function readsChatCapture(trigger: TriggerSource): boolean;
 export declare function readsEmailChannel(trigger: TriggerSource, connections: Connections): boolean;
 export declare const THREAD_CLOSED_PLATFORM = "2028.02";
 export declare function triggersOnThreadClosed(trigger: TriggerSource): boolean;
-export declare function actionObject(name: string, entry: ActionSource, workflowKeys: ReadonlySet<string>, entities: readonly string[]): ObjectEntry;
+export declare function actionObject(name: string, entry: ActionSource, workflowKeys: ReadonlySet<string>, entities: readonly string[], relationships?: readonly string[]): ObjectEntry;
 //# sourceMappingURL=workflow.d.ts.map

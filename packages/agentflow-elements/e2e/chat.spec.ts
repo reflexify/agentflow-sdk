@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { editorOf, keyOf } from './chat-page.js';
-import { CHAT_SERVER_CODE, startChatServer, type ChatServer } from './chat-server.js';
+import { CHAT_SERVER_CHOICES, CHAT_SERVER_CODE, startChatServer, type ChatServer } from './chat-server.js';
 
 let server: ChatServer;
 
@@ -218,6 +218,42 @@ test('streams the reply into one bubble, which becomes the stored message in pla
   expect(seen[0]![0]).toBe('Writing');
   const partial = seen.map(([, text]) => text!).find((text) => text !== '');
   expect(partial, 'the words grow from the start').toBe('Thanks!');
+});
+
+test('choices: five long ones fit a 320 px phone, one is chosen by the keyboard with the focus kept, and a reload marks it', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const part = await visit(page, keyOf(info.title));
+  await part('launcher').click();
+  await write(part, 'Let me choose where to collect it');
+  const group = page.getByRole('group', { name: 'Where do you want to collect it?' });
+  await expect(group.getByRole('button')).toHaveText(CHAT_SERVER_CHOICES.map((o) => o.label));
+  await expect(part('live')).toContainText('Choices: Hà Nội, Đà Nẵng');
+  expect(await part('log').evaluate((log) => log.scrollWidth <= log.clientWidth)).toBe(true);
+  for (const box of await group.getByRole('button').evaluateAll((all: HTMLElement[]) => all.map((b) => ({ height: b.offsetHeight, fits: b.scrollWidth <= b.clientWidth })))) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.fits).toBe(true);
+  }
+  await page.screenshot({ path: info.outputPath('open.png') });
+
+  await expect(part('input')).toBeFocused();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+Tab');
+  const chosen = group.getByRole('button', { name: 'Đà Nẵng, 24' });
+  await expect(chosen).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(chosen).toHaveAttribute('aria-disabled', 'true');
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(chosen, 'the row that marks it leaves the focus on it').toBeFocused();
+  await expect(chosen.locator('svg')).toBeVisible();
+  for (const label of [chosen, group.getByRole('button', { name: 'Hà Nội' })]) expect(await contrastOn(label.locator('span'))).toBeGreaterThanOrEqual(4.5);
+  await chosen.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('chosen.png') });
+  await page.keyboard.press('Tab');
+  await expect(part('input'), 'the answered choices are passed over').toBeFocused();
+
+  await page.reload();
+  await part('launcher').click();
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(group.locator('[aria-disabled="true"]')).toHaveCount(5);
 });
 
 test('asks for an email code when a tool needs it, then sends the last message again and streams the answer', async ({ page }, info) => {

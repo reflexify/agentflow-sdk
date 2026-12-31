@@ -267,6 +267,11 @@ export const PUBLISHED_OPERATIONS = [
   },
   {
     "method": "GET",
+    "path": "/entities/{entity_id}/records/{record_id}/relationships",
+    "idempotent": false
+  },
+  {
+    "method": "GET",
     "path": "/entities/{entity_id}/records/{record_id}/runs",
     "idempotent": false
   },
@@ -483,6 +488,11 @@ export const PUBLISHED_OPERATIONS = [
   {
     "method": "GET",
     "path": "/platform",
+    "idempotent": false
+  },
+  {
+    "method": "GET",
+    "path": "/relationships",
     "idempotent": false
   },
   {

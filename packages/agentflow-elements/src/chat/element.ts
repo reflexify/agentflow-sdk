@@ -2,7 +2,7 @@ import { canCapture } from '../capture/picture.js';
 import { VERSION } from '../version.js';
 import { coveredCopy, pastedFile, prepare, problemText, refusedFile, type Waiting } from './attachment.js';
 import { ScreenCapture, siteContext, wellFormed, type Outcome } from './capture.js';
-import { adoptStyles, h, icon, setText } from './dom.js';
+import { adoptStyles, h, icon, setAttributes, setText } from './dom.js';
 import {
   EMPTY_CONVERSATION,
   lastPosition,
@@ -25,10 +25,12 @@ import {
   ChatRefusal,
   apiOrigin,
   chatApi,
+  choicesOf,
   drawableMethods,
   type Author,
   type ChatApi,
   type ChatConfig,
+  type Choice,
   type Follow,
   type LoggedMessage,
   type ReplyEvent,
@@ -88,8 +90,8 @@ type Unconfirmed = { error: unknown };
 
 const refusedAs = (error: unknown, code: string) => error instanceof ChatRefusal && error.code === code;
 const identityAlreadySet = (error: unknown) => refusedAs(error, 'CHAT_IDENTITY_ALREADY_SET');
-/** The system row a verification writes with the identity. A notice is a system row too, written for another reason. */
-const isIdentityRow = (row: LoggedMessage) => row.author === 'system' && row.notice === undefined;
+/** The system row a verification writes with the identity. A notice is a system row too, and so are a streamed step's words. */
+const isIdentityRow = (row: LoggedMessage) => row.author === 'system' && row.notice === undefined && row.stream_id === undefined;
 /** A post refused for its body (unreadable, too large, or a text the server does not take), which sending again cannot change. */
 const refusedForGood = (error: unknown) => error instanceof ChatRefusal && [400, 413, 422].includes(error.status);
 /** Blank as the server judges a text: only Unicode White_Space, which `trim()` does not match exactly. */
@@ -103,6 +105,7 @@ type Item =
 
 const PAPERCLIP = 'm16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551';
 const PLUS = 'M5 12h14M12 5v14';
+const CHECK = 'M20 6 9 17l-5-5';
 const SCREEN = 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 21h8M12 17v4';
 
 const ITEM_RANK: Record<Item['kind'], number> = { row: 0, draft: 1, note: 1, pending: 2 };
@@ -154,7 +157,7 @@ function setAttr(node: Element, name: string, value: string | null): void {
   else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
 
-const SLOT_ORDER = ['author', 'file', 'text', 'label', 'line', 'email-offer', 'status', 'progress', 'retry', 'confirm-send', 'file-cancel', 'resent'];
+const SLOT_ORDER = ['author', 'file', 'text', 'choices', 'label', 'line', 'email-offer', 'status', 'progress', 'retry', 'confirm-send', 'file-cancel', 'resent'];
 
 const slotted = (node: HTMLElement, part: string) => Array.from(node.children).find((c): c is HTMLElement => c.getAttribute('part') === part);
 
@@ -217,6 +220,8 @@ export class AgentFlowChat extends HTMLElement {
   #reconnecting = false;
   #flash: Flash | null = null;
   #opened = false;
+  /** The log could not be read at this time, so the stream brings its older rows as if they were new. */
+  #unreadBefore = 0;
   #checking = false;
   #checkedAt = 0;
   #recheck: ReturnType<typeof setTimeout> | undefined;
@@ -257,6 +262,8 @@ export class AgentFlowChat extends HTMLElement {
   #givenBack = '';
   /** The words given back of a message whose answer was lost, which the log may yet show. */
   #unanswered: { clientId: string; text: string } | null = null;
+  /** Every message given back in this chat, whose row is the visitor's own if the server had stored it. */
+  #takenBack = new Set<string>();
   /** The messages given back that `fileSendAgain` asks for. */
   #toSendAgain = new Set<string>();
   #warned = false;
@@ -291,7 +298,10 @@ export class AgentFlowChat extends HTMLElement {
 
   /** Another tab has left the chat they share: its stream says so too, but not to a window that has not opened it. */
   #endedBeside(token: string | null): void {
-    if (this.#session.kind === 'none' || (this.#session.kind === 'open' && this.#session.token === token)) this.#dropFiles();
+    const { kind } = this.#session;
+    if (kind === 'none' || (kind === 'open' && this.#session.token === token)) this.#dropFiles();
+    // An open chat's own stream starts the queue: sooner, a message could go into the chat the other tab is ending.
+    if (kind === 'none') this.#pump();
   }
 
   #marksChanged(): void {
@@ -513,6 +523,8 @@ export class AgentFlowChat extends HTMLElement {
       if (cancelled) return this.#cancelFile(cancelled);
       const clientId = target.closest("[part='retry'], [part='confirm-send']")?.parentElement?.getAttribute('data-client-id');
       if (clientId) this.#retry(clientId);
+      const choice = target.closest<HTMLElement>("[part='choice']");
+      if (choice) this.#choose({ message_id: choice.parentElement!.dataset.messageId!, key: choice.dataset.key! }, choice.textContent!);
     });
     return ui;
   }
@@ -637,7 +649,8 @@ export class AgentFlowChat extends HTMLElement {
     if (event.key !== 'Tab') return;
     const ui = this.#ui!;
     const controls = Array.from(ui.panel.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex="0"]')).filter(
-      (el) => !el.closest('[hidden]') && !(el as HTMLButtonElement).disabled,
+      // Answered questions pile up in a long chat, so their choices are passed over; the one with the focus keeps its place.
+      (el) => !el.closest('[hidden]') && !(el as HTMLButtonElement).disabled && (el === this.shadowRoot!.activeElement || el.getAttribute('aria-disabled') !== 'true'),
     );
     // Every Tab is moved here, not only at the ends: Safari's own Tab skips buttons and would leave the panel.
     const at = controls.indexOf(this.shadowRoot!.activeElement as HTMLElement);
@@ -662,8 +675,10 @@ export class AgentFlowChat extends HTMLElement {
     } catch (error) {
       if (error instanceof ChatRefusal && error.status === 401) {
         this.#restart(token);
+        this.#pump();
         return;
       }
+      this.#unreadBefore = Date.now();
     }
     if (!this.#isCurrent(token)) return;
     this.#dispatch(...rows.map((row): ConversationAction => ({ type: 'logged', row })));
@@ -683,8 +698,8 @@ export class AgentFlowChat extends HTMLElement {
         this.#ui!.sheet.askVerify(methods, this.#held().length > 0 ? 'send' : 'asked');
         this.#announce(this.#t('verifyTitle'));
       },
-      closed: () => this.#ended(token),
-      invalid: () => this.#ended(token),
+      closed: () => this.#endedByServer(token),
+      invalid: () => this.#endedByServer(token),
       unavailable: () => this.#unavailable('refused'),
       unreachable: () => void this.#check(),
       state: (state) => {
@@ -701,7 +716,11 @@ export class AgentFlowChat extends HTMLElement {
   #logged(row: LoggedMessage): void {
     const fresh = !this.#conversation.rows.some((r) => r.position === row.position);
     // Before the row is drawn, so a park's line drawn with it is heard after its words.
-    if (fresh && row.author !== 'visitor') this.#announce(`${this.#authorName(row.author, row.author_display)}: ${this.#rowText(row)}`);
+    if (fresh && row.author !== 'visitor') {
+      const labels = choicesOf(row)?.options.map((o) => o.label).join(', ');
+      const choices = labels ? ` ${this.#t('choicesSaid').replace('{labels}', () => labels)}` : '';
+      this.#announce(`${this.#authorName(row.author, row.author_display)}: ${this.#rowText(row)}${choices}`);
+    } else if (fresh && this.#answersElsewhere(row)) this.#announce(this.#t('answeredElsewhere'));
     this.#dispatch({ type: 'logged', row });
     // A logged message leaves the queue, which may let the ones behind it go.
     if (row.client_message_id) this.#pump();
@@ -851,10 +870,11 @@ export class AgentFlowChat extends HTMLElement {
     if (rows.some((r) => r.client_message_id === clientId)) return;
     const file = this.#lastFile?.clientId === last.client_message_id ? this.#lastFile?.file : undefined;
     if (last.file && !file) return this.#sayFileProblem('fileSendAgain');
+    const choice = last.choice && { message_id: last.choice.message_id, key: last.choice.key };
     this.#mark((marks) => ({ resentIds: [...marks.resentIds, clientId] }));
     this.#note(clientId, ['restarted']);
     if (file) this.#lastFile = { clientId, file };
-    this.#dispatch({ type: 'write', clientId, text: last.text, file });
+    this.#dispatch({ type: 'write', clientId, text: last.text, file, choice });
     this.#pump();
   }
 
@@ -866,7 +886,14 @@ export class AgentFlowChat extends HTMLElement {
     this.#session = { kind: 'ended', token, at: performance.now() };
     this.#reconnecting = false;
     this.#dropFiles();
-    this.#dispatch({ type: 'typing', until: null });
+    const presses = this.#queue().filter((p) => p.choice);
+    this.#dispatch({ type: 'typing', until: null }, { type: 'drop', clientIds: presses.map((p) => p.clientId) });
+  }
+
+  /** What was written behind a press or a file that went with the chat waits for it no more. */
+  #endedByServer(token: string): void {
+    this.#ended(token);
+    this.#pump();
   }
 
   #discard(token: string): void {
@@ -880,9 +907,11 @@ export class AgentFlowChat extends HTMLElement {
     this.#reset();
   }
 
-  /** Leaves an ended chat for a new one, or only ends it where what waits may open none by itself. */
+  /** Leaves an ended chat for a new one, or only ends it where what waits may open none by itself, as a press alone never does. */
   #restart(token: string): void {
-    if (this.#mayRestart(token)) this.#discard(token);
+    const queue = this.#queue();
+    const pressOnly = queue.length > 0 && queue.every((p) => p.choice);
+    if (!pressOnly && this.#mayRestart(token)) this.#discard(token);
     else this.#ended(token);
   }
 
@@ -905,6 +934,8 @@ export class AgentFlowChat extends HTMLElement {
 
   #reset(): void {
     this.#marks = NO_MARKS;
+    this.#unreadBefore = 0;
+    this.#takenBack.clear();
     this.#dispatch({ type: 'reset' });
   }
 
@@ -1055,6 +1086,7 @@ export class AgentFlowChat extends HTMLElement {
     const since = input.value.slice(first.length).replace(/^\n/, '');
     input.value = [words, since].filter((text) => text !== '').join('\n');
     this.#givenBack = words;
+    for (const { clientId } of messages) this.#takenBack.add(clientId);
     this.#dispatch({ type: 'drop', clientIds: messages.map((p) => p.clientId) });
     if (messages.some((p) => p.clientId === this.#lastFile?.clientId)) this.#lastFile = null;
   }
@@ -1408,6 +1440,7 @@ export class AgentFlowChat extends HTMLElement {
     if (this.#down) return;
     if (this.#adding) {
       this.#adding.send = true;
+      this.#render();
       return;
     }
     const blank = BLANK.test(text);
@@ -1437,6 +1470,42 @@ export class AgentFlowChat extends HTMLElement {
     const held = this.#mustHold && this.#usableIdentity() === null;
     this.#note(clientId);
     this.#dispatch({ type: 'write', clientId, text: blank ? '' : text, held, file });
+    this.#pump(held);
+  }
+
+  /** Whether a question can still be answered, as far as the rows this window holds say. */
+  #stillOpen(row: LoggedMessage): boolean {
+    return !this.#conversation.rows.some((r) => r.author === 'visitor' && r.position > row.position);
+  }
+
+  /** Whether a press on this question would be the visitor's next message: whatever of theirs still waits closes it first. */
+  #mayChoose(row: LoggedMessage, messageId: string): boolean {
+    if (this.#session.kind !== 'open' || this.#down || this.#membersOnly || this.#adding?.send) return false;
+    const { pending, closed } = this.#conversation;
+    return !closed.includes(messageId) && pending.every((p) => p.state === 'refused') && this.#stillOpen(row);
+  }
+
+  /** The visitor's row closes a question that was open here, and is news: neither of this window nor from before it read the log. */
+  #answersElsewhere(row: LoggedMessage): boolean {
+    const { rows, pending } = this.#conversation;
+    const id = row.client_message_id;
+    const own = id !== null && (this.#takenBack.has(id) || pending.some((p) => p.clientId === id));
+    if (own || Date.parse(row.created_at) < this.#unreadBefore) return false;
+    return rows.some((r) => r.position < row.position && choicesOf(r) !== null && this.#stillOpen(r));
+  }
+
+  #choose(choice: Choice, label: string): void {
+    const row = this.#conversation.rows.find((r) => choicesOf(r)?.message_id === choice.message_id);
+    if (!row || !this.#mayChoose(row, choice.message_id)) return;
+    // A question of a chat that a change of the site's user ends here is answered in no other.
+    if (this.#leaveIfSiteUserChanged(true) || this.#session.kind !== 'open') return this.#pump();
+    const clientId = uuidV4();
+    this.#flash = null;
+    this.#lastFile = null;
+    this.#answer = { sent: performance.now(), words: false };
+    const held = this.#mustHold && this.#usableIdentity() === null;
+    this.#note(clientId);
+    this.#dispatch({ type: 'write', clientId, text: label, held, choice });
     this.#pump(held);
   }
 
@@ -1584,11 +1653,11 @@ export class AgentFlowChat extends HTMLElement {
 
   /** Whether the queue may go on: the message was posted, refused for good, or is no longer this window's to send. */
   async #post(token: string, message: Pending): Promise<boolean> {
-    const { clientId, text, file } = message;
+    const { clientId, text, file, choice } = message;
     let refusal: unknown = null;
     try {
       const post = (signal: AbortSignal): Promise<unknown> =>
-        file ? this.#api!.postFile(token, text, clientId, file, (fraction) => this.#uploaded(clientId, fraction), signal) : this.#api!.post(token, text, clientId, signal);
+        file ? this.#api!.postFile(token, text, clientId, file, (fraction) => this.#uploaded(clientId, fraction), signal) : this.#api!.post(token, choice ? { choice } : { text }, clientId, signal);
       if (file) {
         this.#progress = { clientId, percent: 0 };
         this.#render();
@@ -1612,12 +1681,16 @@ export class AgentFlowChat extends HTMLElement {
       return true;
     }
     if (!pending) return true;
+    if (choice && refusedAs(refusal, 'CHAT_CHOICE_CLOSED')) {
+      this.#dispatch({ type: 'choiceClosed', messageId: choice.message_id });
+      return true;
+    }
     // Held to be confirmed once; refused again once confirmed, it is Not sent, so a server that keeps asking cannot loop.
     if (refusedAs(refusal, 'CHAT_VERIFICATION_REQUIRED') && this.#first(clientId, 'unverified')) {
       this.#unverified(token);
       return true;
     }
-    if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && (file || this.#first(clientId, 'restarted'))) {
+    if (refusal instanceof ChatRefusal && RESTART_ON.has(refusal.code) && (file || choice || this.#first(clientId, 'restarted'))) {
       this.#restart(token);
       return true;
     }
@@ -1778,6 +1851,7 @@ export class AgentFlowChat extends HTMLElement {
     const text = row ? this.#rowText(row) : (pending?.text ?? (reply!.shown === 'unsent' ? this.#t('replyUnsent') : reply!.text));
     this.#paintFile(node, pending?.fileGone ? null : (pending?.file ?? null), this.#goneText(row, pending));
     slot(node, 'text', 'p', text === '' ? null : text);
+    this.#paintChoices(node, row);
     slot(node, 'label', 'span', reply?.shown === 'live' && !reply.done ? (reply.label ?? this.#t('working')) : null);
     const queue = this.#queue();
     // Behind a message Not sent, a message waits for that one to go, and has no button of its own.
@@ -1796,6 +1870,32 @@ export class AgentFlowChat extends HTMLElement {
     const canConfirm = this.#drawable.length > 0 || this.#usableIdentity() !== null;
     slot(node, 'confirm-send', 'button', declined && this.#mustHold && !this.#down && canConfirm ? this.#t('confirmToSend') : null);
     slot(node, 'resent', 'span', resent ? this.#t('resent') : null);
+  }
+
+  /** The buttons are made once and only marked after, so a repaint never takes the focus from one. */
+  #paintChoices(node: HTMLElement, row: LoggedMessage | null): void {
+    const choices = row && choicesOf(row);
+    let group = slotted(node, 'choices');
+    if (group && group.dataset.messageId !== choices?.message_id) {
+      group.remove();
+      group = undefined;
+    }
+    if (!choices) return;
+    if (!group) {
+      const label = `question-${row.position}`;
+      slotted(node, 'text')?.setAttribute('id', label);
+      group = place(node, 'choices', 'div');
+      setAttributes(group, { role: 'group', 'aria-labelledby': label, 'data-message-id': choices.message_id });
+      group.append(...choices.options.map((o) => h('button', { part: 'choice', type: 'button', 'data-key': o.key }, h('span', {}, document.createTextNode(o.label)))));
+    }
+    const open = this.#mayChoose(row, choices.message_id);
+    const chosen = this.#conversation.rows.find((r) => r.position > row.position && r.choice?.message_id === choices.message_id)?.choice?.key;
+    for (const button of group.children as HTMLCollectionOf<HTMLElement>) {
+      setAttr(button, 'aria-disabled', open ? null : 'true');
+      if (button.dataset.key !== chosen || button.hasAttribute('aria-pressed')) continue;
+      setAttr(button, 'aria-pressed', 'true');
+      button.prepend(icon(CHECK));
+    }
   }
 
   /** Drawn once: the bubble keeps the picture after the message is logged, until the window is reloaded or cleared. */

@@ -5,6 +5,15 @@ export interface EntitySource {
 }
 type Field = Record<string, unknown>;
 type Json = Record<string, unknown>;
+export declare const SYSTEM_FIELD_TYPES: ({
+    key: string;
+    type: string;
+    target_entity_id?: undefined;
+} | {
+    key: string;
+    type: string;
+    target_entity_id: string;
+})[];
 export declare const SYSTEM_FIELDS: string[];
 export interface ConnectionParameter {
     category?: string | undefined;

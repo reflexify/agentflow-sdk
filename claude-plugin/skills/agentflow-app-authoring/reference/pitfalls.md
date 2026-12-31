@@ -9,9 +9,9 @@ and what to write instead.
 - **A `${param:…}` shows up literally in a name or a description.**
   Cause: an entity's or a workflow's `name` and `description` are carried as written, not translated.
   Instead: write plain text there. Put parameter values in workflow templates through `readParameters`.
-- **`an authoring reference the builder does not know: Case for ${param:app_users}`.**
+- **`an authoring reference the builder does not know: ${param:app_users} stands inside a longer text`** (or `has space around it`).
   Cause: a reference inside a longer string. References are whole strings.
-  Instead: read the parameter into a variable (`readParameters("company_name")`) and use
+  Instead: take out the space or the line break around it. For a longer text, read the parameter into a variable (`readParameters("company_name")`) and use
   `{{ vars.company_name }}` in the template (`workflows.md`).
 - **A template prints `{'a': 1}`, `True` or `None` where JSON was wanted, or a JSON body no longer parses.**
   Cause: templates print values the way Jinja2 does. A map or list prints in Python's form (`{'total': 3}`,
@@ -218,6 +218,11 @@ and what to write instead.
 - **Documents nobody can search.**
   Cause: an entity with `document` whose records no agent's `document_scope` names; the files are read, but no package agent answers from them.
   Instead: name the entity in a package agent's `document_scope` (`agents-and-skills.md`).
+- **An agent answers from a document that was replaced, and does not say so.**
+  Cause: the link that says so is in a relationship the agent does not list, or one whose two entities it may not read:
+  a closed relationship is left out with no word.
+  Instead: list it in `profile.relationships`, name both entities in its `read_limit` when it has one, and say in
+  `systemPrompt` when to ask (`agents-and-skills.md`, "Following links between records").
 - **An Agent step narrowed to chosen documents finds nothing.**
   Cause: a value its conditions compare with was empty on that run, and an empty value matches no record; it does not
   mean "any". The run's page says how many condition groups were left out.
@@ -267,9 +272,9 @@ and what to write instead.
   is, when written as a plain string or `${entity:…}` by hand. A relationship step's key is another, only in a package
   built by hand: `build` takes `${relationship:<key>}` there, which the `relationship` helper writes, and refuses the rest.
   Instead: write `"x-entity": "<entity key>"` and let the builder translate it. That only makes the schema
-  valid: AgentFlow draws no record picker from `inputSchema` (only a folder choice for a file field that takes
-  one), so to let a person choose a record use an entity
-  action with `subject`, or make the request a record (`workflows.md`, "Start forms").
+  valid: AgentFlow draws a record picker from `inputSchema` on the assistant's launch card and nowhere else (the start
+  page draws only a folder choice for a file field that takes one), so to let a person choose a record without the
+  assistant use an entity action with `subject`, or make the request a record (`workflows.md`, "Start forms").
 - **`build` refuses an `x-entity`.**
   Cause: a start form's or a create form's `x-entity` names something that is not an entity of the package, `user`,
   `group`, `org_unit` or a `${dep:<package id>#entity:<key>}` of a package in `requires.packages` (a typo, or another package's
@@ -440,6 +445,24 @@ and what to write instead.
 - **The plan of a release shows a relationship as Blocked, with `IDENTITY_IMMUTABLE`.**
   Cause: the release gives an installed relationship another `identity`, adds one or drops it.
   Instead: put the old `identity` back, and ship the new one as a relationship under a new key (`relationships.md`, "After the first install").
+- **The plan of a release shows a relationship as Blocked, with `END_MATCH_IMMUTABLE`.**
+  Cause: the relationship has an `end_match`, from an earlier release or from the organization while the app was detached, and the release drops it or gives another.
+  Instead: declare the `end_match` the message names (`relationships.md`, "After the first install").
+- **A link by `endKey` keeps waiting although a record with that number is there.**
+  Cause: the two texts are not the same: a space at an end, another case, or an accent encoded in another way. Or the record came less than about 10 seconds ago, or longer ago behind a large import. Or the run's account may not read the record, and is told that the link waits.
+  Instead: bring the text to one spelling, in Unicode NFC, before you save the field and before you pass `endKey`; grant `read` on the end entity (`relationships.md`, "Links that name a record by its number").
+- **A record is linked twice through one relationship.**
+  Cause: one link was made by `end` and one by `endKey`. They are two links.
+  Instead: use one of the two in every workflow that writes the relationship.
+- **A list, a count or a chart of links also shows ended ones.**
+  Cause: a view, a metric and a tile read every link of the relationship. `find`, `recordRelationships` and an agent's `get_entity_context` leave ended links out unless they are asked for.
+  Instead: filter `link_ended_at` with `is_empty` (`relationships.md`, "Views and metrics of links").
+- **`build` refuses a trigger on links: `a link is ended, not deleted: use updated and link_ended_at`.**
+  Cause: `change_kind` is `deleted`, and a link is never deleted.
+  Instead: watch `updated` with a filter that `link_ended_at` changed and is not `null` (`relationships.md`, "A workflow that a link starts").
+- **`… keeps no records of its links, since a record keeps the name of its attribute … for itself`.**
+  Cause: an attribute has one of the taken names, such as `owner`, so nothing can list the links, count them or start on them. On the setup page the same shows as `RELATIONSHIP_ATTRIBUTE_RESERVED` or `RELATIONSHIP_LINKS_UNAVAILABLE`.
+  Instead: rename the attribute (`relationships.md`, "The file").
 - **A step that reads a file's text fails with `FILE_CONTENT_FAILED`.**
   Cause: the file has no text to read: an image, a scan with no text layer, an unsupported type, or more than
   1 MiB of text.
@@ -504,6 +527,15 @@ and what to write instead.
   Instead: group by `{ kind: "template", template: "{{ event.properties.channel_thread_id }}" }`. A message that
   arrives while a run answers then waits, and on a bound conversation its start is skipped as `already_answered`
   when that run's agent read it (`workflows.md`, "A conversation bound to a channel").
+- **A person answers a question with choices, and the workflow acts as if they had not.**
+  Cause: `trigger.choice` is empty unless a button was pressed. Words typed instead, and every channel that shows the
+  choices as a list (email, a relay, Messenger with a long label or a file), arrive in `trigger.text` alone. In a Slack
+  channel, words that do not mention the app start no run, and in one shared with another company nothing does. Or the
+  workflow waits for the answer in the run that asked: choices do not pause a run.
+  Instead: branch on `trigger.choice.key` at the start of the workflow the message starts, and read `trigger.text` on the
+  `otherwise` edge (`workflows.md`, "A question with choices"). Under a question with
+  choices that `to` posts in a Slack channel, AgentFlow says that an answer in words needs the mention; a posted
+  question without choices asks for it in its `text`.
 - **An Agent step on a bound conversation fails `AGENT_CONVERSATION_EMPTY` before calling the model.**
   Cause: the conversation the step read ends on a reply, which happens when a person's reply lands between the
   run's start and the Agent step's read, as a start skips only when every message was already answered.
@@ -555,6 +587,12 @@ and what to write instead.
   Instead: leave the comparison off; for an overdue count that is the answer. A bounded window on the same field
   (`this_month`) gives the comparison a length. `previous_year` over an open window means something only on a
   chart split by a date bucket: on a single number it counts the records overdue by more than a year.
+- **`a view of a relationship's links is a list: …`.**
+  Cause: a view of links has another `type` than `grid`, or a member in `config` other than `presets` and `summary`.
+  Instead: ship a list, or draw the links in the module (the UI module skill's `records-api.md`, "A record's links").
+- **A tile over a relationship's links is unavailable for a person who may open the dashboard.**
+  Cause: the person may read no record of the entity where the links start. Reading the end alone is not enough.
+  Instead: grant `read` on both entities (`relationships.md`, "Links on a dashboard").
 - **Nobody but the installer sees the dashboard, or its launcher entry.**
   Cause: a packaged dashboard installs private, and an entry is hidden from anyone who cannot open its target.
   Instead: tell installers to share the dashboard with the audience group after installing.
@@ -653,10 +691,12 @@ not have. A green build still does not prove the package installs. These are ref
 installed, so the first place they run is `deploy --sandbox`:
 
 - a view's role field of the wrong type (`group_by_field`, `date_field` and the others in `entities.md`);
-- a filter on a field that is not `filterable`;
+- a view's filter on a field set `"filterable": false`, or on a `file` that does not set it `true` (every other
+  type is filterable unless you say otherwise: `entities.md`, "Fields");
 - a `$bind` token that is not one AgentFlow knows, or one used with an operator it does not take;
 - a filter that hops through a reference to an entity outside the package;
 - a rule's fields and operators;
+- a formula's expression, which `lint` does not read either;
 - a constraint's `pattern` that is not a regular expression AgentFlow takes (ECMA-262, without lookaround or a
   backreference), and a checklist's columns: exactly one text column, `done_field` naming a boolean column, and no
   other column required;

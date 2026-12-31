@@ -48,8 +48,8 @@ install; nothing installs until you do. The page for it is <AGENTFLOW_URL>/guide
    with buttons: <which work, and the buttons>. A button decides nothing by itself: it opens a page where the person signs in
    and confirms <, or the task itself for <the steps with a form, documents, a signature or a page of the app>>. These emails
    start for everyone who gets that work, without anyone asking for them, once Email is on under Settings ->
-   Notifications. They show no record values until you turn on "Show record values in messages" there: <the fields it would
-   show>. You can change the subject, the intro and the button labels: Admin -> Apps, <app name>, Messages. Each person can
+   Notifications. They show no record values until you turn on "Show record values in messages" there: the record's name, and
+   <the fields it would show>. You can change the subject, the intro and the button labels: Admin -> Apps, <app name>, Messages. Each person can
    turn the emails off in their notification preferences.
    <If an agent declares chat_enabled:> People chat with <agent name> only while the organization's AI mode is on.
    No screen changes it: if the agent is not offered in chat, ask whoever runs the deployment to turn it on.

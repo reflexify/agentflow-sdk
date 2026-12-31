@@ -1,0 +1,30 @@
+{
+  "name": "Old relation",
+  "description": "What one document does to another, as the app kept it before it had links.",
+  "icon": "link",
+  "accent": "amber",
+  "access": "restricted",
+  "fields": [
+    "@obj:entity_field:relation/source",
+    "@obj:entity_field:relation/target",
+    "@obj:entity_field:relation/target_number",
+    "@obj:entity_field:relation/type",
+    "@obj:entity_field:relation/clause",
+    "@obj:entity_field:relation/quote",
+    "@obj:entity_field:relation/status",
+    "@obj:entity_field:relation/ended_at",
+    "@obj:entity_field:relation/link_id",
+    "@obj:entity_field:relation/move_problem",
+    "@obj:entity_field:relation/move_asked_at"
+  ],
+  "natural_key": [
+    {
+      "id": "by_link",
+      "name": "Link",
+      "fields": [
+        "link_id"
+      ]
+    }
+  ],
+  "create_form": "@obj:form:relation"
+}

@@ -1,4 +1,4 @@
-import { at, isObject, onlyMembers, refuse, translate } from "./core.js";
+import { at, isObject, linksReference, onlyMembers, refuse, refuseLinksInManifest, translate } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
 
 import { nearest } from "./suggest.js";
@@ -47,13 +47,15 @@ function entryOf(entry: unknown, hasUi: boolean, pointer: string): Record<string
   const where = at(pointer, "target");
   const target = entry.target;
   if (!isObject(target)) refuse(W, where, "must be an object");
-  onlyMembers(target, CONFIG_MEMBERS.launcher_target!, W, where);
   if (("module" in target) === ("object" in target)) refuse(W, where, "exactly one of module or object");
+  onlyMembers(target, CONFIG_MEMBERS.launcher_target!, W, where);
   let built: Record<string, unknown>;
   if ("module" in target) {
     if (!hasUi) refuse(W, at(where, "module"), "a module target needs the package's ui");
     built = { module: target.module };
   } else {
+    if (linksReference(target.object) !== undefined) refuse(W, at(where, "object"), "the launcher opens no relationship's links: show them on a dashboard, and open that");
+    refuseLinksInManifest(target.object, W, at(where, "object"));
     const object = translate(target.object, W, at(where, "object"));
     if (typeof object !== "string" || !OBJECT_TARGET.test(object)) {
       refuse(W, at(where, "object"), "must be a ${dashboard:key}, ${entity:key} or ${entity_view:entity/key}");

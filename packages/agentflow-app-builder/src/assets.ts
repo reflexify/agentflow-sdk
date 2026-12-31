@@ -1,6 +1,7 @@
 import path from "node:path";
-import { at, clip, isObject, onlyMembers, readEmbeddedText, readJson, refuse, translate, type ObjectEntry } from "./core.js";
+import { at, clip, isObject, linksReference, onlyMembers, readEmbeddedText, readJson, refuse, translate, type ObjectEntry } from "./core.js";
 import { CONFIG_MEMBERS } from "./members.js";
+import { listedRelationships } from "./agent-relationships.js";
 import { documentScopeOf } from "./document-scope.js";
 import { memoryReferences, memorySaveOf } from "./memory.js";
 
@@ -26,10 +27,20 @@ export function agentObject(configDir: string, key: string): ObjectEntry {
       "an agent of the package states the documents it searches in its own document_scope member, not in the profile: write { \"document_scope\": { \"sources\": [{ \"entity\": \"${entity:<key>}\", \"filters\": [...] }] } }",
     );
   }
+  const limited = isObject(rest.read_limit) && Array.isArray(rest.read_limit.entities) ? rest.read_limit.entities : [];
+  limited.forEach((entry: unknown, i: number) => {
+    if (isObject(entry) && linksReference(entry.entity) !== undefined) {
+      refuse(where, at(at("/read_limit/entities", i), "entity"), "a read_limit names entities and memory types, never a relationship: links are read through both ends, so list the two entities here and name the relationship in profile.relationships. An agent with a read_limit is never given a link as a record");
+    }
+  });
   if (rest.chat_enabled !== undefined && typeof rest.chat_enabled !== "boolean") {
     refuse(where, "/chat_enabled", "must be true or false: true offers the agent in chat");
   }
-  const body = translate(rest, where, "", { memorySave: memorySaveOf, document_scope: documentScopeOf }) as Record<string, unknown>;
+  const body = translate(rest, where, "", {
+    memorySave: memorySaveOf,
+    document_scope: documentScopeOf,
+    relationships: (value, file, pointer) => (pointer === "/profile/relationships" ? listedRelationships(value, file, pointer) : translate(value, file, pointer)),
+  }) as Record<string, unknown>;
   if (body.read_limit !== undefined) readLimit(body.read_limit, where);
   return [`agent:${key}`, body];
 }

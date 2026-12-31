@@ -5,6 +5,8 @@ import { CONFIG_MEMBERS } from "./members.js";
 import { nearest } from "./suggest.js";
 import { checkFilterRule } from "./view-filters.js";
 import { classifiedByUnit, entityInvariants, fieldOf, grantRecordScope, nameableKeysOf } from "./invariants.js";
+// The first platform month whose builds read an entity's record_page. An older build refuses the package.
+export const RECORD_PAGE_PLATFORM = "2028.03";
 const GRANT_KEY_LIMIT = 40;
 const GRANT_KEY = /^[a-z](?:[a-z0-9]|_(?!_))*$/;
 // The field types a business key may not name: computed (the platform sets them) or holding several values. Mirrors
@@ -396,7 +398,8 @@ function checkPresets(config, surface, pointer) {
         preset.rules.forEach((rule, j) => checkFilterRule(rule, surface, at(rulesAt, j)));
     });
 }
-export function viewBody(entityKey, view, file, where, pointer, sources = new Map()) {
+// `known` holds the fields a column may name, and null leaves the columns to the caller.
+export function viewBody(entityKey, view, file, where, pointer, sources = new Map(), known = nameableKeysOf(file)) {
     onlyMembers(view, CONFIG_MEMBERS.view, where, pointer);
     const stated = (member) => at(pointer, member);
     if (typeof view.key !== "string" || view.key === "")
@@ -417,12 +420,11 @@ export function viewBody(entityKey, view, file, where, pointer, sources = new Ma
     if ("columns" in view) {
         if (!Array.isArray(view.columns))
             refuse(where, stated("columns"), "must be an array");
-        const known = nameableKeysOf(file);
         view.columns.forEach((column, i) => {
             const columnAt = at(stated("columns"), i);
             if (typeof column !== "string")
                 refuse(where, columnAt, "must be a field key");
-            if (!known.has(column))
+            if (known && !known.has(column))
                 refuse(where, columnAt, `${clip(column)} is not a field of ${entityKey}`);
         });
         body.columns = view.columns;
@@ -711,6 +713,8 @@ export function entityObjects(configDir, entityKey, entities, params = new Map()
     if ("requires_unit_classification" in file && typeof file.requires_unit_classification !== "boolean") {
         refuse(where, "/requires_unit_classification", "true or false");
     }
+    if ("record_page" in file && typeof file.record_page !== "string")
+        refuse(where, "/record_page", "must be text");
     if (classifiedByUnit(file)) {
         file.fields.forEach((field, i) => {
             if (isObject(field) && field.key === "unit") {
@@ -766,6 +770,8 @@ export function entityObjects(configDir, entityKey, entities, params = new Map()
     }
     if ("requires_unit_classification" in file)
         entity.requires_unit_classification = file.requires_unit_classification;
+    if ("record_page" in file)
+        entity.record_page = translate(file.record_page, where, "/record_page");
     if (file.create_form)
         entity.create_form = `@obj:form:${entityKey}`;
     if (holdsConversationChannel(file))

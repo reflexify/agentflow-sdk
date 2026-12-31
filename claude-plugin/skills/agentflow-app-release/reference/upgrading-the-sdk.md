@@ -4,7 +4,7 @@ Move a project to a newer SDK release in this order:
 
 1. Change the tag in `package.json`: the builder's reference ends in `#sdk-vX.Y.Z&path:packages/agentflow-app-builder`
    (and the other `@reflexify/agentflow-*` references, if the project has them), to the same new tag. The reference
-   changes with the tag: `#sdk-v0.4.1&path:…` becomes `#sdk-v0.29.0&path:…`, and every `@reflexify/agentflow-*` entry in
+   changes with the tag: `#sdk-v0.4.1&path:…` becomes `#sdk-v0.30.0&path:…`, and every `@reflexify/agentflow-*` entry in
    `dependencies` and `devDependencies` names the same one.
 2. `pnpm install`
 3. `pnpm build`, which rewrites `package/` with the new builder.
@@ -55,6 +55,15 @@ the builder now reads line endings itself, from this release on:
   rewrites those objects once, and a `pnpm check` run before it would name them `PACKAGE_STALE`. Step 5 (`seal`) then
   gives another digest: treat it as that step does, deleting the file if the version never left your machine and raising
   `version` if it did.
+
+A project's own tools do not move with the SDK: the lockfile keeps the `vite`, `vitest`, `hono` and pnpm it was made
+with. `pnpm audit` names those with a published vulnerability. Set `packageManager` in `package.json` to
+`pnpm@12.30.1` (`12.4.1`, which older starters name, is one of them), then run `pnpm update`, which moves every
+package, those that others bring in too, to the newest version its range allows, and raises the ranges in
+`package.json` to match. Every starter so far names Vite 8, Vitest 5 and Hono 4, so this reaches their newest releases; a package you
+hold at an older major needs `pnpm update --latest <name>`. Run `pnpm audit` once more after it. Then build and test. In a project made before `sdk-v0.17.0`, the starter's own test of a path
+with an encoded newline (`test/app.test.ts`) then fails: the newer `hono` hands such a path to the app, so it is no longer
+a `404`. Take the test from a new starter, where it is "logs a path with an encoded newline still encoded, on one line".
 
 A project with no UI module (`init --no-ui`) has no `src/generated/app.ts` and keeps `test` as it is: the starter gives
 the file only to a project with a module, and `types --check` fails with `TYPES_STALE` when the file does not exist.

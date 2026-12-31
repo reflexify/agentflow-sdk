@@ -1,0 +1,1 @@
+{"version":3,"file":"agent-relationships.d.ts","sourceRoot":"","sources":["../src/agent-relationships.ts"],"names":[],"mappings":"AAIA,eAAO,MAAM,4BAA4B,YAAY,CAAC;AAMtD,wBAAgB,mBAAmB,CAAC,KAAK,EAAE,OAAO,EAAE,KAAK,EAAE,MAAM,EAAE,OAAO,EAAE,MAAM,GAAG,MAAM,EAAE,CAgB5F;AAKD,wBAAgB,wBAAwB,CAAC,OAAO,EAAE,SAAS,CAAC,SAAS,CAAC,MAAM,EAAE,OAAO,CAAC,CAAC,EAAE,GAAG,OAAO,CAWlG"}

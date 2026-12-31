@@ -1,0 +1,820 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Carry a relation",
+  "description": "Brings the link of one old relation to what the relation says now.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "entity",
+            "entityId": "@obj:entity:relation",
+            "arity": "single"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "spell",
+      "name": "Bring the number and the clause to one spelling",
+      "node_type": "code",
+      "parameters": {
+        "id": "spell",
+        "label": "Bring the number and the clause to one spelling",
+        "language": "javascript",
+        "source": "// The one spelling of a number or a clause: NFC, one case, single spaces, none at the ends.\nfunction spell(text) {\n  return String(text ?? \"\").normalize(\"NFC\").toUpperCase().normalize(\"NFC\").replace(/\\s+/g, \" \").trim();\n}\n\nfunction main(inputs) {\n  if (\"number\" in inputs) return { key: spell(inputs.number) };\n  if (\"texts\" in inputs) return { keys: inputs.texts.map(spell) };\n\n  const own = \"own_number\" in inputs ? spell(inputs.own_number) : \"\";\n  const given = \"citations\" in inputs ? inputs.citations : [];\n  const kept = new Map();\n  for (const citation of given ?? []) {\n    const number = spell(citation.number);\n    if (number === \"\" || number === own) continue;\n    // No clause is null: an empty text would be a value of its own in the relation's identity.\n    const clause = spell(citation.clause) || null;\n    const quote = String(citation.quote ?? \"\").trim() || null;\n    const same = JSON.stringify([number, citation.type, clause]);\n    if (!kept.has(same)) kept.set(same, { number, type: citation.type, clause, quote });\n  }\n  return { citations: [...kept.values()] };\n}\n",
+        "inputs": [
+          {
+            "name": "texts",
+            "kind": "template",
+            "value": "{{ [subject.record.target_number, subject.record.clause] }}"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "keys"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "target",
+      "name": "Read the target",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "target",
+        "label": "Read the target",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [
+          {
+            "field": "id",
+            "op": "eq",
+            "value": {
+              "kind": "reference",
+              "value": "subject.record.target"
+            }
+          }
+        ],
+        "limit": 1,
+        "fields": [
+          "number_key"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "links",
+      "name": "Find its link",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "links",
+        "label": "Find its link",
+        "operation": "find",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "template",
+          "value": "{{ [subject.record.link_id] | select | list }}"
+        },
+        "ended": "include",
+        "limit": 1
+      },
+      "settings": {
+        "error_handling": {
+          "strategy": "continue"
+        }
+      }
+    },
+    {
+      "id": "plan",
+      "name": "What does it need?",
+      "node_type": "code",
+      "parameters": {
+        "id": "plan",
+        "label": "What does it need?",
+        "language": "javascript",
+        "source": "// What one old relation needs, so that its link says what it says now. The later steps read only this answer.\nconst TYPES = [\"amends\", \"replaces\", \"revokes\", \"refers_to\"];\nconst STATUSES = [\"pending\", \"approved\", \"refused\"];\n\nfunction main(inputs) {\n  const relation = inputs.relation;\n  // An ended relation needs a link only to end it, and an empty text is no value of a link.\n  const [number, clause] = inputs.keys;\n  const attributes = { type: relation.type ?? null, clause: clause || null, quote: relation.quote || null, status: relation.status ?? null };\n  const link = inputs.links?.[0] ?? null;\n  const live = link !== null && !link.endedAt;\n  const answer = (action, more) => ({ action, version: relation.metadata.version, link: link?.id ?? null, start: relation.source ?? null, key: null, attributes, problem: null, ...more });\n  const tell = (problem) => answer(\"tell\", { problem: `${problem} Then set \"Move asked at\" to now.` });\n\n  // No list is a look that failed. An installed app's run may not read on from a failed step, so a text from here would not arrive.\n  if (relation.link_id && !inputs.links) return answer(\"unknown\");\n  if (relation.link_id && link === null) {\n    return tell('The link in \"Link\" cannot be found: one of its documents may be in the trash. Restore it, or empty \"Link\".');\n  }\n  if (relation.ended_at) return answer(live ? \"end\" : \"nothing\");\n\n  const target = relation.target ? inputs.targets.find(({ id }) => id === relation.target) : null;\n  if (relation.target && !target) return tell(\"The target cannot be found: it may be in the trash. Restore it, or choose another.\");\n  const key = target ? target.number_key : number;\n  if (!key) {\n    return tell(target\n      ? \"The target has no number in one spelling. Give that document one.\"\n      : \"This relation names no document. Give it a target or a target number.\");\n  }\n  if (!relation.source) return tell(\"This relation has no document that it comes from. Give it one.\");\n  if (!TYPES.includes(relation.type)) return tell(`The new relation has no type \"${relation.type ?? \"\"}\". Choose one of ${TYPES.join(\", \")}.`);\n  if (!STATUSES.includes(relation.status)) return tell(`The new relation has no status \"${relation.status ?? \"\"}\". Choose one of ${STATUSES.join(\", \")}.`);\n\n  if (!live) return answer(\"create\", { key });\n  if (link.startRecordId !== relation.source || link.endKey !== key) return answer(\"replace\", { key });\n  const same = Object.entries(attributes).every(([name, value]) => (link.attributes[name] ?? null) === value);\n  return answer(same ? \"nothing\" : \"update\", { key });\n}\n",
+        "inputs": [
+          {
+            "name": "relation",
+            "kind": "reference",
+            "value": "subject.record"
+          },
+          {
+            "name": "keys",
+            "kind": "reference",
+            "value": "nodes.spell.output.keys"
+          },
+          {
+            "name": "targets",
+            "kind": "reference",
+            "value": "nodes.target.output.records"
+          },
+          {
+            "name": "links",
+            "kind": "reference",
+            "value": "nodes.links.output.links"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "create",
+                "replace",
+                "update",
+                "end",
+                "tell",
+                "nothing",
+                "unknown"
+              ]
+            },
+            "version": {
+              "type": "integer"
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "start": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "problem": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "attributes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "clause": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "quote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "clause",
+                "quote",
+                "status"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "version",
+            "link",
+            "start",
+            "key",
+            "problem",
+            "attributes"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "which",
+      "name": "Do it",
+      "node_type": "decision",
+      "parameters": {
+        "id": "which",
+        "label": "Do it",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_create"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "create"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_replace"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "replace"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_update"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "update"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_end"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "end"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_tell"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "tell"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_nothing"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.plan.output.action"
+                },
+                "nothing"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_unknown"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "drop",
+      "name": "End the link that names another document",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "drop",
+        "label": "End the link that names another document",
+        "operation": "retire",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "nodes.plan.output.link"
+        }
+      },
+      "settings": {
+        "error_handling": {
+          "strategy": "continue"
+        }
+      }
+    },
+    {
+      "id": "dropped",
+      "name": "Did it end?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "dropped",
+        "label": "Did it end?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_dropped"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "nodes.drop.output.relationshipId"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_not_dropped"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "make",
+      "name": "Make the link",
+      "node_type": "call_workflow",
+      "parameters": {
+        "id": "make",
+        "label": "Make the link",
+        "workflowId": "@obj:workflow:make_link",
+        "inputBindings": [
+          {
+            "target": "relations",
+            "kind": "template",
+            "value": "{{ [subject.record_id] }}"
+          },
+          {
+            "target": "version",
+            "kind": "reference",
+            "value": "nodes.plan.output.version"
+          },
+          {
+            "target": "start",
+            "kind": "reference",
+            "value": "nodes.plan.output.start"
+          },
+          {
+            "target": "key",
+            "kind": "reference",
+            "value": "nodes.plan.output.key"
+          },
+          {
+            "target": "type",
+            "kind": "reference",
+            "value": "nodes.plan.output.attributes.type"
+          },
+          {
+            "target": "clause",
+            "kind": "reference",
+            "value": "nodes.plan.output.attributes.clause"
+          },
+          {
+            "target": "quote",
+            "kind": "reference",
+            "value": "nodes.plan.output.attributes.quote"
+          },
+          {
+            "target": "status",
+            "kind": "reference",
+            "value": "nodes.plan.output.attributes.status"
+          }
+        ]
+      },
+      "settings": {
+        "error_handling": {
+          "strategy": "continue"
+        }
+      }
+    },
+    {
+      "id": "made",
+      "name": "Is there a link?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "made",
+        "label": "Is there a link?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_made"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "nodes.make.output.link"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_not_made"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "change",
+      "name": "Change the link",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "change",
+        "label": "Change the link",
+        "operation": "update",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "nodes.plan.output.link"
+        },
+        "attributes": [
+          {
+            "attribute": "type",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.plan.output.attributes.type"
+            }
+          },
+          {
+            "attribute": "clause",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.plan.output.attributes.clause"
+            }
+          },
+          {
+            "attribute": "quote",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.plan.output.attributes.quote"
+            }
+          },
+          {
+            "attribute": "status",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.plan.output.attributes.status"
+            }
+          }
+        ]
+      },
+      "settings": {
+        "error_handling": {
+          "strategy": "continue"
+        }
+      }
+    },
+    {
+      "id": "changed",
+      "name": "Was it changed?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "changed",
+        "label": "Was it changed?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_changed"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "nodes.change.output.relationshipId"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_not_changed"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "retire",
+      "name": "End the link",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "retire",
+        "label": "End the link",
+        "operation": "retire",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "nodes.plan.output.link"
+        }
+      },
+      "settings": {
+        "error_handling": {
+          "strategy": "continue"
+        }
+      }
+    },
+    {
+      "id": "retired",
+      "name": "Did the link end?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "retired",
+        "label": "Did the link end?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_retired"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "nodes.retire.output.relationshipId"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_not_retired"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "clear",
+      "name": "Empty the problem",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "clear",
+        "label": "Empty the problem",
+        "operation": "update",
+        "entityId": "@obj:entity:relation",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "subject.record_id"
+        },
+        "body": [
+          {
+            "field": "move_problem",
+            "kind": "literal",
+            "valueJson": null
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "tell",
+      "name": "Say what is missing",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "tell",
+        "label": "Say what is missing",
+        "operation": "update",
+        "entityId": "@obj:entity:relation",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "subject.record_id"
+        },
+        "body": [
+          {
+            "field": "move_problem",
+            "kind": "reference",
+            "value": "nodes.plan.output.problem"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "refused",
+      "name": "Say that a step was refused",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "refused",
+        "label": "Say that a step was refused",
+        "operation": "update",
+        "entityId": "@obj:entity:relation",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "subject.record_id"
+        },
+        "body": [
+          {
+            "field": "move_problem",
+            "kind": "literal",
+            "value": "A step of the move was refused. Another relation may say the same: end one of the two. \"Link\" may hold something that is no id: empty it. The last runs of \"Carry a relation\" and \"Make a link\" on this record say which step it was. Do not retry a run: set \"Move asked at\" to now."
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "spell"
+    },
+    {
+      "id": "e_target",
+      "from": "spell",
+      "to": "target"
+    },
+    {
+      "id": "e_links",
+      "from": "target",
+      "to": "links"
+    },
+    {
+      "id": "e_plan",
+      "from": "links",
+      "to": "plan"
+    },
+    {
+      "id": "e_which",
+      "from": "plan",
+      "to": "which"
+    },
+    {
+      "id": "e_create",
+      "from": "which",
+      "to": "make"
+    },
+    {
+      "id": "e_replace",
+      "from": "which",
+      "to": "drop"
+    },
+    {
+      "id": "e_update",
+      "from": "which",
+      "to": "change"
+    },
+    {
+      "id": "e_end",
+      "from": "which",
+      "to": "retire"
+    },
+    {
+      "id": "e_tell",
+      "from": "which",
+      "to": "tell"
+    },
+    {
+      "id": "e_nothing",
+      "from": "which",
+      "to": "clear"
+    },
+    {
+      "id": "e_unknown",
+      "from": "which",
+      "to": "refused"
+    },
+    {
+      "id": "e_drop",
+      "from": "drop",
+      "to": "dropped"
+    },
+    {
+      "id": "e_dropped",
+      "from": "dropped",
+      "to": "make"
+    },
+    {
+      "id": "e_not_dropped",
+      "from": "dropped",
+      "to": "refused"
+    },
+    {
+      "id": "e_make",
+      "from": "make",
+      "to": "made"
+    },
+    {
+      "id": "e_made",
+      "from": "made",
+      "to": "done"
+    },
+    {
+      "id": "e_not_made",
+      "from": "made",
+      "to": "refused"
+    },
+    {
+      "id": "e_change",
+      "from": "change",
+      "to": "changed"
+    },
+    {
+      "id": "e_changed",
+      "from": "changed",
+      "to": "clear"
+    },
+    {
+      "id": "e_not_changed",
+      "from": "changed",
+      "to": "refused"
+    },
+    {
+      "id": "e_retire",
+      "from": "retire",
+      "to": "retired"
+    },
+    {
+      "id": "e_retired",
+      "from": "retired",
+      "to": "clear"
+    },
+    {
+      "id": "e_not_retired",
+      "from": "retired",
+      "to": "refused"
+    },
+    {
+      "id": "e_cleared",
+      "from": "clear",
+      "to": "done"
+    },
+    {
+      "id": "e_told",
+      "from": "tell",
+      "to": "done"
+    },
+    {
+      "id": "e_refused",
+      "from": "refused",
+      "to": "done"
+    }
+  ]
+}

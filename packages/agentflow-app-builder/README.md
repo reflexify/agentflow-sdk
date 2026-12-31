@@ -13,7 +13,7 @@ dashboards, document templates and workflows in a form that is pleasant to edit 
 name. The builder resolves those names, checks what it can, and writes the files the platform installs.
 It also seals a built package into a signed `.afpkg` with a key you make yourself, checks `package/` against an AgentFlow deployment, and deploys the sealed file there.
 
-**Status.** Version 0.29.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
+**Status.** Version 0.30.0. It reads `configVersion` 1 and writes package `formatVersion` 1. The format is
 documented below and may still change before the owner calls it stable; the stability policy says how a
 change is announced:
 
@@ -33,7 +33,7 @@ The package's `bin` is `agentflow-app`. Run it from a project with `pnpm exec ag
 repository's release tag:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme
 ```
 
@@ -57,8 +57,8 @@ pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/age
 | `sandbox open --as <handle>` | Opens your browser signed in as one of the sandbox's people. It never prints the sign-in link (good once, for 5 minutes) and fails with `SANDBOX_OPEN_FAILED` where no browser can start. |
 | `sandbox mail-in --connection <key> --file <message.json>` | Delivers the message in the file (`from`, `to`, `subject`, and optionally `cc`, `text`, `html` and `headers`) to the sandbox's `loopback` connection `<key>` as received mail, which starts the app's `message.received` workflows on that connection. Prints `recorded`, or `discarded (auto_submitted)` for a message carrying `Auto-Submitted`; `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox mail-out --connection <key>` | Lists what the sandbox's `loopback` connection `<key>` sent, newest first, one line each (time, recipient, subject, Message-ID); `--json` gives `{ "sends": [...] }`, never with blind copies. |
-| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--file <path>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--to <address>` (the business address it was sent to), `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a `chat` connection it writes `--text`, one `--file` or both as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--to` and `--verified-phone` are refused. `--capture` sends the picture `--file` names as a captured screen, taken on the page `--page` names (`/` when absent) of the site's `--release`; a second `--file`, `--capture` without a picture, and `--page` or `--release` without `--capture` are refused (`USAGE`). AgentFlow judges the file, and its `VISITOR_FILE…` code is printed. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
-| `sandbox message-out --connection <key>` | Lists what the app's Message steps sent on the sandbox's `loopback` connection `<key>` with a channel, newest first, one line each (time, thread, the recipient when the step named one rather than replying, the text on one line); `--json` gives `{ "sends": [{ "outbound_id", "sent_at", "thread_id", "channel", "to", "text", "attachment_ids", "instance_id" }] }`. On a `chat` connection it prints the chats `message-in` opened, or the one `--thread-key` names, oldest first, and `--follow` prints that thread's stream (`default` when absent) until the chat closes (the release skill's `sandbox-testing.md`). |
+| `sandbox message-in --connection <key> [--thread-key <key>] [--text <text>] [--file <path>] [--choice <message id>:<key>] [--verified-email <address>]` | On a `loopback` connection with a channel, it also takes `--from <sender>`, `--to <address>` (the business address it was sent to), `--verified-phone <number>` and `--file <path>` (one per attachment), delivers the message on the thread `--thread-key` names (the sender's own when absent) and prints `recorded <event id> on thread <thread id>`. On a channel of a chat app, such as `slack`, `--place <direct\|channel>`, `--place-id <id>` and `--sender-kind <member\|guest>` say where it is written and by whom, `--linked-user <user id>` links the sender's account to that person of the sandbox, which verifies them, and `--no-linked-user` removes the link; `--verified-email` and `--verified-phone` are refused there (`VALIDATION_ERROR`). `--choice` presses one of the choices `message-out` prints, in place of `--text` and `--file`: on the question's own thread, so with no `--thread-key`, or on a `chat` connection in the chat of the thread key. On a `chat` connection it writes `--text`, one `--file` or both as a website visitor, in the chat this folder keeps for the thread key (`default` when absent), opening one first when it has none or it ended; `--verified-email` signs the visitor in with that address as the site would, and `--from`, `--to`, `--verified-phone`, `--place`, `--place-id`, `--sender-kind`, `--linked-user` and `--no-linked-user` are refused. `--capture` sends the picture `--file` names as a captured screen, taken on the page `--page` names (`/` when absent) of the site's `--release`; a second `--file`, `--capture` without a picture, and `--page` or `--release` without `--capture` are refused (`USAGE`). AgentFlow judges the file, and its `VISITOR_FILE…` code is printed. Which kind the connection is comes from `.agentflow/sandbox.json`, so it first refuses a flag `message-in` never takes and a missing `--connection` (`USAGE`, exit `2`), then a missing state file (`SANDBOX_STATE_MISSING`), and only then the flags of one kind. |
+| `sandbox message-out --connection <key>` | Lists what the app's Message steps sent on the sandbox's `loopback` connection `<key>` with a channel, newest first, one line each (time, thread, the recipient when the step named one rather than replying, the text on one line, and each choice it offers as `--choice` takes it); `--json` gives `{ "sends": [{ "outbound_id", "sent_at", "thread_id", "channel", "to", "text", "choices", "attachment_ids", "instance_id" }] }`. On a `chat` connection it prints the chats `message-in` opened, or the one `--thread-key` names, oldest first, and `--follow` prints that thread's stream (`default` when absent) until the chat closes (the release skill's `sandbox-testing.md`). |
 | `sandbox records-in --connection <key> --stream <stream> --file <records.json>` | Records the file's canonical ERP records on the sandbox's `sandbox_erp` connection `<key>` as an ERP read of `<stream>` would (`company`, `currency`, `uom`, `tax_code`, `vendor`, `item`, `purchase_order`, `goods_receipt` or `vendor_bill`), so erp-core's sources and the app's triggers read them. The file is a list of records, or `{ "stream", "records" }` (then `--stream` may be left out). A record's key defaults to its `company_erp_id` (or `""`) and `erp_id`, its stamp to its `source_changed_at`; an entry `{ "key", "stamp", "record" }` or `{ "key", "stamp", "deleted": true }` gives them. It sends at most 500 records, and under 2 MiB, per request, and prints one line each (`records 1-500: recorded 499, 1 already there`); the same record with the same stamp records nothing. `SANDBOX_NOT_LIVE` once the sandbox is gone. |
 | `sandbox records-out --connection <key>` | Lists the bills apps wrote to the sandbox's `sandbox_erp` connection `<key>`, oldest first, one line each (time, object, `external_ref`, `erp_id`); `--json` gives `{ "writes": [{ "object_type", "external_ref", "erp_id", "written_at", "record" }] }`, where `record.status` is `draft` until `record-status` sets another. |
 | `sandbox record-status --connection <key> --external-ref <ref> --status <status>` | Sets the status the bill written under `<ref>` reads back with: `draft`, `posted` or `cancelled`. Prints `<ref> reads back <status>`; `--json` gives the bill as `records-out` lists it. `NOT_FOUND` when no bill was written under `<ref>`. |
@@ -245,7 +245,7 @@ config/
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work
   entity_extensions/<key>.json  one file per extension: fields added to an entity another package owns
   entity_sources/<key>.json  one file per source that fills records of an entity another package owns
-  relationships/<key>.json  one file per relationship between two entities
+  relationships/<key>.json  one file per relationship between two entities, with the views and metrics of its links
   memory_types/<key>.json   one file per memory type
   memory_relationships/<key>.json  one file per memory relationship
   agents/<key>.json         one file per agent
@@ -299,7 +299,10 @@ is replaced by the platform's sentinel for it:
 | `${document_template:approval_letter}` | a document template file's key | `@obj:document_template:approval_letter` |
 | `${entity_view:task/open}` | a view of an entity of the package, as `entity/view` | `@obj:entity_view:task/open` |
 | `${entity_metric:task/open_count}` | a metric of an entity of the package, as `entity/metric` | `@obj:entity_metric:task/open_count` |
-| `${relationship:case_contact}` | a relationship file's key, only in a relationship step's `relationshipTypeKey` | `@obj.key:relationship:case_contact` |
+| `${relationship:case_contact}` | a relationship file's key, in a relationship step's `relationshipTypeKey` and in the `relationships` an agent or an Agent step lists | `@obj.key:relationship:case_contact` |
+| `${relationship:case_contact}` | the links of that relationship, as the `entity_id` of a tile, of the target a tile looks up (`transform.target`) or of a trigger, and the subject of a Start step | `@obj:relationship:case_contact` |
+| `${entity_view:relationship.case_contact/all}` | a view of a relationship's links, only in a list tile over them | `@obj:entity_view:relationship.case_contact/all` |
+| `${entity_metric:relationship.case_contact/live}` | a metric of a relationship's links, only in the summary of a view of them | `@obj:entity_metric:relationship.case_contact/live` |
 | `${dep:rfx/erp-core#entity:vendor}` | an entity another package exports, which `requires.packages` names | `@dep:rfx/erp-core#entity:vendor` |
 | `${app_permission:invoice_approve}` | a permission of the package, by id | `@obj:app_permission:invoice_approve` |
 | `${app_permission.key:invoice_approve}` | a permission of the package, by key, inside a visibility rule | `@obj.key:app_permission:invoice_approve` |
@@ -393,6 +396,7 @@ with a location (`entities/note.json#/views: an array of views`), as is `access.
 | `stage_model` | Stage gates on a status field (below). |
 | `work` | Work contracts: lifecycle, assignable, work surface, deadline (below). |
 | `requires_unit_classification` | `true` files each record in one of the organization's units. AgentFlow then adds a read-only `unit` field, which views, rules and stage moves may name and nothing of the package writes: the build refuses a field of your own keyed `unit`, a `seed` on the entity, a create form that binds `unit` and an Entity Record step whose body does. Grants may then use the unit scopes (below), and `create` and `upsert` take a `destinationUnit` (the workflow helpers). Anything but a boolean is refused. |
+| `record_page` | The page of the package's module this entity's records open at, such as `/items/{{ record_id }}`. It needs the package's `ui`, but no `work`. It follows the path rule of `work.module_page`: starts with `/`, `{{ record_id }}` at most once and no other placeholder, no `//`, no `\` and no `.` or `..` segment, and at most 200 characters once the id is filled in. Raises `minPlatformVersion` to `RECORD_PAGE_PLATFORM` (`2028.03`). |
 
 ```json
 {
@@ -858,14 +862,25 @@ update, retire and find; it becomes `relationship:<key>`, after the entities. Th
 `display_name`, `start_entity` and `end_entity` (`${entity:<key>}` or `${dep:…}`, never Users, Groups or Units),
 `cardinality` (`{ ends_per_start, starts_per_end }`, each `{ minimum, maximum }`, `maximum` `null` or left out for no limit), and
 optionally `description`, `allow_self_reference` (`false` when left out; `true` when both ends are one entity),
-`attribute_schema`, `identity` and `deprecated`. `identity` lists the attributes that tell two links between the same
+`attribute_schema`, `identity`, `end_match` and `deprecated`. `identity` lists the attributes that tell two links between the same
 records apart, such as `["kind", "clause"]`: at most 8, each once, each text, one option, a boolean or a date. Leave it
 out and two records have at most one live link. An upgrade cannot change it, so decide it before the first release. A
 step that updates or retires a link of a relationship with an `identity` names it with `link`, never by its two ends.
+`end_match` names the fields of one `natural_key` of the end entity, `{ "field": "number" }` or `{ "fields": [...] }`: text,
+enum and date fields, none of them secured. A step may then name the end by that value, before a record has it. A
+release may add it, and never change or drop it.
 The build checks the attribute schema as AgentFlow does, and that each step binds only declared attributes and, on a
-create or an update between two records, every required one. `identity`, and a step's `find` or `link`, need platform
+create or an update between two records, every required one. `identity`, `end_match`, and a step's `find`, `link` or `endKey` need platform
 `2028.03` (`RELATIONSHIP_FIND_PLATFORM`), which the build raises `minPlatformVersion` to. A reference field makes its own
-relationship and needs no file. The authoring skill's `reference/relationships.md` says when to use one, and what an
+relationship and needs no file.
+
+`views` and `metrics` (optional) are over the relationship's links, in the form an entity's file has, and become
+`entity_view:relationship.<key>/<view>` and `entity_metric:relationship.<key>/<metric>`. A view of links is a `grid` whose
+`config` holds `presets` and `summary` only. The fields are `link_start`, `link_end`, `link_end_key` and `link_waiting` (with an
+`end_match`), the attributes, `link_ended_at` and the fields every record has. These two, and a tile, a trigger or a Start step
+over the links, need platform `2028.03` (`RELATIONSHIP_LINKS_PLATFORM`), which the build raises `minPlatformVersion` to.
+
+The authoring skill's `reference/relationships.md` says when to use one, and what an
 upgrade and an undo refuse.
 
 ## Memory types
@@ -1193,16 +1208,17 @@ above; these only save typing.
   what publish refuses: an empty `url` or `source`, a `get` or `upsert` with no `identityField`, an `upsert` that
   maps no value to it, a `captureTo` outside `vars.` and `input.`, and an inline `delivery` on a read. They also
   refuse any `delivery` on a read and an `operator` outside a `search`, which AgentFlow would ignore.
-  `relationship(id, name, key, operation, { start, end, attributes?, expectedUpdatedAt?, idempotencyKey?, captureTo? }, settings?)` creates, updates or retires the
+  `relationship(id, name, key, operation, { start, end | endKey, attributes?, expectedUpdatedAt?, idempotencyKey?, captureTo? }, settings?)` creates, updates or retires the
   relationship `key` of `relationships/` between two records; `start` and `end` are context paths or bindings, and
   `attributes` an object of attribute key to binding. A retire takes no attributes. An update and a retire take
   `{ link, … }` in place of `start` and `end`, the id of one link; an update by `link` changes only the attributes it
-  binds. `relationship(id, name, key, "find", { start?, end?, link?, where?, ended?, sort?, dir?, limit?, captureTo? }, settings?)`
-  reads links and writes nothing: it names at least one of `start`, `end` and `link`, each one id or a list of ids.
+  binds. On a relationship with `end_match` a create takes `endKey` in place of `end`: a binding, or `{ field: binding }`
+  for a key of several fields. `relationship(id, name, key, "find", { start?, end? | endKey?, link?, where?, ended?, sort?, dir?, limit?, captureTo? }, settings?)`
+  reads links and writes nothing: it names at least one of `start`, `end` (or `endKey`) and `link`, each id one or a list.
   `where` is a list of `flt(attribute, operator, binding)`, all of which a link meets; `ended` is `"exclude"` (the
   default), `"include"` or `"only"`; `sort` is `"updated_at"` (the default), `"created_at"` or an attribute; `limit` is
   1 to 5000, 10 when left out. Its output is `links`, `returnedCount` and `total`, which counts every link that matches.
-  `message(id, name, { connection, channelThread?, conversation?, draft?, answers?, to?, text?, attachments?, typing?, cc?, subject?, replyTo?, channel? })`
+  `message(id, name, { connection, channelThread?, conversation?, draft?, answers?, to?, text?, choices?, attachments?, typing?, cc?, subject?, replyTo?, channel? })`
   sends one message through the messaging connection the `connection_ref` parameter `connection` names: a reply on
   `channelThread` (a template, such as `"{{ trigger.channel_thread_id }}"`), a reply on `conversation`, a record of a
   conversation bound to a channel (such as `"{{ subject.record_id }}"`), or, with no thread yet, a message to `to`.
@@ -1215,6 +1231,11 @@ above; these only save typing.
   `thread`, refused beside `thread`, in a For Each body and under a Start with no subject entity. Each raises
   `minPlatformVersion` to `CONVERSATION_CHANNEL_PLATFORM` (`2028.02`, `holdsConversationReply`); the build refuses a parameter whose category is not `messaging` (or that declares none) and raises
   `minPlatformVersion` to `MESSAGE_PLATFORM` (`2027.08`) for a package with a Message step.
+  `choices` is a list of up to five `{ key?, label }`, the short answers `text` offers. `message()` and the build refuse
+  what publish refuses (`message.choices_invalid`): more than five, a label that shows nothing or is written out over 40
+  characters, two equal keys (a choice without a key has its label as one), no `text`, and a `draft` beside them. They
+  also refuse a member other than those two and a value that is not a string. An empty list is left out. Choices raise
+  `minPlatformVersion` to `MESSAGE_CHOICES_PLATFORM` (`2028.03`, `holdsMessageChoices`), at any For Each depth.
   A `messaging` parameter may be bound to an email connection, so the step sends email too. On email it reads `cc`
   (a template rendering addresses split on `,` and `;`, beside the thread's own participants), `subject` (a template,
   the subject of an email that `to` opens; a reply's subject is its thread's), `replyTo` (a template rendering one
@@ -1245,7 +1266,9 @@ above; these only save typing.
   anything but `true`, and raises `minPlatformVersion` to `CONNECTION_SET_PLATFORM` (`2028.02`) for a package that
   declares one (`usesConnectionSet`). In `sandbox.json` it takes a list of `@connection:<key>`.
   An Agent step written with `node(id, name, "agent", { …, toolSettings })` that sets a non-empty `toolSettings`
-  raises `minPlatformVersion` to `TOOL_SETTINGS_PLATFORM` (`2027.08`), at any For Each depth (`holdsToolSettings`).
+  raises `minPlatformVersion` to `TOOL_SETTINGS_PLATFORM` (`2027.08`), at any For Each depth (`holdsToolSettings`), and to
+  `PRIVATE_SENDER_PLATFORM` (`2028.03`) when a tool there `requires: "private_sender"` (`holdsPrivateSender`)
+  or a workflow reads `workflow.sender.place` (`readsSenderPlace`).
   One that sets `knowledge` or `memory.searchTool` raises it to `KNOWLEDGE_RECALL_PLATFORM` (`2027.08`), at any For
   Each depth (`holdsKnowledgeRecall`). One that lists files to send, `attachments`, raises it to
   `AGENT_FILES_PLATFORM` (`2028.03`), at any For Each depth (`holdsAgentFiles`). The build refuses an entry
@@ -1305,8 +1328,8 @@ The three it writes, and `exports`:
 Each object is written to `objects/<kind>/<name>.json`, where `<name>` is the key without its kind, with `/`
 written `__` (`entity_field:task/title` is `objects/entity_field/task__title.json`). Files are JSON with two
 spaces of indentation and a final newline. An entity's own object lists its fields as sentinels and carries
-its `access` mode, `natural_key`, `display_field`, `create_form`, `conversation`, `rules`, `stage_model` and
-`work` when the file has them.
+its `access` mode, `natural_key`, `display_field`, `create_form`, `conversation`, `rules`, `stage_model`, `work`,
+`record_page` and `requires_unit_classification` when the file has them.
 
 A key that two objects share, or two grants that share a key, is an error (`entity:task is built twice`).
 
@@ -1453,7 +1476,7 @@ builds the same package, so you can continue as code.
   - each entity, with its fields, views, metrics, create form and grants, becomes `config/entities/<key>.json`;
     agents, skills, dashboards and document templates become `config/agents/<key>.json`,
     `config/skills/<key>.SKILL.md`, `config/dashboards/<key>.json` and `config/document_templates/<key>.json`;
-    relationships become `config/relationships/<key>.json`; memory types and relationships become `config/memory_types/<key>.json` and
+    relationships, with the views and metrics of their links, become `config/relationships/<key>.json`; memory types and relationships become `config/memory_types/<key>.json` and
     `config/memory_relationships/<key>.json` (definitions only: a draft carries no memory); app permissions
     become `config/app_permissions/<key>.json`, and `suggestedRoles` and `audiencePermissions` name them
     `${app_permission:<key>}`;
@@ -1546,6 +1569,7 @@ The file holds:
   `enum` is the union of its values and `multi_select` an array of them; `reference_list` is `string[]`; a
   `formula` is its result type; an `auto_number` is `string` with `auto_number_format` and `number` without;
   `file`, `list` and a type the builder does not know are `unknown`.
+- `LinkFields`, the fields of each relationship's links in the same way, only for a package that has a relationship.
 - `WorkflowInputs`, what starting each workflow takes, from its `inputSchema`: `Record<string, never>`
   without one. Types, `enum`, `const`, arrays, objects (`required`, `additionalProperties`), lists of types,
   `anyOf` and `oneOf` are followed; anything else, `$ref` included, is `unknown`.

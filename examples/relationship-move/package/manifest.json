@@ -1,0 +1,248 @@
+{
+  "formatVersion": 1,
+  "id": "acme/relationship-move",
+  "version": "0.1.0",
+  "name": "Relationship move",
+  "summary": "Moves the relations that an app keeps as records of its own into links, while people go on working.",
+  "publisher": {
+    "name": "Acme",
+    "contact": "apps@acme.example",
+    "support": "https://acme.example/support"
+  },
+  "license": "Proprietary",
+  "dataHandling": {
+    "purpose": "Recording documents and how they change each other",
+    "storage": "In the organization's AgentFlow",
+    "retention": "As long as the organization keeps its documents",
+    "privacy": "https://acme.example/privacy",
+    "recipients": []
+  },
+  "changelog": "First release: the old relations, the links that take their place, and the workflows that number the documents, move the relations and compare the two.",
+  "contentLocale": "en",
+  "minPlatformVersion": "2028.03",
+  "requires": {
+    "platformCapabilities": [],
+    "entities": [],
+    "permissions": [
+      {
+        "group": "@param:support_group_id",
+        "permissions": [
+          "entity.read",
+          "entity.list",
+          "entity.write"
+        ]
+      }
+    ]
+  },
+  "exports": [],
+  "parameters": [
+    {
+      "key": "support_group_id",
+      "type": "group_ref",
+      "required": true,
+      "label": "Document team",
+      "help": "Everyone who files documents and relations, and the automation principal: the move reads every document and relation through this group's grant. Give its members a role with entity.read, entity.list and entity.write: a role does not come from a group."
+    },
+    {
+      "key": "automation_group_id",
+      "type": "group_ref",
+      "required": true,
+      "label": "Automation group",
+      "help": "A group that holds the automation principal and nobody else. It may change the old relations, also after a later release takes that from the Document team."
+    },
+    {
+      "key": "automation_principal_id",
+      "type": "service_principal_ref",
+      "required": true,
+      "label": "Automation principal",
+      "help": "The service principal the move runs as. Add it to the Document team and to the Automation group, give it a role with entity.read, entity.list and entity.write, and issue it no credential: it never signs in."
+    },
+    {
+      "key": "timezone",
+      "type": "text",
+      "required": true,
+      "label": "Time zone",
+      "help": "The time zone of the move's schedule: an IANA name such as Europe/Paris."
+    }
+  ],
+  "audience": "@param:support_group_id",
+  "features": {},
+  "objects": [
+    {
+      "key": "entity:document",
+      "kind": "entity"
+    },
+    {
+      "key": "entity_field:document/number",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/number_key",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/number_problem",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_view:document/all",
+      "kind": "entity_view"
+    },
+    {
+      "key": "entity_view:document/problems",
+      "kind": "entity_view"
+    },
+    {
+      "key": "form:document",
+      "kind": "form"
+    },
+    {
+      "key": "entity:relation",
+      "kind": "entity"
+    },
+    {
+      "key": "entity_field:relation/source",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/target",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/target_number",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/type",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/clause",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/quote",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/status",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/ended_at",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/link_id",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/move_problem",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:relation/move_asked_at",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_view:relation/all",
+      "kind": "entity_view"
+    },
+    {
+      "key": "entity_view:relation/problems",
+      "kind": "entity_view"
+    },
+    {
+      "key": "form:relation",
+      "kind": "form"
+    },
+    {
+      "key": "relationship:document_relation",
+      "kind": "relationship"
+    },
+    {
+      "key": "workflow:number_documents",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:ask_to_move",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:make_link",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:carry_relation",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:ask_again",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:compare_relations",
+      "kind": "workflow"
+    },
+    {
+      "key": "trigger:ask_to_move",
+      "kind": "trigger"
+    },
+    {
+      "key": "trigger:carry_relation",
+      "kind": "trigger"
+    }
+  ],
+  "grants": [
+    {
+      "key": "document_support",
+      "to": "@param:support_group_id",
+      "entity": "@obj:entity:document",
+      "operations": {
+        "read": "organization",
+        "list": "organization",
+        "create": "organization",
+        "update": "organization"
+      }
+    },
+    {
+      "key": "relation_support",
+      "to": "@param:support_group_id",
+      "entity": "@obj:entity:relation",
+      "operations": {
+        "read": "organization",
+        "list": "organization",
+        "create": "organization",
+        "update": "organization"
+      }
+    },
+    {
+      "key": "relation_automation",
+      "to": "@param:automation_group_id",
+      "entity": "@obj:entity:relation",
+      "operations": {
+        "update": "organization"
+      }
+    },
+    {
+      "key": "start_number_documents",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:number_documents"
+    },
+    {
+      "key": "start_ask_again",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:ask_again"
+    },
+    {
+      "key": "start_compare_relations",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:compare_relations"
+    }
+  ],
+  "ceiling": {
+    "narrow": {}
+  },
+  "egress": [],
+  "tests": []
+}

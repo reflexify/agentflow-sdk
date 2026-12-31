@@ -40,7 +40,8 @@ export function formAssociate<T extends new () => HTMLElement>(base: T): T {
     // holding a value is a chip's remove button. The control's input is where a label, a form or the page means focus.
     focus(options?: FocusOptions): void {
       const input = this.shadowRoot?.querySelector<HTMLElement>('[part~="input"]');
-      if (input) input.focus(options);
+      // Not the input's own `focus`, which `guardLateFocus` may have replaced: this call is the page's.
+      if (input) HTMLElement.prototype.focus.call(input, options);
       else super.focus(options);
     }
     formResetCallback(): void { hooksOf.get(this)?.reset(); }

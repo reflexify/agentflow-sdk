@@ -1,0 +1,23 @@
+{
+  "label": "Status",
+  "type": "enum",
+  "filterable": true,
+  "enum_values": [
+    {
+      "value": "pending",
+      "label": "To review"
+    },
+    {
+      "value": "approved",
+      "label": "Approved"
+    },
+    {
+      "value": "refused",
+      "label": "Refused"
+    }
+  ],
+  "default": {
+    "kind": "literal",
+    "value": "pending"
+  }
+}

@@ -15,6 +15,9 @@ export interface Grant {
   record_scopes?: Record<string, unknown[]>;
 }
 
+// The first platform month whose builds read an entity's record_page. An older build refuses the package.
+export const RECORD_PAGE_PLATFORM = "2028.03";
+
 const GRANT_KEY_LIMIT = 40;
 const GRANT_KEY = /^[a-z](?:[a-z0-9]|_(?!_))*$/;
 
@@ -387,6 +390,7 @@ function checkPresets(config: Record<string, unknown>, surface: FilterSurface, p
   });
 }
 
+// `known` holds the fields a column may name, and null leaves the columns to the caller.
 export function viewBody(
   entityKey: string,
   view: any,
@@ -394,6 +398,7 @@ export function viewBody(
   where: string,
   pointer: string,
   sources: ReadonlyMap<string, EntitySource> = new Map(),
+  known: ReadonlySet<string> | null = nameableKeysOf(file),
 ): ObjectEntry {
   onlyMembers(view, CONFIG_MEMBERS.view!, where, pointer);
   const stated = (member: string): string => at(pointer, member);
@@ -410,11 +415,10 @@ export function viewBody(
   }
   if ("columns" in view) {
     if (!Array.isArray(view.columns)) refuse(where, stated("columns"), "must be an array");
-    const known = nameableKeysOf(file);
     view.columns.forEach((column: unknown, i: number) => {
       const columnAt = at(stated("columns"), i);
       if (typeof column !== "string") refuse(where, columnAt, "must be a field key");
-      if (!known.has(column)) refuse(where, columnAt, `${clip(column)} is not a field of ${entityKey}`);
+      if (known && !known.has(column)) refuse(where, columnAt, `${clip(column)} is not a field of ${entityKey}`);
     });
     body.columns = view.columns;
   }
@@ -721,6 +725,7 @@ export function entityObjects(
   if ("requires_unit_classification" in file && typeof file.requires_unit_classification !== "boolean") {
     refuse(where, "/requires_unit_classification", "true or false");
   }
+  if ("record_page" in file && typeof file.record_page !== "string") refuse(where, "/record_page", "must be text");
   if (classifiedByUnit(file)) {
     file.fields.forEach((field: Record<string, unknown>, i: number) => {
       if (isObject(field) && field.key === "unit") {
@@ -775,6 +780,7 @@ export function entityObjects(
     entity.seed = file.seed;
   }
   if ("requires_unit_classification" in file) entity.requires_unit_classification = file.requires_unit_classification;
+  if ("record_page" in file) entity.record_page = translate(file.record_page, where, "/record_page");
   if (file.create_form) entity.create_form = `@obj:form:${entityKey}`;
   if (holdsConversationChannel(file)) checkConversationChannel(file, sources, connections, where);
   if (file.conversation) entity.conversation = translate(file.conversation, where, "/conversation");

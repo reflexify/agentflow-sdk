@@ -61,6 +61,7 @@ describe('the kit', () => {
     const popoverRules = [...KIT_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*\[popover\][^{}]*)\{/g)].map((m) => m[1]!.trim());
     expect(popoverRules.length).toBeGreaterThan(0);
     for (const prelude of popoverRules) expect(prelude).toMatch(/^:host\b/);
+    expect(KIT_CSS).toMatch(/\[popover\]\[data-placing\]\s*\{\s*clip-path:\s*inset\(100%\)/);
   });
 
   it('draws the state classes with their states', () => {

@@ -1,0 +1,88 @@
+{
+  "allow_self_reference": true,
+  "display_name": "Document relation",
+  "description": "What one document does to another, and in which clause. It names the other by its number, so it can wait for a document that is not here yet.",
+  "start_entity": "@obj:entity:document",
+  "end_entity": "@obj:entity:document",
+  "cardinality": {
+    "ends_per_start": {
+      "minimum": 0,
+      "maximum": null
+    },
+    "starts_per_end": {
+      "minimum": 0,
+      "maximum": null
+    }
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "type": {
+        "type": "string",
+        "title": "Type",
+        "oneOf": [
+          {
+            "const": "amends",
+            "title": "Amends"
+          },
+          {
+            "const": "replaces",
+            "title": "Replaces"
+          },
+          {
+            "const": "revokes",
+            "title": "Revokes"
+          },
+          {
+            "const": "refers_to",
+            "title": "Refers to"
+          }
+        ]
+      },
+      "clause": {
+        "type": "string",
+        "title": "Clause"
+      },
+      "quote": {
+        "type": "string",
+        "title": "Quote"
+      },
+      "status": {
+        "type": "string",
+        "title": "Status",
+        "oneOf": [
+          {
+            "const": "pending",
+            "title": "To review"
+          },
+          {
+            "const": "approved",
+            "title": "Approved"
+          },
+          {
+            "const": "refused",
+            "title": "Refused"
+          }
+        ]
+      }
+    },
+    "required": [
+      "type",
+      "status"
+    ],
+    "x-order": [
+      "type",
+      "clause",
+      "quote",
+      "status"
+    ]
+  },
+  "identity": [
+    "type",
+    "clause"
+  ],
+  "end_match": {
+    "field": "number_key"
+  }
+}

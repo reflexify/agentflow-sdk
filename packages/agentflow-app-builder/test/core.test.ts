@@ -25,6 +25,13 @@ describe("translate", () => {
   it("refuses a reference after the first character", () => {
     expect(() => translate("x ${entity:task}", "f.json", "/a")).toThrow("f.json#/a: an authoring reference the builder does not know");
   });
+  it("names the reference that stands inside a longer text, not the start of the text", () => {
+    const prompt = `${"Answer from the documents. ".repeat(10)}Link it as ref:record/\${entity:part}/1.`;
+    expect(() => translate(prompt, "f", "/x")).toThrow(
+      "f#/x: an authoring reference the builder does not know: ${entity:part} stands inside a longer text; a reference is the whole value, and a text in this place cannot hold ${",
+    );
+    expect(() => translate("${entity:part}\n", "f", "/x")).toThrow("${entity:part} has space around it; a reference is the whole value");
+  });
   it("refuses a string that reads as a sentinel", () => {
     expect(() => translate("@obj:entity:task", "f.json", "/a")).toThrow("f.json#/a: a string starting with @ reads as a sentinel");
   });

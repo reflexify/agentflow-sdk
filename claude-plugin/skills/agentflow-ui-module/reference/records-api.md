@@ -45,7 +45,9 @@ async function dueSoon(host: Pick<AppHost, 'api'>, entity_id: string, from: stri
   and loses the request's type: `op` and `dir` are then refused as `string`. `as const` on them leaves the `TS7022`.
 - `filter.field_filters` is a list of `{ field, op, value }`. The operators for each field type are the ones a
   view filter takes (the authoring skill's `entities.md`, "Views"); `in` takes a list, `between` a `[low, high]`
-  pair, `is_empty` and `is_not_empty` no value. The filters are ANDed.
+  pair, `is_empty` and `is_not_empty` no value. The filters are ANDed. A field can be filtered here unless its entity sets
+  `"filterable": false` or it is a `file` that does not set
+  `"filterable": true`; the query is then refused with `VALIDATION_ERROR`. A `file` takes `is_empty` and `is_not_empty` only.
 - Through one reference: `filter.ref_filters: [{ ref_field: 'item', target_field: 'kind', op: 'eq', value: 'laptop' }]`.
 - `filter.q` is a free-text search: a record matches when a searched field holds any of the words typed, as a whole
   word (case and accents do not matter, and part of a word matches nothing). The fields searched are the entity's
@@ -55,6 +57,8 @@ async function dueSoon(host: Pick<AppHost, 'api'>, entity_id: string, from: stri
   searched for anyone, and a field the person may not read is left out for them.
   Number, date, enum and reference fields are not searched, and a reference's target name is not: to find records by
   the name of what they point at, use `ref_filters`.
+  Where the AgentFlow deployment searches in Postgres instead of OpenSearch (`SEARCH_BACKEND=postgres`), a field is
+  searched only once an admin has turned on its indexing: until then its words match nothing, with no error.
 - **A list that narrows as the person types** matches part of a word, which `q` never does: put `contains` (or
   `starts_with`) on the one field to match in `field_filters`, with the debounced text (`performance.md`, practice 8).
   It matches part of a text field's value, whatever its case; accents still count. The filters are ANDed, so
@@ -471,6 +475,97 @@ async function newest(host: Pick<AppHost, 'api'>, entity_id: string, record_id: 
 sends the comment as last read in `If-Match`, and `comments.remove` deletes. `activity.isAbout(event, record, knownRuns)` and
 `comments.isAbout(event, record)` say whether a stream event may change what you show.
 
+## A record's links
+
+A relationship (`config/relationships/<key>.json`, the authoring skill's `relationships.md`) holds links between records that a workflow writes. A module reads them and never writes one: to add, change or end a link, start a workflow that does it. The person gets the links whose two records they may both read, and those that wait for the second when they may read the first. The examples use `document_relation`, by which one document amends or replaces another, with the attributes `type` and `status`, where `status` is `pending` until somebody has reviewed the link.
+
+**What one record is linked to**, newest first:
+
+```ts
+import { PlatformTooOldError, recordRelationships, type AppHost } from '@reflexify/agentflow-sdk';
+
+async function whatChangedIt(host: Pick<AppHost, 'api'>, documentId: string, cursor: string | null = null) {
+  try {
+    const page = await recordRelationships(host.api, 'document', documentId, {
+      relationships: 'document_relation', // always name them, below
+      direction: 'incoming', // the links this document is the end of; both ways when left out
+      cursor,
+    });
+    return {
+      links: page.items.map((link) => ({
+        id: link.id,
+        documentId: link.other.record_id,
+        title: link.other.label,
+        type: String(link.attributes.type ?? ''),
+        since: link.created_at,
+      })),
+      next: page.next_cursor,
+    };
+  } catch (error) {
+    if (error instanceof PlatformTooOldError) return null; // shown as "not available on this AgentFlow"
+    throw error;
+  }
+}
+```
+
+- **Name the relationships your screen shows.** Inside AgentFlow the module calls as the person, so without `relationships` the list also holds the organization's own relationships and other packages'. On the app's own site it holds the app's own alone, so a test there does not show the difference.
+- **Links that have ended are left out** unless you set `ended` to `'include'` or `'only'`; `link.ended_at` says when one ended.
+- `limit` is 1 to 200, and 50 when left out. Pass `next_cursor` back as `cursor` with the same options.
+- `other.label` is the other record's name, or its entity's name when there is no record, the record has none, or the person may not read it (`pitfalls.md`, "The other record has no name, only its entity's").
+- **A link can wait for its record** when the relationship has an `end_match` (the authoring skill's `relationships.md`, "Links that name a record by its number"). Then `other.waiting` is true and `other.record_id` is null, so draw no link to a record. Show `other.key`, the value it names, such as the document's number. A person who may read the record it starts from sees it. `other.key` is null on a link that was made with a record, and on every incoming link.
+- `other.record_id` is null on a link that has ended too, when it ended while it waited or when its record was deleted for good since. `other.waiting` is false then.
+- **It needs no platform month**, so nothing keeps the package off an AgentFlow without it: catch `PlatformTooOldError`.
+
+**A list of links across records**, such as the ones that wait for a review, is the query of "The query", above, on the entity that holds the links. `getAppObjects` gives its id:
+
+```ts
+import { getAppObjects, ok, type AppHost, type components } from '@reflexify/agentflow-sdk';
+
+type LinkPage = components['schemas']['EntityRecordPage'];
+
+const waiting = { field_filters: [
+  { field: 'status', op: 'eq' as const, value: 'pending' },
+  { field: 'link_ended_at', op: 'is_empty' as const }, // live links only
+] };
+
+async function linkEntity(host: Pick<AppHost, 'api'>): Promise<string | null> {
+  const objects = getAppObjects(host.api);
+  await objects.load();
+  return objects.id('relationship:document_relation');
+}
+
+async function toReview(host: Pick<AppHost, 'api'>, entity_id: string, cursor: string | null = null) {
+  const page: LinkPage = await ok(host.api.POST('/entities/{entity_id}/records/query', {
+    params: { path: { entity_id } },
+    body: { filter: waiting, sort: 'updated_at', dir: 'desc', limit: 50, cursor },
+  }));
+  return {
+    links: page.items.map((link) => {
+      const body = link.body as Record<string, unknown>;
+      const name = (end: 'link_start' | 'link_end') => link.ref_labels?.[end]?.[String(body[end])] ?? null;
+      return { id: link.id, from: name('link_start'), to: name('link_end'), type: String(body.type ?? '') };
+    }),
+    next: page.next_cursor,
+  };
+}
+
+async function howManyToReview(host: Pick<AppHost, 'api'>, entity_id: string): Promise<string> {
+  const { count, capped } = await ok(host.api.POST('/entities/{entity_id}/records/count', {
+    params: { path: { entity_id } },
+    body: { filter: waiting },
+  }));
+  return capped ? `${count}+` : String(count); // exact up to 100,000
+}
+```
+
+- **These reads include links that have ended**, unlike `recordRelationships`, unless you filter `link_ended_at` on empty as `waiting` does. Use one filter for the list and its count.
+- **The id is `null`** on an AgentFlow that cannot read links, and where the app may not read both of the relationship's entities or one of the fields of its `end_match`. Show the list as unavailable then, not as empty.
+- A link's fields are `link_start` and `link_end` (the ids of its two records), its attributes by key, `link_ended_at`, `created_at` and `updated_at`. On a relationship with an `end_match` they are also `link_end_key` (the value the link names, as text) and `link_waiting`, and `link_end` is empty while the link waits: filter `{ field: 'link_waiting', op: 'eq', value: true }` for the links that wait. Filter an end by its id with `{ field: 'link_end', op: 'eq', value: id }`, or by a field of its record with `ref_filters`. This `updated_at` is for sorting, not for a workflow's `expectedUpdatedAt`, which can refuse it (the authoring skill's `relationships.md`, "The step"): send the link's id and the status the person saw, or the time from `recordRelationships` (not for a link that waits, whose time also moves when it gets its record). `totalRecords` groups links by `type` or by an end, given this id as its entity.
+- **A figure over links is a tile.** Give `computeTiles` the same id as `query.entity_id`, or as `entity_id` on a list tile, with the relationship's own `metric` and `view` by key: `{ kind: 'number', query: { entity_id: id, measures: [{ key: 'live', metric: 'live', primary: true }] } }`. `entity` takes an entity's key only, and `${relationship:<key>}` is refused with `ENTITY_ID_INVALID`. A row of such a list tile opens the record where the link starts, and your module has to do that ("Drawing a tile"). A chart is split by a field of the link, never with `via`. The package ships the view and the metric in the relationship's file (the authoring skill's `relationships.md`, "Views and metrics of links").
+- `filter.q` searches the words of the text attributes and of `link_end_key`. It can answer `409 SEARCH_INDEX_NOT_READY` for a while after the install or a deploy: say so and let the person try again.
+- Records cannot be filtered by their links: "documents that something has replaced" is a query on the links, not on the documents. On a relationship with an `end_match` a link also changes by itself, within about 10 seconds after a record gets, changes or loses the value it names, or longer behind a large import.
+- **To keep a list of links current, listen on `host.realtime`.** A link that is made, changed or ended raises `record.created` or `record.updated`, whose `subject.entity_id` is the id of the links and `subject.id` the link. So read the list again in `onEvent` for that entity, and in `onRefetch`. Many links can change at once, so wait a few hundred milliseconds and read once for all of them. An older AgentFlow sends nothing for links, and no platform month tells which does. One that takes a package whose relationship has `views` or `metrics` sends them, and an older one refuses such a package. So if yours has neither, also read the list again when a workflow that writes a link has ended, when the person comes back to the screen, and a little more than 10 seconds after a record of the end entity changes: a read at once comes too early. Keep the read on return in any case (`refetchOnWindowFocus: 'always'` on that query, which the starter's client turns off), because a link that moves to a record the person may not read sends them no event.
+
 ## An app's agents over a window
 
 A module can show what each agent its package installed did over a period, as counts: how many of its steps succeeded
@@ -883,7 +978,7 @@ of them.
 
 ```ts
 import { computeTiles, getAppObjects, ok, type AppHost, type ComputeTile } from '@reflexify/agentflow-sdk';
-import type { AfDrillDetail, AfOpenRecordDetail } from '@reflexify/agentflow-elements/kit';
+import type { AfDrillDetail, AfListRow, AfOpenRecordDetail } from '@reflexify/agentflow-elements/kit';
 
 const tiles = {
   booked: { kind: 'number', label: 'Booked', query: { entity: 'deal', measures: [{ key: 'total', fn: 'sum', field: 'amount', primary: true }] } },
@@ -954,6 +1049,15 @@ async function refresh(host: Pick<AppHost, 'api'>, mounted: Record<Name, TileEle
   A row sends `af-open-record` `{ record, entity, newTab }` only with `drill`, from a click on the row or Enter or Space on
   the button in its first cell, and a row with no `id` or `entity_id` is text. Open the record yourself with those two
   ids, in a new tab when `newTab` is true (the person middle-clicked, or clicked with Ctrl, Meta or Shift held).
+- **A row of a relationship's links is not a record to open.** Its two ids are the link's and the id of the links, and a link has no page. Open the record where the link starts: find the row by `detail.record`, take the id in its `body.link_start`, and the entity in the `target_entity_id` of the field `link_start`. The row always has `link_start`, also when the view has no such column.
+  ```ts
+  const start = entity.fields.find((f) => f.key === 'link_start')?.target_entity_id;
+  tile.addEventListener('af-open-record', (e) => {
+    const { record, newTab } = (e as CustomEvent<AfOpenRecordDetail>).detail;
+    const id = (tile.rows as AfListRow[] | null)?.find((row) => row.id === record)?.body.link_start;
+    if (start && typeof id === 'string') openRecord({ entity: start, record: id, newTab });
+  });
+  ```
 - **Page a list tile with `paging` and `af-page`; the tile reads no cursor and fetches nothing.** Without `paging` the
   tile shows the rows it is given and has no pager, so say on the screen when there are more. Set `paging` as a
   property, `{ prev, next, busy }`, and the tile draws Previous and Next under the table. A press sends `af-page` with
@@ -1051,7 +1155,7 @@ different body is 422 `IDEMPOTENCY_KEY_MISMATCH`.
 | finish a record that is a task | move its status with the `PATCH` above | the holder needs `update` on it: an `update` grant with the `work` record scope gives it to whoever holds the record |
 | read a task | `GET /entities/{entity_id}/records/{record_id}/step` | the step's panel: its `kind` (`human` or `signature`), `signs`, its `actions` (each an `id` and a `label`), and `signed_action_id`, the action that completes through signing |
 | finish a task | `POST /entities/{entity_id}/records/{record_id}/step/submit`, body `{ payload: { <field key>: <value>, …, _action: '<action id>' } }`: the step form's values by field key, beside the action | only the person who claimed it: `WORK_NOT_CLAIMANT` (403) otherwise; `HUMAN_ACTION_REQUIRED` or `HUMAN_ACTION_UNKNOWN` (400) for a missing or wrong action; `STEP_PAYLOAD_INVALID` (422) when the form refuses a value, its `detail` naming each as `<path>: <message>`; `STEP_CONTENT_NOT_SHOWN` (403) when the person may not read the values the form writes; `HUMAN_ACTION_REQUIRES_SIGNATURE` (400) for the action that signs; `SIGNATURE_TASK_REQUIRES_SIGNING` (400) for a Signature step's task |
-| start a workflow | `POST /workflows/{workflow_id}/instances`, body `{ name: '<a name for this run>', params: { …the run's input, as the workflow's inputSchema names it } }`, or `{ name, subject: { kind: 'record', record_id } }` for a workflow that starts on a record, and both `subject` and `params` for one that starts on a record and takes params. To say what the press did, add `wait_ms` (milliseconds; the deployment caps it, at 25 seconds by default). `200` is a run that completed, failed or paused, so read its `status`. `202` is one that has not finished, and it can come before the time is up: the run waits for a person, an agent or another run, or a step failed and will be retried, so never show it as done. Inside AgentFlow a completed run's End outputs are in `output_payload`. It is `null` as a whole when the person may not read one of them, for everyone when the run produced a file or AgentFlow cannot tell what an output was built from, and always on the app's own site. So `null` on a completed run means "not told", never "nothing happened": read the record the workflow wrote | `workflow_id` is `getAppObjects(host.api).id('workflow:<key>')` after `load()`; the person needs a start grant, which `GET /workflows/startable` answers ("What the person may do") |
+| start a workflow | `POST /workflows/{workflow_id}/instances`, body `{ name: '<a name for this run>', params: { …the run's input, as the workflow's inputSchema names it } }`, or `{ name, subject: { kind: 'record', record_id } }` for a workflow that starts on a record, and both `subject` and `params` for one that starts on a record and takes params. To say what the press did, add `wait_ms` (milliseconds; the deployment caps it, at 25 seconds by default). `200` is a run that completed, failed or paused, so read its `status`. `202` is one that has not finished, and it can come before the time is up: the run waits for a person, an agent or another run, or a step failed and will be retried, so never show it as done. Inside AgentFlow a completed run's End outputs are in `output_payload`. It is `null` as a whole when the person may not read one of them, for everyone when the run produced a file or AgentFlow cannot tell what an output was built from, and always on the app's own site. An Agent step's answer counts as built from all that the step was given and read, so the person who started an `INITIATOR` workflow normally gets it, and the answer of one that runs as a service principal can be withheld from them. So `null` on a completed run means "not told", never "nothing happened": read the record the workflow wrote | `workflow_id` is `getAppObjects(host.api).id('workflow:<key>')` after `load()`; the person needs a start grant, which `GET /workflows/startable` answers ("What the person may do") |
 
 A refused call is an `AgentFlowError`, and what a 403, 404, 409 or 422 means for the screen is in "Failures". Whether
 the person may make a call is in "What the person may do": the record's own `capabilities`, and its `work` answers for
@@ -1667,6 +1771,7 @@ Never show a raw code to a person.
 | `ENTITY_NATURAL_KEY_CONFLICT` | 409 | another record already has these values for one of the entity's `natural_key` entries | says it is already there |
 | `STAGE_TRANSITION_NOT_ALLOWED` | 422 | they may not make that status move | reads the record again and shows its current status |
 | `ENTITY_VALIDATION_RULE_FAILED` | 422 | a rule on the entity refused the write | shows the rule's own message from `detail`, without the leading code |
+| `SUBMISSION_VALIDATION` | 400 | a workflow's `inputSchema` refused the `params` of a start, and no run exists; `fieldErrors` names each input by `path`, as `/<name>`, and says by `rule` which keyword refused it | shows a sentence of its own beside each input: `message` is technical and in English |
 
 **A missing record and one the person cannot reach are one answer on purpose.** The module cannot tell them apart,
 so it never says "deleted" or "you have no permission". AgentFlow words that 404 as "This record doesn't exist, or

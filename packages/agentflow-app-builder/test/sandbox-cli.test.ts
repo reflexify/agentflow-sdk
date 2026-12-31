@@ -608,6 +608,7 @@ describe("sandbox message-in", () => {
   const SMS = "4b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
   const WITH_SMS = { ...CREATED, ids: { ...CREATED.ids, connections: { sms: SMS, mail: "3e1f0a2b-4c5d-4e6f-8a7b-9c0d1e2f3a4b" } } };
   const RECORDED = { event_id: "0192a3b4-0000-7000-8000-000000000001", thread_id: "0192a3b4-0000-7000-8000-000000000002" };
+  const PERSON = "0192a3b4-0000-7000-8000-000000000009";
 
   it("posts the message to the connection's messages route, with each --file attached", async () => {
     const server = await stub(() => ({ status: 200, json: RECORDED }));
@@ -645,6 +646,27 @@ describe("sandbox message-in", () => {
     });
   });
 
+  it("presses a choice, and says where in a chat app a message is written and whose account wrote it", async () => {
+    const server = await stub(() => ({ status: 200, json: RECORDED }));
+    const dir = appDir();
+    writeFixtureState(dir, server.url, WITH_SMS);
+    const base = ["sandbox", "message-in", "--connection", "sms", "--from", "U1"];
+    for (const flags of [
+      ["--choice", `${RECORDED.event_id}:office:north`],
+      ["--text", "hi", "--place", "channel", "--place-id", "C0123ABCD", "--sender-kind", "guest"],
+      ["--text", "hi", "--linked-user", PERSON],
+      ["--text", "hi", "--no-linked-user"],
+    ]) {
+      expect((await runCli(dir, [...base, ...flags], { env: envWith(server.url) })).code).toBe(0);
+    }
+    expect(server.seen.map((seen) => JSON.parse(seen.body.toString()))).toEqual([
+      { from: "U1", choice: { message_id: RECORDED.event_id, key: "office:north" } },
+      { from: "U1", text: "hi", place: "channel", place_id: "C0123ABCD", sender_kind: "guest" },
+      { from: "U1", text: "hi", linked_user_id: PERSON },
+      { from: "U1", text: "hi", linked_user_id: null },
+    ]);
+  });
+
   it("refuses a message it cannot send before any request", async () => {
     const server = await stub(() => ({ status: 500, html: "" }));
     const dir = appDir();
@@ -661,6 +683,12 @@ describe("sandbox message-in", () => {
       [base, "sandbox message-in needs --text <text>, a --file, or both"],
       [[...base, "--text", "hi", "--thread-key", " "], "--thread-key must not be blank"],
       [[...base, "--file", "missing.pdf"], "--file missing.pdf cannot be read"],
+      [[...base, "--choice", "a-key-alone"], "--choice takes <message id>:<key>"],
+      [[...base, "--choice", "id:"], "--choice takes <message id>:<key>"],
+      [[...base, "--choice", "id:a", "--text", "A"], "--choice is the whole message: leave out --text and --file"],
+      [[...base, "--choice", "id:a", "--thread-key", "t"], "--choice is answered on its question's thread: leave out --thread-key"],
+      [[...base, "--text", "hi", "--linked-user", "ada"], "--linked-user must be the id of a person of the sandbox: people.<handle>.user_id in .agentflow/sandbox.json"],
+      [[...base, "--text", "hi", "--linked-user", PERSON, "--no-linked-user"], "--linked-user links the sender's account and --no-linked-user removes its link: give one of them"],
       [[...base, "--file", "big.bin"], "add up to more than 5 MiB"],
       [[...base, "--file", "unreadable", "--file", "big.bin"], "add up to more than 5 MiB"],
       // AgentFlow's limit on the request that carries a message: 5 MiB of files as base64, and a megabyte more.
@@ -680,23 +708,24 @@ describe("sandbox message-in", () => {
   it("message-out lists what Message steps sent on the connection", async () => {
     const REPLY = {
       outbound_id: "0192a3b4-0000-7000-8000-000000000003", sent_at: "2026-11-19T00:00:00Z", thread_id: RECORDED.thread_id,
-      channel: "sms", to: null, text: "Thanks,\nwe are on it", attachment_ids: [], instance_id: "0192a3b4-0000-7000-8000-000000000004",
+      channel: "sms", to: null, text: "Thanks,\nwe are on it", choices: null, attachment_ids: [], instance_id: "0192a3b4-0000-7000-8000-000000000004",
     };
-    const FIRST = { ...REPLY, outbound_id: "0192a3b4-0000-7000-8000-000000000005", to: { kind: "phone", value: "+15550001" }, text: "Hello" };
-    const server = await stub(() => ({ status: 200, json: { sends: [REPLY, FIRST] } }));
+    const FIRST = { ...REPLY, outbound_id: "0192a3b4-0000-7000-8000-000000000005", to: { kind: "phone", value: "+15550001" }, text: "Which office?" };
+    const choices = { message_id: FIRST.outbound_id, options: [{ key: "north", label: "North office" }, { key: "South", label: "South" }] };
+    const server = await stub(() => ({ status: 200, json: { sends: [REPLY, { ...FIRST, choices }] } }));
     const dir = appDir();
     writeFixtureState(dir, server.url, WITH_SMS);
     const out = await runCli(dir, ["sandbox", "message-out", "--connection", "sms"], { env: envWith(server.url) });
     expect(out.code).toBe(0);
     expect(out.stdout).toBe(
-      `${REPLY.sent_at}  thread ${REPLY.thread_id}  Thanks, we are on it\n${FIRST.sent_at}  thread ${FIRST.thread_id}  to +15550001  Hello\n`,
+      `${REPLY.sent_at}  thread ${REPLY.thread_id}  Thanks, we are on it\n${FIRST.sent_at}  thread ${FIRST.thread_id}  to +15550001  Which office?  choices: ${FIRST.outbound_id}:north (North office), ${FIRST.outbound_id}:South (South)\n`,
     );
     expect(server.seen[0]!.method).toBe("GET");
     expect(server.seen[0]!.path).toBe(`/api/v1/sandboxes/${SANDBOX}/connections/${SMS}/messages-out`);
     expect(server.seen[0]!.headers.authorization).toBe(`Bearer ${PARENT}`);
 
     const json = await runCli(dir, ["sandbox", "message-out", "--connection", "sms", "--json"], { env: envWith(server.url) });
-    expect(JSON.parse(json.stdout)).toEqual({ sends: [REPLY, FIRST] });
+    expect(JSON.parse(json.stdout)).toEqual({ sends: [REPLY, { ...FIRST, choices }] });
 
     const empty = await stub(() => ({ status: 200, json: { sends: [] } }));
     writeFixtureState(dir, empty.url, WITH_SMS);
@@ -745,9 +774,9 @@ describe("sandbox message-in and message-out on a chat connection", () => {
   const row = (position: number, author = "visitor", text = `message ${position}`, display: string | null = null) => ({
     position, author, author_display: display, text, client_message_id: null, created_at: `2026-11-22T00:00:${String(position % 60).padStart(2, "0")}Z`,
   });
-  const LOGS: Record<string, ReturnType<typeof row>[]> = {
+  const LOGS: Record<string, (ReturnType<typeof row> & { choices?: unknown })[]> = {
     [STORED]: Array.from({ length: 101 }, (_, i) => row(i + 1)),
-    [ORDER]: [row(3, "agent", "We open\nat 9.", "Lan")],
+    [ORDER]: [{ ...row(3, "agent", "We open\nat 9.", "Lan"), choices: { message_id: "q1", options: [{ key: "early", label: "At 9" }] } }],
   };
   const answer = (req: Seen): Reply => {
     const token = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
@@ -854,6 +883,48 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       after: { default: opened() },
     },
     {
+      name: "--choice presses on the thread's chat, in place of words",
+      args: ["message-in", "--connection", "site_chat", "--choice", "q1:office:north"],
+      before: { default: { token: STORED, expires_at: LATER } },
+      stdout: "posted at position 7 on chat thread default\n",
+      sent: [
+        { method: "POST", path: `${base}/messages`, token: STORED, body: { choice: { message_id: "q1", key: "office:north" }, client_message_id: expect.stringMatching(UUID) } },
+      ],
+      after: { default: { token: STORED, expires_at: LATER } },
+    },
+    {
+      name: "--choice on a chat that ended opens no other",
+      args: ["message-in", "--connection", "site_chat", "--choice", "q1:north"],
+      before: { default: { token: ENDED, expires_at: LATER } },
+      code: 1,
+      stderr: "MESSAGE_THREAD_CLOSED",
+      sent: [
+        { method: "POST", path: `${base}/messages`, token: ENDED, body: { choice: { message_id: "q1", key: "north" }, client_message_id: expect.stringMatching(UUID) } },
+      ],
+      after: { default: { token: ENDED, expires_at: LATER } },
+    },
+    {
+      name: "--choice with no chat yet is refused",
+      args: ["message-in", "--connection", "site_chat", "--choice", "q1:north"],
+      code: 2,
+      stderr: "no chat on site_chat yet",
+      sent: [],
+    },
+    {
+      name: "--place is refused",
+      args: ["message-in", "--connection", "site_chat", "--text", "Hi", "--place", "channel"],
+      code: 2,
+      stderr: "a chat visitor writes on a website, not in a chat app, so a chat connection takes no --place",
+      sent: [],
+    },
+    ...[["--linked-user", "0192a3b4-0000-7000-8000-000000000009"], ["--no-linked-user"]].map((flags) => ({
+      name: `${flags[0]} is refused`,
+      args: ["message-in", "--connection", "site_chat", "--text", "Hi", ...flags],
+      code: 2,
+      stderr: `a chat visitor writes on a website, not in a chat app, so a chat connection takes no ${flags[0]}`,
+      sent: [],
+    })),
+    {
       name: "the chat is recorded before its message, so a refused message keeps it",
       args: ["message-in", "--connection", "site_chat", "--text", "refused"],
       code: 1,
@@ -915,7 +986,7 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       name: "a blank text is refused",
       args: ["message-in", "--connection", "site_chat", "--text", " "],
       code: 2,
-      stderr: "sandbox message-in needs --text <text>, a --file, or both on a chat connection",
+      stderr: "sandbox message-in needs --text <text>, a --file, or both on a chat connection, or --choice <message id>:<key>",
       sent: [],
     },
     {
@@ -929,7 +1000,7 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       name: "message-out prints every chat's log, a page of 100 at a time",
       args: ["message-out", "--connection", "site_chat"],
       before: { default: { token: STORED, expires_at: LATER }, "order-17": { token: ORDER, expires_at: LATER } },
-      stdout: [...LOGS[STORED]!.map((m) => logLine(m, "default")), "2026-11-22T00:00:03Z  thread order-17  agent (Lan)  We open at 9."].join("\n") + "\n",
+      stdout: [...LOGS[STORED]!.map((m) => logLine(m, "default")), "2026-11-22T00:00:03Z  thread order-17  agent (Lan)  We open at 9.  choices: q1:early (At 9)"].join("\n") + "\n",
       sent: [
         { method: "GET", path: `${base}/messages?after=0&limit=100`, token: STORED },
         { method: "GET", path: `${base}/messages?after=100&limit=100`, token: STORED },
@@ -943,7 +1014,7 @@ describe("sandbox message-in and message-out on a chat connection", () => {
       before: { gone: { token: ENDED, expires_at: LATER }, "order-17": { token: ORDER, expires_at: LATER } },
       stdout: [
         "thread gone: its chat has ended, so its log cannot be read (CHAT_SESSION_INVALID); message-in on it opens a new one",
-        "2026-11-22T00:00:03Z  thread order-17  agent (Lan)  We open at 9.",
+        "2026-11-22T00:00:03Z  thread order-17  agent (Lan)  We open at 9.  choices: q1:early (At 9)",
       ].join("\n") + "\n",
       sent: [
         { method: "GET", path: `${base}/messages?after=0&limit=100`, token: ENDED },

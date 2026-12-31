@@ -456,7 +456,8 @@ seen with the same content is a second delivery and starts nothing. `examples/em
 ## Testing inbound messages
 
 `agentflow-app sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]
-[--verified-email <address>] [--verified-phone <number>] [--file <path>]...` delivers a message to the sandbox's `loopback` connection `<key>` that
+[--verified-email <address>] [--verified-phone <number>] [--place <direct|channel>] [--place-id <id>] [--sender-kind <member|guest>]
+[--linked-user <user id> | --no-linked-user] [--file <path>]...` delivers a message to the sandbox's `loopback` connection `<key>` that
 has a `channel` (`sandbox-json.md`, "Connections"), as a messaging provider would: it is recorded as
 `message.received` on the connection's channel and starts the app's `message.received` workflows through the same
 settle and dispatch as a message a webhook relay posts.
@@ -465,7 +466,8 @@ settle and dispatch as a message a webhook relay posts.
   id as `channel_thread_id`. Without `--thread-key`, the sender's value is the key, so one sender's messages share a thread. A
   blank key is refused. A thread a Message step's `to` opened is keyed `<kind>:<value>` (`phone:+15550001`), or
   `<channel>:<kind>:<value>` when the step names a `channel`, so a customer's answer to it is injected with that
-  `--thread-key` ("A customer's answer to a proactive message", below).
+  `--thread-key` ("A customer's answer to a proactive message", below). A chat app keeps threads its own way ("A chat
+  app's channel", below).
 - **The sender.** `--from` is required. A value with an `@` is an `email` identity, a `+` and up to 15 digits a
   `phone`, anything else a `handle`; `from_kind` and `from_value` repeat it. `--verified-email bob@example.com` puts
   `{"method": "channel", "email": "bob@example.com"}` on `from.verified`, and `--verified-phone +15550001` puts
@@ -474,12 +476,16 @@ settle and dispatch as a message a webhook relay posts.
   the same object, so a tool that matches `workflow.sender.verified.phone` and a `verified_sender` tool both run for a
   sender verified by phone. AgentFlow judges both values, and refuses an address it cannot read as an email, or a
   number that is not a `+` and up to 15 digits, with `VALIDATION_ERROR` naming `verified_email` or `verified_phone`.
-  An AgentFlow older than this flag refuses `verified_phone` as a member it does not take.
+  An AgentFlow older than this flag refuses `verified_phone` as a member it does not take. On a `slack` loopback both
+  are refused, and `--linked-user` verifies the sender ("A chat app's channel", below). Do not pass either on a
+  `messenger` loopback: the real Messenger verifies nobody, so a tool that needs a verified sender passes such a test
+  and never runs for a customer.
 - **The business address.** `--to support@acme.com` is the address the customer wrote to, the event's `to`, which
   the thread records as its business end. Without it the thread has none, so it never moves to another connection
   and a new thread never names one it continues: give `--to` to test a conversation that follows a connection
   serving the address (the loopback's `serves` in `sandbox.json`) or a thread's `continues_channel_thread_id`.
-  AgentFlow refuses a blank or overlong value with `VALIDATION_ERROR` naming `to`. A chat connection takes no `--to`.
+  AgentFlow refuses a blank or overlong value with `VALIDATION_ERROR` naming `to`. A chat connection takes no `--to`,
+  and on a `slack` loopback it is the place ("A chat app's channel", below).
 - **The content.** `--text`, at least one `--file`, or both. Each `--file` is attached under its base name, with a
   content type read from its extension (a generic binary type when unknown), and their sizes add up to at most
   5 MiB. They are stored as files and listed in the event's `attachments` only when a trigger of the app will start on
@@ -493,8 +499,8 @@ settle and dispatch as a message a webhook relay posts.
   A connection that is not a loopback with a channel is `NOT_FOUND`, and a sandbox that is gone is `SANDBOX_NOT_LIVE`.
 
 The route underneath is `POST /api/v1/sandboxes/{sandbox_id}/connections/{connection_id}/messages`, called with
-`AGENTFLOW_SANDBOX_KEY`, with the body `{"from", "to"?, "thread_key"?, "text"?, "verified_email"?, "verified_phone"?, "attachments"?}`
-(`attachments` as for `mail-in`).
+`AGENTFLOW_SANDBOX_KEY`, with the body `{"from", "to"?, "thread_key"?, "text"?, "verified_email"?, "verified_phone"?, "place"?, "place_id"?, "sender_kind"?, "linked_user_id"?, "choice"?, "attachments"?}`
+(`attachments` as for `mail-in`; `linked_user_id` is an id, or `null` for `--no-linked-user`; `choice` is `{"message_id", "key"}`, "A question and its answer", below).
 
 ```ts
 import { execFileSync } from 'node:child_process';
@@ -514,7 +520,7 @@ it('starts the intake workflow on the sender\'s thread', async () => {
 sent on that connection, newest first, one line each: the time, `thread <thread id>`, `to <value>` when the step named
 someone rather than replying on a thread, and the text on one line; `nothing sent` when there is none. With `--json`
 it prints `{"sends": [...]}`, each send holding `outbound_id`, `sent_at`, `thread_id`, `channel`, `to` (`{kind, value}`,
-or `null` for a reply), `text`, `attachment_ids` and `instance_id` (the run that sent it); a send's `thread_id` is the
+or `null` for a reply), `text`, `choices` (`null`, or what the message offers: "A question and its answer", below), `attachment_ids` and `instance_id` (the run that sent it); a send's `thread_id` is the
 id a workflow reads as `channel_thread_id`. A reply that a workflow on `message.received` sends with
 `channelThread: "{{ trigger.channel_thread_id }}"` (or an input mapped from the event's `channel_thread_id`) is listed
 on the thread `message-in` printed. A step sends once per visit, so a retried run does not list a reply twice,
@@ -532,6 +538,76 @@ it('replies on the sender\'s thread', async () => {
     .toContainEqual(expect.objectContaining({ thread_id: sent.thread_id }));
 });
 ```
+
+### A question and its answer
+
+A Message step with `choices` (the authoring skill's `workflows.md`, "A question with choices") is tested with
+`--choice <message id>:<key>`, which presses one of them. `message-out` prints each as `--choice` takes it, and with
+`--json` a send holds `choices`: `{"message_id", "options": [{"key", "label"}]}`.
+
+- **A press** is a message of its own: `message-in --connection <key> --from <sender> --choice <message id>:<key>`. It
+  arrives on the question's thread with the label as its text and `trigger.choice` filled, and takes no `--text`,
+  `--file` or `--thread-key`. The key may hold a colon: the first one ends the message id.
+- **An answer in words** is a plain `--text` on the question's thread, whose `trigger.choice` is empty. Test both,
+  since every channel that shows the choices as a list gives words alone. A `loopback` takes a press on any `channel`,
+  also on one such as `sms`, where a real customer has no button.
+- **A question takes one answer.** A press after another press, or after words, is refused `CHAT_CHOICE_CLOSED`, and the
+  message says what closed it. On Messenger a tap that comes too late reaches the app as ordinary words, with the label
+  as `trigger.text` and an empty `trigger.choice`, which a `loopback` does not show: test it as an answer in words. A
+  question this connection did not ask, or a key it does not offer, is
+  `VALIDATION_ERROR` naming `choice.message_id` or `choice.key`.
+- **On a `chat` connection** the visitor presses in the chat of the thread key: `message-in --connection site_chat
+  --choice <message id>:<key>`, with `--thread-key` when it is not `default` and no `--from`. It opens no new chat. A
+  question or a key that is closed or not the chat's is `CHAT_CHOICE_CLOSED`, a chat that ended is
+  `MESSAGE_THREAD_CLOSED`, and the route's other refusals are those that words meet ("Testing website chat", below).
+
+```ts
+it('books the office that was pressed', async () => {
+  const thread = `office-${randomUUID()}`;
+  const asked = JSON.parse(cli('message-in', '--connection', 'messages', '--from', 'ada', '--thread-key', thread, '--text', 'Book an office', '--json'));
+  const sends = () =>
+    JSON.parse(cli('message-out', '--connection', 'messages', '--json')).sends.filter((s: { thread_id: string }) => s.thread_id === asked.thread_id);
+  await expect.poll(() => sends()[0]?.choices ?? null, { timeout: 120_000, interval: 3_000 }).not.toBeNull();
+  const { message_id: question } = sends()[0].choices;
+  cli('message-in', '--connection', 'messages', '--from', 'ada', '--choice', `${question}:office_north`);
+  await expect.poll(() => sends()[0].text, { timeout: 120_000, interval: 3_000 }).toContain('North office');
+});
+```
+
+`randomUUID` is from `node:crypto`.
+
+### A chat app's channel
+
+A `loopback` with `"channel": "slack"` keeps conversations as Slack does, so an app that posts to a channel, or answers
+in one, is tested without a workspace.
+
+- **A step's `to`** is a channel's id, such as `C0123ABCD`; a person's fails the run with `MESSAGE_TO_INVALID`. Each send
+  opens a thread of its own. Write below one with `--thread-key out:<outbound_id>`, the `outbound_id` that
+  `message-out --json` gives, or press one of its choices. An `out:` key that names no open thread of the connection is
+  `VALIDATION_ERROR` naming `thread_key`.
+- **Where a message is written** is `trigger.channel_data.place` (`direct` or `channel`), `place_id` and `sender_kind`.
+  A message on a thread is in the thread's place. Any other is in the sender's private conversation, unless
+  `--place-id C0123ABCD` names a channel, where a message without `--thread-key` opens a thread of its own.
+  `--place` may say which of the two is meant, and is refused when the id says otherwise. `--to` is another name for
+  `--place-id`, so give one of them. Two people with the same private place share one conversation: give each their own,
+  or none.
+- **Who wrote it** is a `member` unless `--sender-kind guest`. AgentFlow starts no workflow for somebody `outside`, nor
+  for a guest in a private conversation, so both are refused.
+- **Who is verified** is a member whose account is linked to a person. `--linked-user <user id>` links the `--from`
+  account to that person of the sandbox (`readSandbox().people[<handle>].user_id`) for 30 days, and
+  `--no-linked-user` removes the link. With neither flag the account keeps the link it has, so a later message needs no
+  flag. `workflow.sender.verified` is then `{"method": "agentflow", "user_id": "…"}`, with no email or phone, in a
+  private conversation and in a channel's thread where nobody else has written or pressed a choice. It is `null`
+  elsewhere, as in a thread a step's `to` opened. To test a tool that `requires: "private_sender"`, send the same linked
+  person's question in private, where the tool runs, and with `--place-id C0123ABCD`, where it does not.
+  An account is linked to one person and a person to one account: `VALIDATION_ERROR` naming `linked_user_id` says which
+  link is in the way, or that the id is no active person of the sandbox. `--verified-email` and `--verified-phone` are
+  refused here with `VALIDATION_ERROR`, since a chat app vouches for no address.
+- **What it does not show.** No mention is needed in a channel, where on Slack words without one never arrive. Nobody has
+  a name (`trigger.from.display` is `null`), and a channel has no `place_name`. No channel is shared with another
+  company, no message is refused for its length or its rate, and the notices AgentFlow writes itself do not come.
+
+The flags for the place, the kind and the link are refused on any other connection. An AgentFlow from before them refuses them as members it does not take.
 
 ### A customer's answer to a proactive message
 
@@ -611,12 +687,13 @@ uses.
   chat does not offer `site`, says to add `site` to its `settings.verify_methods` in `sandbox.json` and make the
   sandbox again. `message-in` verifies a visitor only as the site would: it cannot ask for or enter an emailed code,
   so a chat's `email_code` path is not testable with it.
-- **Refused on chat**, before anything is sent: `--from` (a visitor has no sender address), `--to` (the site has no business address) and `--verified-phone` (a visitor proves an email, not a phone).
+- **`--choice <message id>:<key>`** presses a choice in place of words ("A question and its answer", above).
+- **Refused on chat**, before anything is sent: `--place`, `--place-id`, `--sender-kind`, `--linked-user` and `--no-linked-user` (a website is no chat app), `--from` (a visitor has no sender address), `--to` (the site has no business address) and `--verified-phone` (a visitor proves an email, not a phone).
 - **`agentflow-app sandbox message-out --connection <key> [--thread-key <key>]`** prints each thread's log as the
   visitor reads it, one line per row: the time, `thread <key>`, the author (`visitor`, `agent`, `person` or `system`)
   with the name a Message step's `authorDisplay` gave it, and the text on one line. `--json` prints
   `{"messages": [...]}`, each row with its `thread_key`, `position`, `author`, `author_display`, `text` and
-  `created_at`, and `file` on a message that came with one: `file`, or `screenshot` for a capture. The printed line
+  `created_at`, `choices` on a question and `choice` on the visitor's press, and `file` on a message that came with one: `file`, or `screenshot` for a capture. The printed line
   shows the text alone, so a message with no words prints none. A thread whose chat has ended, so that its log can no longer be read, gets one line saying so in place
   of its log and is listed under `ended_threads`; the other threads still print.
 - **`--follow`** prints the thread's stream as it arrives: every row of its log, `typing until <time>` and

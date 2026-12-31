@@ -1,0 +1,92 @@
+{
+  "workflow": "@obj:workflow:carry_relation",
+  "kind": "entity_record",
+  "enabled": false,
+  "config": {
+    "entity_id": "@obj:entity:relation",
+    "change_kind": "updated",
+    "filter": {
+      "or": [
+        {
+          "in": [
+            "source",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "target",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "target_number",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "type",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "clause",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "quote",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "status",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "ended_at",
+            {
+              "var": "event.changed"
+            }
+          ]
+        },
+        {
+          "in": [
+            "move_asked_at",
+            {
+              "var": "event.changed"
+            }
+          ]
+        }
+      ]
+    },
+    "input_mappings": [],
+    "group": {
+      "by": {
+        "kind": "record"
+      },
+      "hold_while_waiting": true
+    }
+  }
+}

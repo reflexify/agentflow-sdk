@@ -1,6 +1,6 @@
 {
   "name": "agentflow",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "description": "Skills for building AgentFlow app packages and their UI modules with the AgentFlow SDK.",
   "author": { "name": "Reflexify" }
 }

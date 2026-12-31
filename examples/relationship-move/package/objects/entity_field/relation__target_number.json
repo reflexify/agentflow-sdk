@@ -1,0 +1,6 @@
+{
+  "label": "Target number",
+  "type": "text",
+  "searchable": true,
+  "description": "As people typed it, for a document that is not here."
+}

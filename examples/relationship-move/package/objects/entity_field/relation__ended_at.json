@@ -1,0 +1,5 @@
+{
+  "label": "Ended at",
+  "type": "datetime",
+  "filterable": true
+}

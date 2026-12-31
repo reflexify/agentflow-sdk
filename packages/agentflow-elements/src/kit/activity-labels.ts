@@ -1,3 +1,4 @@
+import type { ActivityEvent } from '@reflexify/agentflow-sdk';
 import { scanToken } from './mention-token.js';
 import { fill, type KitStrings } from './text.js';
 
@@ -60,6 +61,16 @@ const LABEL: Record<string, keyof KitStrings> = {
   'work.withdrawn': 'activityWorkWithdrawn',
   'work.unassigned': 'activityWorkUnassigned',
 };
+
+// The chat apps the kit knows by name; another one is shown as it came.
+const APP_NAMES: Record<string, string> = { slack: 'Slack' };
+
+/** What the change was made through, or null when the line does not say, or names no app. */
+export function viaText(line: ActivityEvent, text: Text): string | null {
+  if (line.via === 'assistant') return text.activityViaAssistant;
+  const app = line.via === 'chat_app' && typeof line.via_app === 'string' ? line.via_app.trim() : '';
+  return app ? fill(text.activityViaApp, { app: Object.hasOwn(APP_NAMES, app) ? APP_NAMES[app]! : app }) : null;
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 

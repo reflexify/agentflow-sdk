@@ -2,6 +2,17 @@ import { readSse, type SseFrame } from '@reflexify/agentflow-sdk';
 import type { Waiting } from './attachment.js';
 import { CHAT_LANGUAGES, type ChatLanguage } from './strings.js';
 
+/** The answer to a question: `message_id` names the question as its row does, which is not the row's own position. */
+export interface Choice {
+  message_id: string;
+  key: string;
+}
+
+export interface Choices {
+  message_id: string;
+  options: { key: string; label: string }[];
+}
+
 export type Author = 'visitor' | 'agent' | 'person' | 'system';
 
 export interface LoggedMessage {
@@ -21,7 +32,23 @@ export interface LoggedMessage {
   notice?: string;
   /** The message came with a file, which the window cannot show again. */
   file?: 'file' | 'screenshot';
+  /** The answers this message offers. Read through `choicesOf`. */
+  choices?: Choices;
+  /** On the visitor's message that answered by a press, whose `text` is the label. */
+  choice?: Choice;
   created_at: string;
+}
+
+const CHOICES_MAX = 5;
+/** Shows nothing, as the server judges it: space, control and format characters, and the letters and signs drawn as empty room. */
+const SHOWS_NOTHING = /^[\p{White_Space}\p{Cc}\p{Cf}\u2800\u3164\u115f\u1160\uffa0]*$/u;
+
+/** The answers a row offers, or null for a list that does not read, which leaves the row its text alone. */
+export function choicesOf(row: LoggedMessage): Choices | null {
+  const { message_id: id, options } = row.choices ?? {};
+  if (typeof id !== 'string' || !Array.isArray(options) || options.length === 0 || options.length > CHOICES_MAX) return null;
+  const reads = options.every((o) => typeof o?.key === 'string' && typeof o.label === 'string' && !SHOWS_NOTHING.test(o.label));
+  return reads ? { message_id: id, options } : null;
 }
 
 export interface ChatConfig {
@@ -363,8 +390,8 @@ export function chatApi(origin: string, publicKey: string, fetchImpl: typeof fet
     config,
     openSession: (identityToken?: string, signal?: AbortSignal) =>
       call<OpenedSession>('POST', 'sessions', undefined, identityToken ? { identity_token: identityToken } : {}, undefined, signal),
-    post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) =>
-      call<{ position: number }>('POST', 'messages', token, { text, client_message_id: clientMessageId }, undefined, signal),
+    post: (token: string, content: { text: string } | { choice: Choice }, clientMessageId: string, signal?: AbortSignal) =>
+      call<{ position: number }>('POST', 'messages', token, { ...content, client_message_id: clientMessageId }, undefined, signal),
     postFile,
     history,
     close: (token: string) => call<void>('DELETE', 'session', token),

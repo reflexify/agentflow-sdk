@@ -862,14 +862,14 @@ function markup(theme: Theme): string {
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 // A record's activity as `activity.list` answers it, newest first, in the words of the pane: every kind of line the feed draws, and a type it does not know.
-type ActivityLine = { id: string; event_type: string; occurred_at: string; actor: { kind: string; id?: string; display_name?: string }; payload: Record<string, unknown> | null; via?: string };
+type ActivityLine = { id: string; event_type: string; occurred_at: string; actor: { kind: string; id?: string; display_name?: string }; payload: Record<string, unknown> | null; via?: string; via_app?: string };
 function activityLines(theme: Theme, from: number, count: number): ActivityLine[] {
   const en = theme === 'light';
   const person = { kind: 'user', id: 'u-lan', display_name: en ? 'Lan Pham' : 'Phạm Lan' };
   const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const all: Omit<ActivityLine, 'id' | 'occurred_at'>[] = [
     { event_type: 'record.updated', actor: person, via: 'assistant', payload: { changed: ['status', 'due_date', 'x_priority'], list_changes: { checklist: { label: en ? 'Checklist' : 'Danh sách việc', total: 7, changes: [{ kind: 'added', id: 'c1', label: en ? 'Call the bank' : 'Gọi ngân hàng' }, { kind: 'changed', id: 'c2', label: en ? 'Sign' : 'Ký', column: 'done', from: false, to: true }, { kind: 'removed', id: 'c3', label: null }] } } } },
-    { event_type: 'record.stage.transitioned', actor: { kind: 'user', display_name: '' }, payload: en ? { from: 'Draft', to: 'Approved' } : { from: 'Nháp', to: 'Đã duyệt' } },
+    { event_type: 'record.stage.transitioned', actor: { kind: 'user', display_name: '' }, via: 'chat_app', via_app: 'slack', payload: en ? { from: 'Draft', to: 'Approved' } : { from: 'Nháp', to: 'Đã duyệt' } },
     { event_type: 'work.claimed', actor: { kind: 'user', id: 'u-minh', display_name: en ? 'Minh Tran' : 'Trần Minh' }, payload: {} },
     { event_type: 'agent.succeeded', actor: { kind: 'agent', display_name: '' }, payload: null },
     { event_type: 'instance.started', actor: { kind: 'system' }, payload: null },

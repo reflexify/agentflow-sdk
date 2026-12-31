@@ -1,0 +1,28 @@
+{
+  "key": "document",
+  "name": "Document",
+  "description": "A document with a number.",
+  "icon": "file-text",
+  "accent": "sky",
+  "fields": [
+    { "key": "number", "label": "Number", "type": "text", "required": true, "searchable": true, "filterable": true, "description": "As people write it." },
+    { "key": "number_key", "label": "Number in one spelling", "type": "text", "filterable": true,
+      "description": "What the new relations go by. The workflow Number the documents fills it. Empty it to have a corrected number read again, and then start Ask for the moved relations again." },
+    { "key": "number_problem", "label": "Number problem", "type": "text", "filterable": true,
+      "description": "Why the document has no number in one spelling. Write something here on a copy that no relation should join. Empty it to have the document read again." }
+  ],
+  "natural_key": [{ "id": "by_number", "name": "Number", "fields": ["number_key"] }],
+  "display_field": "number",
+  "views": [
+    { "key": "all", "name": "Documents", "columns": ["number", "number_key", "number_problem"] },
+    { "key": "problems", "name": "Number problems", "columns": ["number", "number_problem"],
+      "filters": [{ "field": "number_problem", "op": "is_not_empty" }] }
+  ],
+  "create_form": { "name": "Document", "schema": { "type": "object", "properties": {
+    "number": { "type": "string", "x-entityField": "number" } },
+    "required": ["number"] } },
+  "access": { "mode": "restricted", "grants": [
+    { "principal": { "kind": "group", "id": "${param:support_group_id}" }, "design": false,
+      "operations": [ { "operation": "read", "scope": "organization" }, { "operation": "list", "scope": "organization" },
+                      { "operation": "create", "scope": "organization" }, { "operation": "update", "scope": "organization" } ] } ] }
+}

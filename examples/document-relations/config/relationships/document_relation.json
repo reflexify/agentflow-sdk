@@ -1,0 +1,41 @@
+{
+  "key": "document_relation",
+  "display_name": "Document relation",
+  "description": "What one document does to another, and in which clause. It names the other by its number, so it can wait for a document that is not here yet.",
+  "start_entity": "${entity:document}",
+  "end_entity": "${entity:document}",
+  "allow_self_reference": true,
+  "cardinality": {
+    "ends_per_start": { "minimum": 0, "maximum": null },
+    "starts_per_end": { "minimum": 0, "maximum": null }
+  },
+  "attribute_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "type": { "type": "string", "title": "Type", "oneOf": [
+        { "const": "amends", "title": "Amends" }, { "const": "replaces", "title": "Replaces" },
+        { "const": "revokes", "title": "Revokes" }, { "const": "refers_to", "title": "Refers to" } ] },
+      "clause": { "type": "string", "title": "Clause" },
+      "quote": { "type": "string", "title": "Quote" },
+      "status": { "type": "string", "title": "Status", "oneOf": [
+        { "const": "pending", "title": "To review" }, { "const": "approved", "title": "Approved" },
+        { "const": "refused", "title": "Refused" } ] }
+    },
+    "required": ["type", "status"],
+    "x-order": ["type", "clause", "quote", "status"]
+  },
+  "identity": ["type", "clause"],
+  "end_match": { "field": "number_key" },
+  "views": [
+    { "key": "to_review", "name": "To review", "type": "grid",
+      "columns": ["link_start", "type", "clause", "quote", "link_end", "link_end_key", "updated_at"],
+      "filters": [{ "field": "status", "op": "eq", "value": "pending" }, { "field": "link_ended_at", "op": "is_empty" }],
+      "sort": { "key": "updated_at", "dir": "desc" } },
+    { "key": "missing", "name": "Not in the repository", "type": "grid",
+      "columns": ["link_end_key", "link_start", "type", "clause", "status"],
+      "filters": [{ "field": "link_waiting", "op": "eq", "value": true }, { "field": "status", "op": "ne", "value": "refused" },
+                  { "field": "link_ended_at", "op": "is_empty" }],
+      "sort": { "key": "updated_at", "dir": "desc" } }
+  ]
+}

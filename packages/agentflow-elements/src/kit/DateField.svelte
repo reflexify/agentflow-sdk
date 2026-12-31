@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { DatePicker, parseDate, useDatePicker, type DateValue } from '@ark-ui/svelte/date-picker';
   import { EnvironmentProvider } from '@ark-ui/svelte/environment';
   import { formatDate, formatMasked, isDateMask, parseDateInput, parseMasked, todayIsoDate, validIsoDate } from '@reflexify/agentflow-sdk';
@@ -66,6 +67,8 @@
   const rangeSelection = $derived(
     draft ?? (rangeStranded ? [] : first && last ? [parseDate(first), parseDate(last)] : first ? [parseDate(first)] : []),
   );
+  // The library has no form for an end alone. It is handed nothing, and would empty both inputs.
+  const endAlone = $derived(range && !draft && first === null && last !== null);
   const selection = $derived(range ? rangeSelection : singleSelection);
   // Zag hides Clear while its selection is empty, which a stored range it was never handed (an end alone, or an end
   // outside min and max) leaves it.
@@ -76,8 +79,22 @@
   let input = $state<HTMLInputElement | null>(null);
   let firstInput = $state<HTMLInputElement | null>(null);
   let lastInput = $state<HTMLInputElement | null>(null);
-  let dirty = false;
-  const dirtyEnd = { start: false, end: false };
+  // Text typed and not yet committed.
+  let dirty = $state(false);
+  const dirtyEnd = $state({ start: false, end: false });
+  // The library finds the inputs by their `data-part` and writes its own text into them in the frame after a date or the
+  // language is set, so for that long they carry none if one of them holds such text or the range is an end alone. No longer:
+  // it looks for them again as the calendar opens.
+  let settling = $state(false);
+  $effect(() => {
+    void selection;
+    void zagLocale;
+    settling = true;
+    // The library wrote a half-picked range over what the inputs showed, and may be kept from writing it back.
+    if (range && !draft) untrack(showRange);
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => (settling = false))));
+    return () => cancelAnimationFrame(frame);
+  });
   $effect(() => raise(positioner, open, self));
 
   // An ancestor <fieldset disabled> disables the control without touching its own `disabled`.
@@ -184,6 +201,11 @@
     el.value = which === 'start' ? shownFirst : shownLast;
   }
 
+  function showRange() {
+    if (firstInput && !dirtyEnd.start) firstInput.value = shownFirst;
+    if (lastInput && !dirtyEnd.end) lastInput.value = shownLast;
+  }
+
   // Zag reports the half range after the first pick and the whole one after the second; only the whole one is emitted.
   // An emptied selection is ignored: Clear emits on its own click, as Zag sees no change when it clears a stored range
   // it was never handed.
@@ -239,7 +261,14 @@
     onValueChange: (d: { value: DateValue[] }) => (range ? pickRange(d.value) : commit(d.value[0]?.toString() ?? null)),
     onOpenChange: (d: { open: boolean }) => {
       open = d.open;
-      if (!d.open) draft = null;
+      if (!d.open) {
+        if (draft) {
+          // The library would take the next pick for the end of a range left half picked. Clearing it goes to today's month.
+          picker().clearValue({ focus: false });
+          picker().setFocusedValue(draft[0]!);
+        }
+        draft = null;
+      }
       // A masked date typed and not yet committed is where the person means to look.
       else if (mask && input) {
         const typed = readTyped(input.value);
@@ -258,7 +287,7 @@
     bind:this={() => (which === 'start' ? firstInput : lastInput), (el) => { if (which === 'start') firstInput = el; else lastInput = el; }}
     part="input {which}"
     data-scope="date-picker"
-    data-part={rangeStranded ? undefined : 'input'}
+    data-part={rangeStranded || (settling && (endAlone || dirtyEnd.start || dirtyEnd.end)) ? undefined : 'input'}
     autocomplete="off"
     spellcheck="false"
     value={which === 'start' ? shownFirst : shownLast}
@@ -291,7 +320,7 @@
           bind:this={input}
           part="input"
           data-scope="date-picker"
-          data-part={stranded ? undefined : 'input'}
+          data-part={stranded || (settling && dirty) ? undefined : 'input'}
           autocomplete="off"
           spellcheck="false"
           value={shown}

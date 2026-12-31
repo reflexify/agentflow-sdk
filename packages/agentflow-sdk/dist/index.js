@@ -4,6 +4,7 @@ export { createAgentFlowClient } from './client.js';
 export { getAppObjects } from './app/objects.js';
 export { computeTiles, ComputeTilesError, LIST_TILE_ROWS, listTileQuery } from './analytics/tiles.js';
 export { TotalRecordsError, totalRecords } from './analytics/totals.js';
+export { RecordRelationshipsError, recordRelationships } from './records/relationships.js';
 export * from './figures/index.js';
 export { compareVersions } from './app/version.js';
 export { manualParamKeys, resolveRowInputMap } from './actions.js';

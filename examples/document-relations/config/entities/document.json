@@ -1,0 +1,37 @@
+{
+  "key": "document",
+  "name": "Document",
+  "description": "A document with a number, and whether it is still in force.",
+  "icon": "file-text",
+  "accent": "sky",
+  "fields": [
+    { "key": "number", "label": "Number", "type": "text", "required": true, "searchable": true, "description": "As people write it." },
+    { "key": "number_key", "label": "Number in one spelling", "type": "text", "filterable": true,
+      "description": "What the relations between documents go by. The app fills it from the number." },
+    { "key": "title", "label": "Title", "type": "text", "searchable": true },
+    { "key": "kind", "label": "Kind", "type": "enum", "filterable": true,
+      "enum_values": [ { "value": "regulation", "label": "Regulation" }, { "value": "decision", "label": "Decision" }, { "value": "notice", "label": "Notice" } ] },
+    { "key": "validity", "label": "Validity", "type": "enum", "filterable": true,
+      "enum_values": [ { "value": "in_force", "label": "In force", "color": "emerald" }, { "value": "amended", "label": "Amended", "color": "sky" },
+                       { "value": "replaced", "label": "Replaced", "color": "amber" }, { "value": "revoked", "label": "Revoked", "color": "rose" } ],
+      "default": { "kind": "literal", "value": "in_force" } },
+    { "key": "filed_by", "label": "Filed by", "type": "reference", "target_entity_id": "ffffffff-0000-0000-0000-000000000001",
+      "default": { "kind": "creator" } }
+  ],
+  "natural_key": [{ "id": "by_number", "name": "Number", "fields": ["number_key"] }],
+  "display_field": "number",
+  "views": [
+    { "key": "all", "name": "Documents", "columns": ["number", "title", "kind", "validity", "filed_by"] }
+  ],
+  "rules": [
+    { "key": "kept_by_workflows", "name": "Written by the app", "message": "File a document or correct its number with the app, not here",
+      "condition": { "join": "and", "leaves": [
+        { "kind": "write", "write": { "op": "changed_any", "fields": ["number", "number_key", "validity"] } },
+        { "kind": "write", "write": { "op": "actor", "negate": true, "test": { "kind": "is_app_run" } } }
+      ] } }
+  ],
+  "access": { "mode": "restricted", "grants": [
+    { "principal": { "kind": "group", "id": "${param:support_group_id}" }, "design": false,
+      "operations": [ { "operation": "read", "scope": "organization" }, { "operation": "list", "scope": "organization" },
+                      { "operation": "create", "scope": "organization" }, { "operation": "update", "scope": "organization" } ] } ] }
+}

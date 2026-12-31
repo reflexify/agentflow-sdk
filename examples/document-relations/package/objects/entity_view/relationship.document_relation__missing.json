@@ -1,0 +1,31 @@
+{
+  "name": "Not in the repository",
+  "type": "grid",
+  "columns": [
+    "link_end_key",
+    "link_start",
+    "type",
+    "clause",
+    "status"
+  ],
+  "filters": [
+    {
+      "field": "link_waiting",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "field": "status",
+      "op": "ne",
+      "value": "refused"
+    },
+    {
+      "field": "link_ended_at",
+      "op": "is_empty"
+    }
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

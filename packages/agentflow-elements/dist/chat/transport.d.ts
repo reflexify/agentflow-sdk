@@ -1,5 +1,17 @@
 import type { Waiting } from './attachment.js';
 import { type ChatLanguage } from './strings.js';
+/** The answer to a question: `message_id` names the question as its row does, which is not the row's own position. */
+export interface Choice {
+    message_id: string;
+    key: string;
+}
+export interface Choices {
+    message_id: string;
+    options: {
+        key: string;
+        label: string;
+    }[];
+}
 export type Author = 'visitor' | 'agent' | 'person' | 'system';
 export interface LoggedMessage {
     position: number;
@@ -18,8 +30,14 @@ export interface LoggedMessage {
     notice?: string;
     /** The message came with a file, which the window cannot show again. */
     file?: 'file' | 'screenshot';
+    /** The answers this message offers. Read through `choicesOf`. */
+    choices?: Choices;
+    /** On the visitor's message that answered by a press, whose `text` is the label. */
+    choice?: Choice;
     created_at: string;
 }
+/** The answers a row offers, or null for a list that does not read, which leaves the row its text alone. */
+export declare function choicesOf(row: LoggedMessage): Choices | null;
 export interface ChatConfig {
     branding: {
         color: string | null;
@@ -104,7 +122,11 @@ export declare function apiOrigin(attribute: string | null, scriptOrigin: string
 export declare function chatApi(origin: string, publicKey: string, fetchImpl: typeof fetch, options?: ChatApiOptions): {
     config: (failed?: () => void, attempts?: number) => Promise<ChatConfig>;
     openSession: (identityToken?: string, signal?: AbortSignal) => Promise<OpenedSession>;
-    post: (token: string, text: string, clientMessageId: string, signal?: AbortSignal) => Promise<{
+    post: (token: string, content: {
+        text: string;
+    } | {
+        choice: Choice;
+    }, clientMessageId: string, signal?: AbortSignal) => Promise<{
         position: number;
     }>;
     postFile: (token: string, text: string, clientMessageId: string, file: Waiting, onProgress: (fraction: number) => void, signal?: AbortSignal) => Promise<void>;

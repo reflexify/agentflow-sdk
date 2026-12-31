@@ -19,8 +19,14 @@ export function raise(el: HTMLElement | null | undefined, open: boolean, host: H
     // jsdom has no :popover-open; its stub records the state in data-shown.
     shown = el.dataset.shown === 'true';
   }
-  if (open && !shown) el.showPopover?.();
-  else if (!open && shown) el.hidePopover?.();
+  if (open && !shown) {
+    el.showPopover?.();
+    // The library behind the layer places it in the next frame. Opened by a key or a press, that comes before anything is
+    // painted; opened inside a frame, the layer would be painted once at the page's corner, or where it last was, so
+    // kit.css draws none of it until then. An attribute, because placing the layer rewrites its whole `style`.
+    el.toggleAttribute('data-placing', true);
+    requestAnimationFrame(() => el.removeAttribute('data-placing'));
+  } else if (!open && shown) el.hidePopover?.();
 }
 
 /** The element that holds focus, inside whatever shadow roots it sits in. */
@@ -38,6 +44,19 @@ export function within(host: Element, node: Node): boolean {
     n = n.parentNode ?? (root instanceof ShadowRoot ? root.host : null);
   }
   return false;
+}
+
+/**
+ * Keeps the library behind a list from taking focus back. It focuses the list's input in the frame after the list opens
+ * or closes, wherever focus went in between, and what the person types next would land in the wrong field. Its call is the
+ * one with `preventScroll`; with focus held outside `host` that one does nothing.
+ */
+export function guardLateFocus(host: HTMLElement, input: HTMLInputElement): void {
+  input.focus = (options) => {
+    const now = deepActiveElement();
+    const elsewhere = !!now && !within(host, now) && !within(now, host);
+    if (!(options?.preventScroll && elsewhere)) HTMLElement.prototype.focus.call(input, options);
+  };
 }
 
 // The kit's open modals, oldest first. With modal={false} no Zag layer blocks pointers, so a lower dialog would also take a

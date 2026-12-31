@@ -1,0 +1,6 @@
+{
+  "label": "Move asked at",
+  "type": "datetime",
+  "filterable": true,
+  "description": "Set it to now to have the relation moved again."
+}

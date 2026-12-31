@@ -44,7 +44,7 @@ function modulePathIsValid(path) {
             return dots !== ".." && dots !== ".";
         }));
 }
-// Why a page cannot be where a notice opens, as work.module_page judges a page; undefined when it can.
+// Why a page cannot be where a notice or a record opens, as work.module_page judges a page; undefined when it can.
 export function openDefect(page, hasUi) {
     if (!hasUi)
         return "needs the package's ui";

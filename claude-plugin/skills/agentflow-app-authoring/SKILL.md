@@ -25,7 +25,7 @@ network: in any project where `pnpm install` has run, the builder is in `node_mo
 builder from GitHub, so it needs the network:
 
 ```bash
-pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-app-builder" \
+pnpm dlx --package "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-app-builder" \
   agentflow-app init my-app --prefix acme --no-site
 cd my-app && pnpm install && pnpm build
 ```
@@ -146,7 +146,7 @@ config/
   entities/<key>.json       one file per entity: fields, views, form, access, rules, stage model, work, comments, source, and whether its records are filed in a unit
   entity_extensions/<key>.json  one file per extension: fields this package adds to a required package's sourced entity, each filled from a `custom.<key>` of the ERP record
   entity_sources/<key>.json  one file per source that fills records of a required package's entity
-  relationships/<key>.json  one file per relationship between records of two entities whose links a workflow step makes, changes and finds
+  relationships/<key>.json  one file per relationship between records of two entities whose links a workflow step makes, changes and finds, with the views and metrics of those links
   agents/<key>.json         one file per agent: name, profile, access, and an optional read_limit (the entities and memory types it may read)
   memory_types/<key>.json   one file per memory type an agent learns or saves into
   memory_relationships/<key>.json  one file per memory relationship
@@ -186,14 +186,14 @@ modules, a string that is exactly one reference becomes the platform's sentinel 
 
 | Write | Names |
 |---|---|
-| `${entity:case}` | an entity of the package |
+| `${entity:case}`, `${relationship:document_relation}` | an entity; a relationship, or its links where a tile, a trigger or a Start step takes an entity |
 | `${workflow:open_case}` | a workflow, by its `key` |
 | `${agent:triage}` | an agent file's key |
 | `${skill:account-access}` | a skill, by the `name` in its frontmatter |
 | `${param:app_users}` | a parameter the manifest declares |
 | `${dashboard:team_overview}` | a dashboard file's key |
 | `${document_template:approval_letter}` | a document template file's key (a `document` step's `documentTemplateId`) |
-| `${entity_view:item/open}` | a view of an entity, written entity/view |
+| `${entity_view:item/open}`, `${entity_metric:item/total}` | a view and a metric of an entity, written entity/key; a view of a relationship's links is `${entity_view:relationship.document_relation/all}` |
 
 The rules:
 
@@ -261,14 +261,14 @@ The rules:
 | You are writing | Read |
 |---|---|
 | `package-manifest.json`, parameters, `requires`, depending on another package (`requires.packages`, `${dep:…}`, `exports`) and building on it (your own entity with a reference; a synced base; `rfx/erp-core`), `egress`, `audience` and `audiencePermissions` (who may open the app, and moving an installed app off its group), `configVersion` | `reference/manifest.md` |
-| an entity: fields, views, the create form; a conversation (records that are threads of messages), one bound to a channel, and one whose app creates its thread records (`thread_record: "app"`), including one that begins with the app's own message (a `to` send, then a link to the thread it went on); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md`; which link between records to use (a reference field, a linking entity, or a relationship in `relationships/` that a step writes): `reference/relationships.md` |
+| an entity: fields, views, the create form; a conversation (records that are threads of messages), one bound to a channel, and one whose app creates its thread records (`thread_record: "app"`), including one that begins with the app's own message (a `to` send, then a link to the thread it went on); a `source` that fills it from a synced stream; an extension that adds fields to another package's sourced entity; records filed in an organizational unit (`requires_unit_classification`) | `reference/entities.md`; which link between records to use (a reference field, a linking entity, or a relationship in `relationships/` that a step writes), and views, metrics, dashboard tiles and a trigger over a relationship's links: `reference/relationships.md`, and a whole app of documents that amend each other, part by part: `reference/relationships-example.md` |
 | who may do what: `access`, grants, record scopes, the unit scopes `placement`, `unit` and `subtree`; the app's own permissions (`app_permissions/`, an entity grant to one and moving an installed app off a group parameter, `suggestedRoles` and the platform permissions they carry, a start grant to one, a permission candidate and its fallback, an action a rule shows only to their holders) | `reference/access.md` |
 | `rules`, `stage_model`; a field fixed once the record exists | `reference/rules-and-stages.md` |
 | turning an entity's records into tasks: `work` (lifecycle, assignment, priority, deadlines, the buttons in the emails about it); a record as a task or a Human step's task; who holds a record; a record whose one file AgentFlow reads and fills fields from (the entity's `document`) | `reference/work.md` |
-| workflows, who they run as, letting a person start work that runs as the service principal (a record, then a trigger), start forms, Human steps, the page a step's task opens at and the buttons in the email about it (`messageActions`), Agent steps that read a conversation and saving from their answer, the files an Agent step sends to the model (`attachments`), the opening workflow that links an app's own thread record (`channelThread` on a record step), email as a channel (threading, matching, plus-tagged reply addresses), a file or a captured screen a chat visitor sends (`channel_data.message_type`, `captured`, `capture`, and a trigger filtered on them), website chat (the snippet, `identity-token`, `endChat()`, `storage`, verifying a visitor before the first message: "Putting the chat on a website"), a file's text in a template, triggers (a cleanup when a run fails or parks: a run-outcome trigger) and what an upgrade does to one it renames, moves or drops, actions, `agentflow.app.mjs` | `reference/workflows.md`; the message events a `connected_app` trigger on an email or messaging connection starts on, their fields and which provider sends which: `reference/message-events.md`; how long a run takes, and laying out its steps so it is fast (fewer steps, a Fork or a chain, routes in an all-or-nothing workflow, passing values, Code steps, where a run's time went): `reference/workflow-cost.md` |
+| workflows, who they run as, letting a person start work that runs as the service principal (a record, then a trigger), start forms, Human steps, the page a step's task opens at and the buttons in the email about it (`messageActions`), Agent steps that read a conversation and saving from their answer, the files an Agent step sends to the model (`attachments`), the opening workflow that links an app's own thread record (`channelThread` on a record step), email as a channel (threading, matching, plus-tagged reply addresses), a question with buttons (`choices`) and its answer (`trigger.choice`), a channel of a chat app such as Slack, a file or a captured screen a chat visitor sends (`channel_data.message_type`, `captured`, `capture`, and a trigger filtered on them), website chat (the snippet, `identity-token`, `endChat()`, `storage`, verifying a visitor before the first message: "Putting the chat on a website"), a file's text in a template, triggers (a cleanup when a run fails or parks: a run-outcome trigger) and what an upgrade does to one it renames, moves or drops, actions, `agentflow.app.mjs` | `reference/workflows.md`; the message events a `connected_app` trigger on an email or messaging connection starts on, their fields and which provider sends which: `reference/message-events.md`; how long a run takes, and laying out its steps so it is fast (fewer steps, a Fork or a chain, routes in an all-or-nothing workflow, passing values, Code steps, where a run's time went): `reference/workflow-cost.md` |
 | each kind of step a workflow may use, how many For Each items run at once (`concurrency`); a `document` step and its template | `reference/steps.md`; the template's layout (tables and rows repeated per list item, masks, page setup, header and footer, expressions): `reference/document-templates.md` |
 | signing: a Signature step, a Human step that signs, a document template with a signing field, saving the signed file, a decline path | `reference/signing.md` |
-| agents and their skills; offering an agent in chat (`chat_enabled`); an agent that searches the documents of records (`document_scope`); a step that searches only the documents its run chose (`agentRef.narrowing.documents`); how long an answer may be and how many model calls a step makes (`budget.maxTokens`, `maxIterations`, `agentRef.overrides`); a skill in every call (`always`) or loaded when asked (`on_demand`) | `reference/agents-and-skills.md` |
+| agents and their skills; offering an agent in chat (`chat_enabled`); an agent that searches the documents of records (`document_scope`); a step that searches only the documents its run chose (`agentRef.narrowing.documents`); an agent or a step that follows the links between records (`relationships`); how long an answer may be and how many model calls a step makes (`budget.maxTokens`, `maxIterations`, `agentRef.overrides`); a skill in every call (`always`) or loaded when asked (`on_demand`) | `reference/agents-and-skills.md` |
 | memory types and relationships, an agent that saves memory, a Learn step | `reference/memory.md` |
 | telling people about a record: the manifest's `notifications` kinds, the Notify step, who is told and who never is | `reference/notifications.md` |
 | dashboards, the `launcher` member, the `ui` member | `reference/dashboards-and-launcher.md` |

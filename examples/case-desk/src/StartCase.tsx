@@ -16,7 +16,7 @@ function refusal(error: AgentFlowError): Failure {
   for (const e of error.fieldErrors ?? []) {
     const { path, message } = (e ?? {}) as { path?: unknown; message?: unknown };
     if (typeof message !== 'string') continue;
-    const key = typeof path === 'string' ? path.split('.').pop() : undefined;
+    const key = typeof path === 'string' ? path.split('/')[1] : undefined;
     if (key === 'summary' || key === 'amount') out[key] ??= message;
     else out.banner ??= message;
   }

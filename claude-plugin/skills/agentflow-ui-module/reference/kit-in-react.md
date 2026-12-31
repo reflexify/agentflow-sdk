@@ -129,7 +129,8 @@ onaf-drill={(e) => onDrill(e.detail)} />`: `onaf-drill` is the listener for `af-
 `AfDrillDetail`. A list tile adds `rows={result.rows} columns={result.columns} onaf-open-record={(e) => openRecord(e.detail)}`:
 `onaf-open-record` is the listener for `af-open-record`, and `e.detail` is an `AfOpenRecordDetail`,
 `{ record, entity, newTab }`. In the wrapper above, add `rows` and `columns` to the properties and `'af-open-record'`
-to the events. Pass a `null` `result` only before the first answer; the tile shows a skeleton until then, and a list tile
+to the events. When the tile lists a relationship's links, those ids are the link's, which has no page: open the record
+where the link starts (`records-api.md`, "Drawing a tile"). Pass a `null` `result` only before the first answer; the tile shows a skeleton until then, and a list tile
 with `rows` or `columns` unset does the same. On a period switch keep the current `result` until the new one arrives: a
 `null` unmounts the chart, and with it the series a person had isolated, the tab stop and the tooltip.
 
@@ -649,8 +650,10 @@ sets `start` and `end` (ISO `yyyy-mm-dd` strings, either `null` for an open end)
   Pointer (`/title`) and names the `af-field` whose `name` is `title`: the field's own `name`, or its control's. So name
   the controls by the field keys the API reports. The message becomes that field's error. A message that names no field
   goes in a summary at the top of the form, with a link to each field that has an error, and focus moves to the summary
-  or to the first field with an error. Set `errors = []` to clear the form's errors; one you put on a field yourself
-  stays.
+  or to the first field with an error. An error stays while the person corrects the field, until you set `errors = []`: do it in
+  the field's `onChange` as soon as the value is right, and not only at the next submit. This clears every
+  field's message, and the next submit shows again what is still wrong. Do not set a shorter list instead: a list with other
+  entries moves the focus to its first field. One you put on a field yourself stays.
 - **Unsaved changes.** While `dirty` is set, leaving the page asks first. The example sets it on any `change` inside
   the form and clears it when the save succeeds.
 - **`form.reset()`** does not clear a kit control, because its value is the module's: each sends `change` with its

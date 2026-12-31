@@ -60,6 +60,10 @@
   let fieldErrors = $state<Record<string, string>>({});
   let failure = $state<Problem | null>(null);
   const shown = $derived(failure ?? keyMissing);
+  const allPlaced = $derived.by(() => {
+    const named = Object.keys(errorsByField(failure?.fieldErrors));
+    return named.length > 0 && named.every((key) => fields.some((f) => f.key === key));
+  });
   let busy = $state(false);
   let loading = $state(false);
   // The host found no open signing task of this app for the step: the Sign button gives way to the notice
@@ -304,8 +308,8 @@
   {#if shown}
     <p part="error" class="error" role="alert">
       {#if shown.code === APP_KEY_MISSING}{shown.detail}{:else}{t('common.error', { code: shown.code })}{/if}
-      <!-- A refused form names its failing paths in the detail; the server sends no field errors with it. -->
-      {#if shown.status === 422 && !shown.fieldErrors?.length && shown.detail}<br />{shown.detail}{/if}
+      <!-- The detail names every failing path. It is left out once each one is said under its own control. -->
+      {#if shown.status === 422 && shown.detail && !allPlaced}<br />{shown.detail}{/if}
       {#if shown.requestId}<br />{t('common.request_id', { id: shown.requestId })}{/if}
     </p>
   {/if}

@@ -1,0 +1,135 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Ask for a page of relations",
+  "description": "Asks for the move of the oldest relations that have no link and no problem.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "page",
+      "name": "Relations that wait",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "page",
+        "label": "Relations that wait",
+        "operation": "search",
+        "entityId": "@obj:entity:relation",
+        "filters": [
+          {
+            "field": "ended_at",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "link_id",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "move_problem",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          }
+        ],
+        "sort": "created_at",
+        "dir": "asc",
+        "limit": 200,
+        "fields": [
+          "type"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "ask",
+      "name": "Ask for each",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "ask",
+        "label": "Ask for each",
+        "operation": "update_each",
+        "entityId": "@obj:entity:relation",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.page.output.records"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "move_asked_at",
+            "kind": "template",
+            "value": "{{ now() }}"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done",
+        "outputMapping": {
+          "found": {
+            "kind": "reference",
+            "value": "nodes.page.output.returnedCount"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_page",
+      "from": "start",
+      "to": "page"
+    },
+    {
+      "id": "e_ask",
+      "from": "page",
+      "to": "ask"
+    },
+    {
+      "id": "e_done",
+      "from": "ask",
+      "to": "done"
+    }
+  ]
+}

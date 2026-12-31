@@ -1,0 +1,6 @@
+{
+  "label": "Number in one spelling",
+  "type": "text",
+  "filterable": true,
+  "description": "What the new relations go by. The workflow Number the documents fills it. Empty it to have a corrected number read again, and then start Ask for the moved relations again."
+}

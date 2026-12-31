@@ -19,7 +19,7 @@ export const CONFIG_MEMBERS = {
     entity: [
         "key", "name", "description", "icon", "accent", "fields", "natural_key", "display_field", "views", "metrics",
         "create_form", "access", "conversation", "rules", "stage_model", "work", "document", "comments", "source",
-        "seed", "requires_unit_classification",
+        "seed", "requires_unit_classification", "record_page",
     ],
     field: [
         "key", "type", "label", "description", "required", "searchable", "filterable", "facetable", "enum_values",
@@ -50,8 +50,8 @@ export const CONFIG_MEMBERS = {
     start_access: ["mode", "group_ids", "permission_ids"],
     notify: ["id", "label", "notification", "recipients", "except"],
     message: [
-        "id", "label", "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "attachments", "typing", "author",
-        "authorDisplay", "cc", "subject", "replyTo", "channel",
+        "id", "label", "connection", "channelThread", "conversation", "draft", "answers", "to", "text", "choices", "attachments", "typing",
+        "author", "authorDisplay", "cc", "subject", "replyTo", "channel",
     ],
     "notify_source.field": ["type", "path"],
     "notify_source.user": ["type", "user_id"],
@@ -77,8 +77,9 @@ export const CONFIG_MEMBERS = {
     memory_end: ["kind", "id"],
     relationship: [
         "key", "display_name", "description", "start_entity", "end_entity", "cardinality", "allow_self_reference",
-        "attribute_schema", "identity", "deprecated",
+        "attribute_schema", "identity", "end_match", "deprecated", "views", "metrics",
     ],
+    relationship_end_match: ["field", "fields"],
     relationship_cardinality: ["ends_per_start", "starts_per_end"],
     relationship_occurrence: ["minimum", "maximum"],
     relationship_attributes: ["type", "additionalProperties", "properties", "required", "x-order"],

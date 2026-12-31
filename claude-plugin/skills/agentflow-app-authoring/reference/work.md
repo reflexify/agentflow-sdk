@@ -6,7 +6,7 @@ puts the records in people's work lists (My Work), routes them to people, and ru
 - `assignable` and `deadline` need `lifecycle` (`needs work.lifecycle`);
 - `work_surface` needs `assignable`.
 
-Beside them, `module_page` names where a record opens in the package's UI module. It needs `work_surface` and the
+Beside them, `module_page` names where a record's work opens in the package's UI module. It needs `work_surface` and the
 package's `ui` (below). `message_actions` puts buttons in the emails about the record's work. It needs `work_surface`
 (below). The document contract is not part of `work`: it is the entity's own member `document`, written
 beside `work`, that makes a record hold one file that AgentFlow reads and fills fields from; it needs no work
@@ -140,6 +140,10 @@ from My Work, from a work notification and from its email, with the record's id 
 person who may open the app's module and read the record is sent there; anyone else, and every deployment with modules
 off, gets AgentFlow's own pane.
 
+**It is for the work alone.** Work opens at `module_page`, else at the entity's `record_page`. A link that is not about the work (search, a
+mention, a source the assistant cites) opens at `record_page`, and on AgentFlow's page when the entity has none (`entities.md`, "The page its
+records open at"). One page for both needs only `record_page`.
+
 - Write `{{ record_id }}` exactly so, with its spaces, at most once, and no other `{{` or `}}`
   (`a module path such as /items/{{ record_id }}`).
 - It needs `work_surface` (`needs work.work_surface`) and the package's `ui` (`needs the package's ui`).
@@ -178,8 +182,16 @@ as an approval.
 } }
 ```
 
-- **A button opens a page and never decides.** The person signs in if they must, sees the record as it is now and
-  confirms. The page asks for the transition's `required_fields`, and the button's text then ends in "…".
+- **A button in the email opens a page and never decides.** The person signs in if they must, sees the record as it is now
+  and confirms. The page asks for the transition's `required_fields`, and the button's text then ends in "…".
+- **Where the organization has connected Slack and turned approvals on, the same declaration also makes a message there,**
+  for people who linked their account. You declare nothing more and need no newer platform. Record details are off until
+  an administrator turns them on: until then every move opens AgentFlow, and only a claim acts in Slack. With details on, a
+  move is decided after one confirmation, but only when the message can show everything the person decides on. It opens
+  AgentFlow when its transition has `required_fields`, when more than 20 fields are filled, or when a filled field cannot
+  be shown whole: a file, a list, rich text, more than one line or 200 characters, or a web or an email address (a name
+  such as Booking.com too, and in the record's name as well). So for a quick approval keep the record small, with
+  no email field, and the move free of input.
 - **Declare no move that requires a reference, file, list or rich text field,** unless the app has a record page of its own
   (`module_page`) that fills it in. The page has no control for one and sends the person to the record, where AgentFlow's
   own page offers only a plain text box for it.

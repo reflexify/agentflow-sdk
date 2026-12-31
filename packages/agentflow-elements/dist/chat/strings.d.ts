@@ -55,6 +55,8 @@ declare const en: {
     verifyFailed: string;
     tooManyTries: string;
     resent: string;
+    choicesSaid: string;
+    answeredElsewhere: string;
     attachFile: string;
     moreOptions: string;
     captureScreen: string;

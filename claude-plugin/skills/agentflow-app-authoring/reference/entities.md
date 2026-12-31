@@ -20,6 +20,7 @@ Access, rules, stage models and work have their own reference files; `source` an
 | `conversation` | declares the entity a conversation (below); write `null` for any other entity |
 | `rules`, `stage_model` | see `rules-and-stages.md` |
 | `work` | see `work.md` |
+| `record_page` | the page of the package's UI module where the entity's records open, such as `"/articles/{{ record_id }}"` (below, "The page its records open at") |
 | `document` | `{ "extract_fields"?, "context_fields"? }`: each record holds one file that AgentFlow reads; see `work.md`, "`document`: one file per record, read for you" |
 | `source` | fills the entity from a synced stream; its records are then read-only (below) |
 | `requires_unit_classification` | `true` files every record in an organizational unit: the platform adds a read-only `unit` field, and a grant may scope to a person's unit (below, "Records filed in a unit"). A boolean; anything else is refused at `/requires_unit_classification` |
@@ -357,6 +358,19 @@ refused with `not a member the package's entity_field lists`. `sensitive` is ref
 never secures a field, so write `"recommendedSecured": true` to ask the organization to (`access.md`, "Fields only
 some people may read").
 
+**`reference_filter`** on a reference to Users limits it to one group:
+`"reference_filter": [{ "field": "member_of", "op": "in", "value": ["${param:staff}"] }]`, or everybody outside it with `"not_in"`.
+AgentFlow's pickers offer only those people, and a write of anyone else is refused with `ENTITY_REFERENCE_INVALID`. **The check
+runs on every write of the record, not only when this field changes.** When the person leaves the group, or the parameter gets
+another group, each later write of a record that still names them is refused, a workflow's too, until the field names a member.
+The message speaks of a missing target record. So use it for a field that is reassigned when people change, such as who handles a
+case now, and leave it out for who did something once. The field then takes anybody, and you keep each picker to the group: on
+the entity's own create form with `"x-refFilter": [{ "field": "member_of", "op": "in", "value": ["${param:staff}"] }]` on the
+property, beside its `"x-entity": "user"` (for one person; the install refuses it on a list), on the launch card with the same
+member (`workflows.md`, "A person from one group"), and on your own page by asking for the group's members (`records-api.md` of
+the UI skill, `group_id`). None of them is checked when the record is written: a workflow or another client can still name
+somebody else.
+
 **`queriedByApp`** says that your module filters or sorts on the field: set `"queriedByApp": true` on each field a
 records query of the module names in a `filter` or a `sort`. AgentFlow does not read the module's code, so this is how
 it learns. It changes nothing for the people who use the app. It lets AgentFlow warn an admin who is about to secure
@@ -389,7 +403,7 @@ to have that check shows the mistake on the admin's setup page instead. The thir
 
 | `type` | Notes, and what it accepts |
 |---|---|
-| `text` | `"format"`: `email`, `url`, `phone` or `richtext` (long text: `summary` above). `"format_options": { "mentions": true }` lets its value hold `@` mentions of people and records, never on the display field. Constraints: `min_length`, `max_length`, `pattern`, `enforce_format` |
+| `text` | `"format"`: `email`, `url`, `phone` or `richtext` (long text: `summary` above). `"format_options": { "mentions": true }` lets its value hold `@` mentions of people and records, never on the display field. Constraints: `min_length`, `max_length`, `pattern`, `enforce_format`. `format` alone refuses nothing: `"enforce_format": true` refuses a value that is no email or URL, and goes with those two only; for a phone write a `pattern` |
 | `number` | `"format"`: `currency` (with `format_options.currency_code`, three capital letters), `percent`, `duration` (`duration_unit` `seconds`, `minutes` or `hours`; `duration_format` `human`, `hh_mm` or `hh_mm_ss`) or `rating` (`rating_max` 1 to 10). `format_options`: `decimal_places` 0 to 8 (`"format_options": { "decimal_places": 2 }`), and `separators`: `locale` (the default: the reader's language), `comma_dot` (`1,234.5`), `dot_comma` (`1.234,5`), `space_comma` (`1 234,5`) or `none` (the language's decimal, no groups), in which AgentFlow's tables, record page, tiles and forms show and read the number whatever the reader's language; a module passes the same word to `af-number-input`'s `separators`. Neither option goes on `rating` or `duration`. Constraints: `minimum`, `maximum`. The server stores the number as sent and never rounds it. `decimal_places` fixes the fraction digits AgentFlow shows (`98.5` at 2 is `98.50`, a longer value rounded on screen), and AgentFlow's own forms round what a person types to that many. With none, its forms keep every digit, while its tables, record page and tiles show at most three, so `0.000123` reads as `0` there. A field that must keep more digits than it shows takes no `decimal_places`. A `percent` field stores the percentage itself (`98.5` is 98.5%). A value with more digits than that is the module's to draw (the UI skill's `kit-in-react.md`, "A form") |
 | `boolean` | |
 | `date`, `datetime` | `"format"`: `dd_mm_yyyy`, `mm_dd_yyyy`, `iso`, `long`, `month_year` or `relative`. A `datetime` also takes `format_options.time_style`: `12h` or `24h`. No field takes a mask of your own (`DD.MM.YYYY`): `dd_mm_yyyy` shows a date as 20/02/2026, and a module that wants another mask draws it itself |
@@ -406,8 +420,8 @@ to have that check shows the mistake on the admin's setup page instead. The thir
 format (`text` takes `email`, `url`, `phone` and `richtext`). The value is stored, and arrives in a record's `body`,
 as a **Markdown string** in the form AgentFlow's own editor and the kit's `af-rich-editor` both read and write
 (`*em*`, `**bold**`, `- ` bullets, `[text](url)` links, a backslash for a hard break). To show it in a UI module,
-use `af-rich-editor` with `readonly` and the Markdown as its `value` (`@reflexify/agentflow-elements/kit`; a
-read-only editor has no toolbar and cannot be edited), and to edit it, the same element without `readonly`, which
+use `af-markdown` with the Markdown as its `value` and, for a text with mentions, the `mentions` that came with the record as
+its `mentions` (`@reflexify/agentflow-elements/kit`), and to edit it, `af-rich-editor`, which
 reports the new Markdown in its `change` event. The kit exports no function that turns Markdown into HTML: if you
 render it yourself, never put the result in `innerHTML`. For a plain note a person types in one go, a `text` field
 with `max_length` and no `format` holds any string you put in it, but nothing in the config asks the record page
@@ -515,7 +529,10 @@ reference the record that holds it. `copy` needs an AgentFlow build from 2026-10
 ### Formulas and rollups
 
 A formula reads the record's own fields: `{ "key": "checklist_done", "type": "formula",
-"formula_expression": "count_if(checklist, \"done\")", "formula_result_type": "number" }`.
+"formula_expression": "count_if(checklist, \"done\")", "formula_result_type": "number" }`. `~` joins texts, with
+`"formula_result_type": "text"`: `(number or "") ~ " · " ~ (name or "")`. Write the `or ""`: a field that somebody emptied is
+null, and `~` writes a null as the word `None`. On a field of type `number` it also leaves out a 0. Neither `build` nor `lint` reads the expression, so a mistake in it is refused only when the package is
+installed (`ENTITY_FORMULA_INVALID`).
 
 A formula also reads one field of the record a single reference points at: with a `customer` reference,
 `customer.tier`, or `"VIP" if customer.is_vip else "Standard"`. One hop only (`customer.region.name` is refused),
@@ -578,7 +595,8 @@ A person cannot type the number: it is minted when the record is created, so lea
 ## Views
 
 Each view becomes an `entity_view:<entity>/<key>` object. Members: `key`, `name`, `description`, `type`,
-`config`, `columns`, `filters`, `sort`, `audience`.
+`config`, `columns`, `filters`, `sort`, `audience`. A relationship's file takes `views` too, of its links, which are lists
+only (`relationships.md`, "Views and metrics of links").
 
 - `audience`: the package's own permissions whose holders are offered the view, `["${app_permission:<key>}"]`, one
   to 64, none twice, none `deprecated`. Leave it out and everyone who can open the entity is offered the view. It
@@ -644,7 +662,10 @@ Each view becomes an `entity_view:<entity>/<key>` object. Members: `key`, `name`
   end. `before_today` is every day before today and `after_today` every day after it; neither includes today.
   An AgentFlow build older than the release that added those two refuses them at install, and
   `minPlatformVersion` is a month, so it cannot tell such a build from a later one in the same month: check the
-  deployment's release before relying on them.
+  deployment's release before relying on them. No window says "more than a week ago".
+  For a view, give the entity a formula field with the later day, `"formula_expression": "date_add(due, 7, \"days\")"`
+  with `"formula_result_type": "date"`, and filter that field `within` `before_today`. A search
+  step's filter can use `date_add` itself (`runtime.md`, "Business days and the organization's time zone").
 
   **An "overdue" view.** Ship a view whose fixed filters are the open statuses and
   `{ "field": "due", "op": "within", "value": "before_today" }`, with `sort` `{ "key": "due", "dir": "asc" }` so
@@ -701,7 +722,8 @@ An entity's `metrics` are its metric catalogue, the figures over its records tha
 an `entity_metric:<entity>/<key>` object. Members: `key`, `label` (required, with something in it) and `fn` (required),
 and the members a dashboard measure takes besides: `field`, `filter`, `group_by`, `ratio`, `thresholds`, `color`,
 `percentile` and `duration` (`dashboards-and-launcher.md` describes each `fn` and member). `deprecated: true` lets one go
-in a later release, as for any object.
+in a later release, as for any object. A relationship's file takes `metrics` of its links in the same form
+(`relationships.md`).
 
 ```json config
 { "metrics": [
@@ -891,6 +913,26 @@ covers alone and that names an inverse. Users itself takes no fields from a pack
   release that drops the link drops the defaults that fill from it in the same release: the install takes them off
   first, whichever the manifest lists first. A default the organization added itself blocks the release the same
   way, naming its field.
+
+## The page its records open at
+
+`"record_page": "/articles/{{ record_id }}"` makes every link in AgentFlow that opens a record of the entity (search, a list, a
+mention, a notice, an email, a source the assistant cites) lead to that page of the package's module, with the record's id in
+place of `{{ record_id }}`. Only a person who may open the app's module and read the record is sent there. Anyone else, and every
+deployment with modules off, gets AgentFlow's own page.
+
+- It needs the package's `ui` (`needs the package's ui`) and no `work`. Declare it when the module has a page for reading one record.
+- The path follows the rule of `work.module_page` (`work.md`): it starts with `/`, holds `{{ record_id }}` exactly so at most once and no
+  other `{{` or `}}`, and has no `//`, `\`, or `.` or `..` segment. The 200-character limit counts the path with the id in it, so a path
+  that holds the placeholder is at most 179 characters. Lint reports `record_page_without_ui` or `record_page_invalid`.
+- An entity with `work` may name both. Its work (My Work, a work notice) opens at `work.module_page`, everything else at `record_page`. With
+  only `record_page`, its work opens there too. With only `work.module_page`, its records open on AgentFlow's page.
+- A link may carry a place in the page, `…#sick-leave`, which the module reads from its own path (the `agentflow-ui-module` skill's `routes.md`).
+  Leave `#` out of `record_page` itself: a page that declares one loses the link's place.
+- A link to a comment stays on AgentFlow's page, which shows the thread. A reference field shows the record it names as a chip, which
+  is no link.
+- The page is the app's: an organization cannot change it, and a release may change it alone.
+- It needs platform `2028.03`, which `build` raises `minPlatformVersion` to (`manifest.md`).
 
 ## Comments
 

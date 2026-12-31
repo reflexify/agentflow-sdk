@@ -22,7 +22,13 @@ const ASSIGNABLE_FIELDS = {
 const CLOCK_FIELDS = { state: "enum", outcome: "enum", due_at: "datetime", breached_at: "datetime", stopped_at: "datetime", minutes: "number" };
 const DOCUMENT_FIELDS = { document_file: "file", document_status: "enum", document_page_count: "number" };
 // The platform's system fields every entity has, which the document contract may show the model and a search return.
-export const SYSTEM_FIELDS = ["created_at", "updated_at", "created_by", "owner"];
+export const SYSTEM_FIELD_TYPES = [
+    { key: "created_at", type: "datetime" },
+    { key: "updated_at", type: "datetime" },
+    { key: "created_by", type: "reference", target_entity_id: USERS },
+    { key: "owner", type: "reference", target_entity_id: USERS },
+];
+export const SYSTEM_FIELDS = SYSTEM_FIELD_TYPES.map((field) => field.key);
 // The field types document extraction can fill.
 const EXTRACT_TYPES = ["text", "number", "boolean", "date", "datetime", "enum", "multi_select"];
 const SEEDED_TARGETS = {

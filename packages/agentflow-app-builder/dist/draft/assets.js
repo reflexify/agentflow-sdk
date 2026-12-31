@@ -1,6 +1,6 @@
 import { at, objectPath } from "../core.js";
-import { entityPicker } from "./entities.js";
-import { entityTarget, unsentinel, unsupported, shown } from "./unsentinel.js";
+import { entityPicker, metricSources, viewSources } from "./entities.js";
+import { entityTarget, linksOr, relationshipKeys, unsentinel, unsupported, shown } from "./unsentinel.js";
 export const UI_SOURCE = "ui/built";
 export const UI_README = `# ui/
 
@@ -19,7 +19,7 @@ export function agentSource(draft, key) {
     const body = draft.take(`agent:${key}`);
     if ("key" in body)
         unsupported(where, "/key", "an agent's body never names its key");
-    return { key, ...unsentinel(body, where, "", { memorySave: memorySave }) };
+    return { key, ...unsentinel(body, where, "", { memorySave: memorySave, relationships: relationshipKeys }) };
 }
 // A memorySave's `about` holds entities, which may be a required entity's reserved id, or the package's own types.
 function memorySave(value, where, pointer) {
@@ -58,13 +58,20 @@ export function memoryRelationshipSource(draft, key) {
     };
     return { key, ...unsentinel(body, where, "", { from: end, to: end }) };
 }
-// The inverse of `relationshipObject`.
+// The inverse of `relationshipObject` and `linkObjects`.
 export function relationshipSource(draft, key) {
     const where = objectPath(`relationship:${key}`);
     const body = draft.take(`relationship:${key}`);
     if ("key" in body)
         unsupported(where, "/key", "a relationship's body never names its key");
-    return { key, ...unsentinel(body, where, "", { start_entity: entityTarget, end_entity: entityTarget }) };
+    const source = { key, ...unsentinel(body, where, "", { start_entity: entityTarget, end_entity: entityTarget }) };
+    const views = viewSources(draft, `relationship.${key}`);
+    const metrics = metricSources(draft, `relationship.${key}`);
+    if (views.length)
+        source.views = views;
+    if (metrics.length)
+        source.metrics = metrics;
+    return source;
 }
 const PLAIN_VALUE = (value) => /^\S(?:.*\S)?$/.test(value) && !/[\r\n]/.test(value) && !/^["'|>&*!#%@`[{?:,\]}-]/.test(value) && !/(: | #|:$)/.test(value);
 // The inverse of `skillObject`: the frontmatter, then the body after the closing line's break. The
@@ -88,7 +95,7 @@ export function dashboardSource(draft, key) {
     const source = { key, name: body.name };
     if ("description" in body)
         source.description = body.description;
-    source.tiles = unsentinel(body.tiles, where, "/tiles", { entity_id: entityTarget });
+    source.tiles = unsentinel(body.tiles, where, "/tiles", { entity_id: linksOr(entityTarget) });
     return source;
 }
 // The inverse of `documentTemplateObject`.

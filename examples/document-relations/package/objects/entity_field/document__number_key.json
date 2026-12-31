@@ -1,0 +1,6 @@
+{
+  "label": "Number in one spelling",
+  "type": "text",
+  "filterable": true,
+  "description": "What the relations between documents go by. The app fills it from the number."
+}

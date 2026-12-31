@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatConfig, LoggedMessage } from '../src/chat/transport.js';
+import type { ChatConfig, Choice, LoggedMessage } from '../src/chat/transport.js';
 
 const VISITOR_ECHO_MS = 1_200;
 const TYPING_AFTER_MS = 200;
@@ -10,6 +10,14 @@ const ANSWER_AFTER_MS = 1_200;
 const DELTA_EVERY_MS = 40;
 const SLOW_UPLOAD_MS = 1_000;
 export const CHAT_SERVER_CODE = '123456';
+/** What the agent offers a visitor who writes "choose": five, each at most 40 characters. */
+export const CHAT_SERVER_CHOICES = [
+  { key: 'hn', label: 'Hà Nội' },
+  { key: 'dn', label: 'Đà Nẵng, 24 Bạch Đằng, quận Hải Châu' },
+  { key: 'hcm', label: 'Thành phố Hồ Chí Minh, 135 Nam Kỳ Khởi N' },
+  { key: 'hp', label: 'Hải_Phòng_một_nhãn_dài_không_có_dấu_cách' },
+  { key: 'none', label: 'Somewhere else, I will write the address' },
+];
 
 export const CHAT_SERVER_CONFIG: ChatConfig = {
   branding: {
@@ -195,12 +203,17 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
       case 'POST messages': {
         const thread = threadOf(req, publicKey);
         if (!thread) return problem(res, 401, 'CHAT_SESSION_INVALID');
-        const { text, client_message_id: clientId } = (await readJson(req)) as { text: string; client_message_id: string };
+        const { choice, client_message_id: clientId, ...body } = (await readJson(req)) as { text?: string; choice?: Choice; client_message_id: string };
         const stored = thread.rows.find((r) => r.client_message_id === clientId);
         if (stored) return send(res, 200, { position: stored.position });
         if (!thread.open) return problem(res, 409, 'MESSAGE_THREAD_CLOSED');
+        const asked = thread.rows.filter((r) => r.choices).at(-1);
+        const option = choice && asked?.choices?.options.find((o) => o.key === choice.key);
+        const closed = thread.rows.some((r) => r.author === 'visitor' && r.position > (asked?.position ?? 0));
+        if (choice && (!option || asked!.choices!.message_id !== choice.message_id || closed)) return problem(res, 409, 'CHAT_CHOICE_CLOSED');
+        const text = option?.label ?? body.text!;
         posted.set(publicKey, (posted.get(publicKey) ?? 0) + 1);
-        const row = log(thread, { author: 'visitor', author_display: null, text, client_message_id: clientId });
+        const row = log(thread, { author: 'visitor', author_display: null, text, client_message_id: clientId, ...(choice && { choice }) });
         send(res, 200, { position: row.position });
         later(VISITOR_ECHO_MS, () => {
           show(thread, row);
@@ -208,6 +221,10 @@ export async function startChatServer(allowedOrigin: string): Promise<ChatServer
             typing(thread, new Date(Date.now() + 10_000).toISOString());
             later(ANSWER_AFTER_MS, () => {
               if (!thread.open) return;
+              if (/choose/i.test(text)) {
+                show(thread, log(thread, { author: 'agent', author_display: 'Mai', text: 'Where do you want to collect it?', client_message_id: null, choices: { message_id: randomUUID(), options: CHAT_SERVER_CHOICES } }));
+                return typing(thread, null);
+              }
               if (!/order/i.test(text) || thread.verified) return answer(thread, `Thanks! You wrote: ${text}`);
               show(thread, log(thread, { author: 'agent', author_display: 'Mai', text: 'I need to confirm it’s you first.', client_message_id: null }));
               typing(thread, null);

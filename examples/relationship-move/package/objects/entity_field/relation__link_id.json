@@ -1,0 +1,6 @@
+{
+  "label": "Link",
+  "type": "text",
+  "filterable": true,
+  "description": "The id of the link that took this relation's place."
+}

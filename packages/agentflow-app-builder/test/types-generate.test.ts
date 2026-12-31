@@ -100,6 +100,40 @@ describe("generateTypes", () => {
     expect(generateTypes(manifest, new Map(bodies))).toBe(EXPECTED);
   });
 
+  it("gives the fields of a relationship's links, and no such interface for a package without a relationship", () => {
+    const relationship = {
+      start_entity: "@obj:entity:case",
+      end_entity: "@obj:entity:legacy",
+      end_match: { field: "number" },
+      attribute_schema: {
+        type: "object",
+        properties: {
+          pages: { type: "number", title: "Pages" },
+          kind: { type: "string", title: "Kind", oneOf: [{ const: "amends", title: "Amends" }, { const: "cites", title: "Cites" }] },
+          tags: { type: "array", title: "Tags", items: { enum: ["a", "b"] } },
+        },
+      },
+    };
+    const text = generateTypes({ ...manifest, objects: [...manifest.objects, { key: "relationship:cites", kind: "relationship" }] }, new Map([...bodies, ["relationship:cites", relationship]]));
+    expect(text).toContain(`export interface LinkFields {
+  cites: {
+    created_at?: string | null;
+    created_by?: string | null;
+    kind?: 'amends' | 'cites' | null;
+    link_end?: string | null;
+    link_end_key?: string | null;
+    link_ended_at?: string | null;
+    link_start?: string | null;
+    link_waiting?: boolean | null;
+    owner?: string | null;
+    pages?: number | null;
+    tags?: ('a' | 'b')[] | null;
+    updated_at?: string | null;
+  };
+}`);
+    expect(generateTypes(manifest, new Map(bodies))).not.toContain("LinkFields");
+  });
+
   it("says memory types and relationships are left out when the package has them", () => {
     const withMemory = {
       ...manifest,

@@ -1,0 +1,28 @@
+{
+  "name": "To review",
+  "type": "grid",
+  "columns": [
+    "link_start",
+    "type",
+    "clause",
+    "quote",
+    "link_end",
+    "link_end_key",
+    "updated_at"
+  ],
+  "filters": [
+    {
+      "field": "status",
+      "op": "eq",
+      "value": "pending"
+    },
+    {
+      "field": "link_ended_at",
+      "op": "is_empty"
+    }
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

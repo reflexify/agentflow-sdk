@@ -1,5 +1,5 @@
 import type { Waiting } from './attachment.js';
-import type { LoggedMessage, ReplyEvent } from './transport.js';
+import type { Choice, LoggedMessage, ReplyEvent } from './transport.js';
 
 /**
  * `held`: written while the chat must be verified first, and posted only once it is. `refused`: refused for what it
@@ -12,6 +12,8 @@ export interface Pending {
   text: string;
   state: PendingState;
   file?: Waiting;
+  /** A press, whose `text` is the label. It answers a question of the chat it was made in, so it goes into no other. */
+  choice?: Choice;
   /** What a file the window no longer shows was. With `file` still there, it is only on its way: sent, it goes. */
   fileGone?: Waiting['kind'];
 }
@@ -34,10 +36,12 @@ export interface Conversation {
   pending: Pending[];
   typingUntil: number | null;
   replies: Reply[];
+  /** The questions a press was refused as closed, which may have no row to say so. */
+  closed: readonly string[];
 }
 
 export type ConversationAction =
-  | { type: 'write'; clientId: string; text: string; held?: boolean; file?: Waiting }
+  | { type: 'write'; clientId: string; text: string; held?: boolean; file?: Waiting; choice?: Choice }
   | { type: 'posted' | 'failed' | 'refused' | 'retry' | 'hold'; clientId: string }
   | { type: 'release' }
   | { type: 'logged'; row: LoggedMessage }
@@ -47,9 +51,10 @@ export type ConversationAction =
   | { type: 'reset' }
   | { type: 'forgetFiles' | 'hideFiles' }
   | { type: 'clear'; keep?: readonly string[] }
-  | { type: 'drop'; clientIds: readonly string[] };
+  | { type: 'drop'; clientIds: readonly string[] }
+  | { type: 'choiceClosed'; messageId: string };
 
-export const EMPTY_CONVERSATION: Conversation = { rows: [], pending: [], typingUntil: null, replies: [] };
+export const EMPTY_CONVERSATION: Conversation = { rows: [], pending: [], typingUntil: null, replies: [], closed: [] };
 
 const PENDING_STATE = { posted: 'sent', failed: 'failed', refused: 'refused', retry: 'sending', hold: 'held' } as const;
 
@@ -131,7 +136,7 @@ function onStoredRow(c: Conversation, row: LoggedMessage): Conversation {
 export function reduce(c: Conversation, action: ConversationAction): Conversation {
   switch (action.type) {
     case 'write':
-      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: action.held ? 'held' : 'sending', file: action.file }] };
+      return { ...c, pending: [...c.pending, { clientId: action.clientId, text: action.text, state: action.held ? 'held' : 'sending', file: action.file, choice: action.choice }] };
     case 'posted':
     case 'failed':
     case 'refused':
@@ -166,15 +171,17 @@ export function reduce(c: Conversation, action: ConversationAction): Conversatio
     case 'reconnected':
       return { ...c, replies: c.replies.filter((r) => r.shown !== 'live' || r.done || r.parked) };
     case 'reset':
-      return { rows: [], pending: c.pending.filter((p) => p.state !== 'sent'), typingUntil: null, replies: [] };
+      return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => p.state !== 'sent' && !p.choice) };
     case 'forgetFiles':
       return { ...c, pending: c.pending.map(({ file, ...p }) => (file ? { ...p, fileGone: file.kind } : p)) };
     case 'hideFiles':
       return { ...c, pending: c.pending.map((p) => (p.file ? { ...p, fileGone: p.file.kind, file: p.state === 'sending' ? p.file : undefined } : p)) };
     case 'clear':
-      return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => action.keep?.includes(p.clientId)) };
+      return { ...EMPTY_CONVERSATION, pending: c.pending.filter((p) => !p.choice && action.keep?.includes(p.clientId)) };
     case 'drop':
       return { ...c, pending: c.pending.filter((p) => !action.clientIds.includes(p.clientId)) };
+    case 'choiceClosed':
+      return { ...c, closed: [...c.closed, action.messageId], pending: c.pending.filter((p) => p.choice?.message_id !== action.messageId) };
   }
 }
 

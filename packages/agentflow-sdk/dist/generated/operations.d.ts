@@ -212,6 +212,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
     readonly idempotent: false;
 }, {
     readonly method: "GET";
+    readonly path: "/entities/{entity_id}/records/{record_id}/relationships";
+    readonly idempotent: false;
+}, {
+    readonly method: "GET";
     readonly path: "/entities/{entity_id}/records/{record_id}/runs";
     readonly idempotent: false;
 }, {
@@ -385,6 +389,10 @@ export declare const PUBLISHED_OPERATIONS: readonly [{
 }, {
     readonly method: "GET";
     readonly path: "/platform";
+    readonly idempotent: false;
+}, {
+    readonly method: "GET";
+    readonly path: "/relationships";
     readonly idempotent: false;
 }, {
     readonly method: "GET";

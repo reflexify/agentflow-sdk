@@ -68,11 +68,11 @@ starter's ranges, and the scripts as in step 3:
 
 ```bash
 pnpm add "react@^19.3.0" "react-dom@^19.3.0" "@tanstack/react-query@^5.108.7"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-elements"
-pnpm add "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-sdk"
-pnpm add -D "vite@^8.3.1" "@vitejs/plugin-react@^6.1.1" "jsdom@^30.1.1" "@testing-library/react@^16.3.3" \
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-elements"
+pnpm add "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-sdk"
+pnpm add -D "vite@^8.3.7" "@vitejs/plugin-react@^6.1.1" "jsdom@^30.1.1" "@testing-library/react@^16.3.3" \
   "@types/react@^19.3.0" "@types/react-dom@^19.3.0"
-pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only those the project lacks
+pnpm add -D "vitest@^5.0.3" "typescript@^7.0.2" "@types/node@^26.6.2"   # only those the project lacks
 ```
 
 ### 2. Read
@@ -88,7 +88,7 @@ pnpm add -D "vitest@^5.0.1" "typescript@^7.0.2" "@types/node@^26.6.2"   # only t
   through `host.api`, and one in memory for the demo and the tests. Pattern: `src/module/cases-api.ts`,
   `src/module/http-cases-api.ts`, `src/module/memory-cases-api.ts`.
 - The starter lists every case unfiltered. A filter, a sort, the names of referenced records (`ref_labels`), a file
-  upload, where a field's value came from, and people, groups and units (the installation's `parameters` among them): `reference/records-api.md`.
+  upload, where a field's value came from, a record's links to other records (a relationship that workflows write, read with `recordRelationships`), and people, groups and units (the installation's `parameters` among them): `reference/records-api.md`.
 - Which reads ask for `include_capabilities`, the order a page makes its reads, what each costs, and how to keep the reads each interaction (a keystroke, a page, a navigation) makes few, with screens reading through TanStack Query and `createModuleQueryClient(QueryClient)`: `reference/performance.md`. Decide it here: the interface fixes which reads carry capabilities.
 - A screen that only reads, with no create dialog: `reference/read-only-screens.md` says what to delete and what the checks will not tell you.
 - A refused call carries AgentFlow's own sentence, with any leading code stripped, as `toCasesError` in
@@ -105,7 +105,7 @@ does nothing once the module has closed. The whole mount, for a module with no s
 
 - **Routes.** The module's path comes from `host.onLocationChange` (called at once, then on each `navigate`) and
   moves with `host.navigate('/items/42')`. The starter's narrowed `ScreenHost` must be widened to use them or
-  `host.assistant`. The `usePath` hook, the widening, and the record page a `work.module_page` opens (any status; never via `/inbox`): `reference/routes.md`.
+  `host.assistant`. The `usePath` hook, the widening, and the record page a `record_page` or a `work.module_page` opens (any status, a `#place`; never via `/inbox`): `reference/routes.md`.
 - Tell the assistant what is open, when the module has records: call `host.assistant?.setContext({ entity, record })`
   with the entity's key in your package and the record's id, from an effect on the real route (the path above),
   and `null` when no record is open. The key is the one you wrote (`item`), not the key AgentFlow installed it under

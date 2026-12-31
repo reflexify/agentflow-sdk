@@ -1,0 +1,70 @@
+{
+  "name": "Document relations",
+  "description": "What waits for a review, what is not in the repository, and the approved relations by type.",
+  "tiles": [
+    {
+      "kind": "chart",
+      "chart": "bar",
+      "id": "0190f8f4-0000-7000-8000-000000000701",
+      "label": "Approved relations by type",
+      "query": {
+        "entity_id": "@obj:relationship:document_relation",
+        "measures": [
+          {
+            "id": "0190f8f4-0000-7000-8000-000000000711",
+            "fn": "count",
+            "primary": true
+          }
+        ],
+        "filter": {
+          "field_filters": [
+            {
+              "field": "link_ended_at",
+              "op": "is_empty"
+            },
+            {
+              "field": "status",
+              "op": "eq",
+              "value": "approved"
+            }
+          ]
+        }
+      },
+      "split_by": {
+        "field": "type"
+      },
+      "position": {
+        "row": 0,
+        "col": 0,
+        "w": 24,
+        "h": 8
+      }
+    },
+    {
+      "kind": "list",
+      "id": "0190f8f4-0000-7000-8000-000000000702",
+      "label": "To review",
+      "entity_id": "@obj:relationship:document_relation",
+      "view_id": "@obj:entity_view:relationship.document_relation/to_review",
+      "position": {
+        "row": 8,
+        "col": 0,
+        "w": 24,
+        "h": 10
+      }
+    },
+    {
+      "kind": "list",
+      "id": "0190f8f4-0000-7000-8000-000000000703",
+      "label": "Not in the repository",
+      "entity_id": "@obj:relationship:document_relation",
+      "view_id": "@obj:entity_view:relationship.document_relation/missing",
+      "position": {
+        "row": 18,
+        "col": 0,
+        "w": 24,
+        "h": 10
+      }
+    }
+  ]
+}

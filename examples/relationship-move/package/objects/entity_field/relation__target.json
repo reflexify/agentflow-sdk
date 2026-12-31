@@ -1,0 +1,6 @@
+{
+  "label": "Target",
+  "type": "reference",
+  "target_entity_id": "@obj:entity:document",
+  "filterable": true
+}

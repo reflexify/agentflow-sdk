@@ -49,7 +49,8 @@ A package that declares `notifications` or holds a `notify` step needs platform 
   an unclosed one included. `label` takes no placeholder.
 - **`open`**: a page of the package's module the notice opens at. It follows `work.module_page`: it starts with
   `/`, may hold `{{ record_id }}` (with its spaces) at most once, and needs the package's `ui` (`work.md`,
-  "`module_page`"). Leave it out and the notice opens AgentFlow's own record page.
+  "`module_page`"). Leave it out and the notice opens where the entity's records
+  open: at its `record_page` (`entities.md`), else at its `work.module_page`, else on AgentFlow's own record page.
 - **`default_channels`**: `["email"]` is the only value today. It means the kind emails a person until they turn
   it off; leave it out for a kind that only rings the bell. Choose it for a notice about the reader alone ("a task
   was assigned to you"), not for one that fires often or tells a whole group. The admin sees the kinds that email by
@@ -178,7 +179,7 @@ already sends for your entity's `work` (`work.md`).
 
 A Human step's task is announced by AgentFlow too. To let people act on it from their email, give the step
 `messageActions` (`workflows.md`, "The email about the step's task") rather than sending an app's notice beside it: an app's
-notice has no buttons, and people would get two. The same holds for an entity's own work: give its `work`
+notice has no buttons and never goes to Slack, and people would get two. The same holds for an entity's own work: give its `work`
 `message_actions` (`work.md`).
 
 ## Before you hand off

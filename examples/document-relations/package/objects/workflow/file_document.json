@@ -1,0 +1,412 @@
+{
+  "schemaVersion": "1.0",
+  "name": "File a document",
+  "description": "Files a document, or corrects the number of one that is here.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "document": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "The document whose number is corrected; none files a new one"
+      },
+      "number": {
+        "type": "string",
+        "title": "Number",
+        "maxLength": 60
+      },
+      "title": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Title",
+        "maxLength": 500
+      },
+      "kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "title": "Kind",
+        "enum": [
+          "regulation",
+          "decision",
+          "notice",
+          null
+        ]
+      }
+    },
+    "required": [
+      "number"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "filed",
+    "corrected",
+    "no_number",
+    "number_taken"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "spell",
+      "name": "Bring the number to one spelling",
+      "node_type": "code",
+      "parameters": {
+        "id": "spell",
+        "label": "Bring the number to one spelling",
+        "language": "javascript",
+        "source": "// The one spelling of a number or a clause: NFC, one case, single spaces, none at the ends.\nfunction spell(text) {\n  return String(text ?? \"\").normalize(\"NFC\").toUpperCase().normalize(\"NFC\").replace(/\\s+/g, \" \").trim();\n}\n\nfunction main(inputs) {\n  if (\"number\" in inputs) return { key: spell(inputs.number) };\n  if (\"texts\" in inputs) return { keys: inputs.texts.map(spell) };\n\n  const own = \"own_number\" in inputs ? spell(inputs.own_number) : \"\";\n  const given = \"citations\" in inputs ? inputs.citations : [];\n  const kept = new Map();\n  for (const citation of given ?? []) {\n    const number = spell(citation.number);\n    if (number === \"\" || number === own) continue;\n    // No clause is null: an empty text would be a value of its own in the relation's identity.\n    const clause = spell(citation.clause) || null;\n    const quote = String(citation.quote ?? \"\").trim() || null;\n    const same = JSON.stringify([number, citation.type, clause]);\n    if (!kept.has(same)) kept.set(same, { number, type: citation.type, clause, quote });\n  }\n  return { citations: [...kept.values()] };\n}\n",
+        "inputs": [
+          {
+            "name": "number",
+            "kind": "reference",
+            "value": "input.number"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "numbered",
+      "name": "Is there a number?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "numbered",
+        "label": "Is there a number?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_numbered"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "nodes.spell.output.key"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_no_number"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "holder",
+      "name": "Who has the number?",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "holder",
+        "label": "Who has the number?",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [
+          {
+            "field": "number_key",
+            "op": "eq",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.spell.output.key"
+            }
+          }
+        ],
+        "limit": 1
+      },
+      "settings": {}
+    },
+    {
+      "id": "compare",
+      "name": "Is it another document?",
+      "node_type": "set_variable",
+      "parameters": {
+        "id": "compare",
+        "label": "Is it another document?",
+        "assignments": [
+          {
+            "target": "taken",
+            "kind": "template",
+            "value": "{{ nodes.holder.output.returnedCount > 0 and nodes.holder.output.records[0].id != input.document }}"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "which",
+      "name": "File it or correct it?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "which",
+        "label": "File it or correct it?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_taken"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "vars.taken"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_correct"
+            ],
+            "when": {
+              "!!": [
+                {
+                  "var": "input.document"
+                }
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_file"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "file",
+      "name": "File the document",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "file",
+        "label": "File the document",
+        "operation": "create",
+        "entityId": "@obj:entity:document",
+        "body": [
+          {
+            "field": "number",
+            "kind": "reference",
+            "value": "input.number"
+          },
+          {
+            "field": "number_key",
+            "kind": "reference",
+            "value": "nodes.spell.output.key"
+          },
+          {
+            "field": "title",
+            "kind": "reference",
+            "value": "input.title"
+          },
+          {
+            "field": "kind",
+            "kind": "reference",
+            "value": "input.kind"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "correct",
+      "name": "Correct the number",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "correct",
+        "label": "Correct the number",
+        "operation": "update",
+        "entityId": "@obj:entity:document",
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "input.document"
+        },
+        "body": [
+          {
+            "field": "number",
+            "kind": "reference",
+            "value": "input.number"
+          },
+          {
+            "field": "number_key",
+            "kind": "reference",
+            "value": "nodes.spell.output.key"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "filed",
+      "name": "Filed",
+      "node_type": "end",
+      "parameters": {
+        "id": "filed",
+        "label": "Filed",
+        "outcomeLabel": "filed",
+        "outputMapping": {
+          "document": {
+            "kind": "reference",
+            "value": "nodes.file.output.record.id"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "corrected",
+      "name": "Corrected",
+      "node_type": "end",
+      "parameters": {
+        "id": "corrected",
+        "label": "Corrected",
+        "outcomeLabel": "corrected",
+        "outputMapping": {
+          "document": {
+            "kind": "reference",
+            "value": "input.document"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "no_number",
+      "name": "No number",
+      "node_type": "end",
+      "parameters": {
+        "id": "no_number",
+        "label": "No number",
+        "outcomeLabel": "no_number",
+        "outputMapping": {
+          "message": {
+            "kind": "literal",
+            "value": "The number is empty, so nothing was written."
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "number_taken",
+      "name": "The number is taken",
+      "node_type": "end",
+      "parameters": {
+        "id": "number_taken",
+        "label": "The number is taken",
+        "outcomeLabel": "number_taken",
+        "outputMapping": {
+          "message": {
+            "kind": "literal",
+            "value": "Another document has this number, so nothing was written."
+          },
+          "document": {
+            "kind": "reference",
+            "value": "nodes.holder.output.records[0].id"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "spell"
+    },
+    {
+      "id": "e_spelled",
+      "from": "spell",
+      "to": "numbered"
+    },
+    {
+      "id": "e_no_number",
+      "from": "numbered",
+      "to": "no_number"
+    },
+    {
+      "id": "e_numbered",
+      "from": "numbered",
+      "to": "holder"
+    },
+    {
+      "id": "e_holder",
+      "from": "holder",
+      "to": "compare"
+    },
+    {
+      "id": "e_compared",
+      "from": "compare",
+      "to": "which"
+    },
+    {
+      "id": "e_taken",
+      "from": "which",
+      "to": "number_taken"
+    },
+    {
+      "id": "e_correct",
+      "from": "which",
+      "to": "correct"
+    },
+    {
+      "id": "e_file",
+      "from": "which",
+      "to": "file"
+    },
+    {
+      "id": "e_filed",
+      "from": "file",
+      "to": "filed"
+    },
+    {
+      "id": "e_corrected",
+      "from": "correct",
+      "to": "corrected"
+    }
+  ]
+}

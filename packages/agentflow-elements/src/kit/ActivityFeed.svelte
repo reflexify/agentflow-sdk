@@ -1,10 +1,10 @@
 <svelte:options customElement={{ shadow: 'open', props: { events: { type: 'Array' }, fields: { type: 'Object' }, hasMore: { attribute: 'has-more', type: 'Boolean' }, loading: { attribute: 'loading', type: 'Boolean' }, locale: { attribute: 'locale', type: 'String' }, strings: { type: 'Object' } } }} />
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
   import type { ActivityEvent } from '@reflexify/agentflow-sdk';
+  import { tick, untrack } from 'svelte';
   import KitStyles from './KitStyles.svelte';
-  import { activityLabel, actorName, actorTone, changeLines, hasActivityLabel } from './activity-labels.js';
+  import { activityLabel, actorName, actorTone, changeLines, hasActivityLabel, viaText } from './activity-labels.js';
   import { deepActiveElement, emit } from './environment.js';
   import type { KitStrings } from './index.js';
   import { kitText } from './text.js';
@@ -66,12 +66,13 @@
     <ol bind:this={list} class="af-timeline" aria-label={text.activity} aria-busy={loading ? 'true' : undefined}>
       {#each lines as line (line.id)}
         {@const known = hasActivityLabel(line.event_type)}
+        {@const via = viaText(line, text)}
         {@const changes = changeLines(line.event_type, line.payload, fields, text)}
         {@const tone = actorTone(line.actor?.kind)}
         <li part="item" class="af-timeline-item" data-kind={tone} data-event-id={line.id} data-event-type={line.event_type}>
           <span class="af-timeline-dot" aria-hidden="true"></span>
           <div class="af-timeline-body">
-            <div class="af-timeline-text"><b part="actor">{actorName(line.actor, text)}</b>{#if line.via === 'assistant'}{' '}<span class="via">{text.activityViaAssistant}</span>{/if}{#if known}{' '}{:else}<span class="sep" aria-hidden="true">{' · '}</span>{/if}<span part="label">{activityLabel(line.event_type, text, line.payload)}</span></div>
+            <div class="af-timeline-text"><b part="actor">{actorName(line.actor, text)}</b>{#if via}{' '}<span class="via">{via}</span>{/if}{#if known}{' '}{:else}<span class="sep" aria-hidden="true">{' · '}</span>{/if}<span part="label">{activityLabel(line.event_type, text, line.payload)}</span></div>
             {#if changes.length > 0}
               <div part="changes" class="changes">{#each changes as change}<div>{change}</div>{/each}</div>
             {/if}
@@ -96,7 +97,7 @@
 
 <!-- Notes on the styles below, kept out of the style element because a custom element ships its CSS as written.
   - The list is the kit's timeline in the record page's feed: 12.5px text, the changes 11px and 2px under it, the time 11px.
-  - The assistant mark is the page's chip: a muted pill of 10.5px type at 500, the foreground at 8% over the surface.
+  - The mark of the assistant or of a chat app is the page's chip: a muted pill of 10.5px type at 500, the foreground at 8% over the surface.
   - A line the kit has no phrase for reads "actor · Activity", the separator hidden from assistive technology.
   - Load more is the pager's ghost button in its 12px type, at the small button's height.
 -->

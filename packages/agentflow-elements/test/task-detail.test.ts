@@ -140,12 +140,14 @@ describe('<agentflow-task-detail>', () => {
     expect(seen).toEqual([{ recordId: ID, entityId: E, actionId: 'approve' }]);
   });
 
-  it('a schema refusal names no field, so the server’s reason is shown and the values are kept', async () => {
-    // The step route joins the failing paths into `detail` and sends no field errors.
+  it.each([
+    ['names no field, as an older platform sends it', {}],
+    ['names a field the form does not draw', { field_errors: [{ path: '/other', message: 'is required', rule: 'required' }] }],
+  ])('a schema refusal that %s shows the server’s reason and keeps the values', async (_, named) => {
     const api = stubApi({
       'GET /caller': () => json(200, CALLER),
       ...reads(step({ draft_payload: { decision: 'ok', note: 'from the draft' } }), mine()),
-      [`POST ${stepPath()}/submit`]: () => problem(422, 'STEP_PAYLOAD_INVALID', { detail: '/note: must NOT have fewer than 5 characters' }),
+      [`POST ${stepPath()}/submit`]: () => problem(422, 'STEP_PAYLOAD_INVALID', { detail: '/note: must NOT have fewer than 5 characters', ...named }),
     });
     const p = await mount(tag(), api);
     const note = el(p).querySelector('#f-note') as HTMLInputElement;

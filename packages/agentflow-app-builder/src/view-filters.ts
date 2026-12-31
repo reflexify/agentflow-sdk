@@ -89,6 +89,14 @@ function checkOperator(field: Field, key: string, op: string, entityKey: string,
   }
 }
 
+// The entity of the package a reference points at.
+export function targetOf(reference: Field, sources: ReadonlyMap<string, EntitySource>): { file: EntitySource; entityKey: string } | undefined {
+  const target = reference.target_entity_id;
+  const entityKey = typeof target === "string" ? ENTITY_REFERENCE.exec(target)?.[1] : undefined;
+  const file = entityKey === undefined ? undefined : sources.get(entityKey);
+  return file && entityKey ? { file, entityKey } : undefined;
+}
+
 function hop(key: string, surface: FilterSurface, pointer: string): { file: EntitySource; field: string; entityKey: string } | undefined {
   const dot = key.indexOf(".");
   const { entityKey, file, sources, where } = surface;
@@ -100,9 +108,8 @@ function hop(key: string, surface: FilterSurface, pointer: string): { file: Enti
   if (typeof target === "string" && SYSTEM_TARGETS.has(target)) {
     refuse(where, pointer, `${key.slice(0, dot)} refers to users, groups or units, whose fields a filter cannot reach: filter on ${key.slice(0, dot)} itself`);
   }
-  const named = typeof target === "string" ? ENTITY_REFERENCE.exec(target)?.[1] : undefined;
-  const targetFile = named === undefined ? undefined : sources.get(named);
-  return targetFile && named ? { file: targetFile, field: key.slice(dot + 1), entityKey: named } : undefined;
+  const reached = targetOf(via!, sources);
+  return reached && { ...reached, field: key.slice(dot + 1) };
 }
 
 export function checkFilterRule(rule: unknown, surface: FilterSurface, pointer: string): void {

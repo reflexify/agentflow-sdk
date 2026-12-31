@@ -7,8 +7,8 @@ export declare class AgentFlowError extends Error {
     constructor(status: number, code: string, detail?: string | undefined, requestId?: string | undefined, fieldErrors?: unknown[] | undefined);
 }
 /**
- * The platform serves no such operation: an AgentFlow older than it answers the path with `405`. A module can catch
- * this and fall back to what that platform offers.
+ * The platform serves no such operation: an AgentFlow older than it answers the path with `405`, or with `404` and
+ * `ROUTE_NOT_FOUND`. A module can catch this and fall back to what that platform offers.
  */
 export declare class PlatformTooOldError extends AgentFlowError {
     readonly operation: string;

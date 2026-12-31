@@ -26,6 +26,7 @@ const stateOf = (over: Partial<AppTaskState> = {}): AppTaskState => ({
   busy: false,
   taken: null,
   lastEvent: null,
+  problem: null,
   ...over,
 });
 

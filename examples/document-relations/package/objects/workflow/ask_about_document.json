@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Ask about a document",
+  "description": "Answers a question about a document, and says which documents amended, replaced or revoked it.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "question": {
+        "type": "string",
+        "title": "Question",
+        "maxLength": 2000
+      }
+    },
+    "required": [
+      "question"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "entity",
+            "entityId": "@obj:entity:document",
+            "arity": "single"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "ask",
+      "name": "Answer",
+      "node_type": "agent",
+      "parameters": {
+        "id": "ask",
+        "label": "Answer",
+        "systemPrompt": "You answer questions about one document. Before you answer, ask for the incoming links of its record: they say which documents amend, replace or revoke it. Count only links whose status is approved. If one amends, replaces or revokes the document, say so first, with the other document's number and the clause. Say when you cannot tell.",
+        "model": "@param:support_model",
+        "relationships": [
+          "@obj.key:relationship:document_relation"
+        ],
+        "promptTemplate": "The document is record {{ subject.record_id }}, number {{ subject.record.number }}, title {{ subject.record.title }}. Question: {{ input.question }}"
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Answered",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Answered",
+        "outputMapping": {
+          "answer": {
+            "kind": "reference",
+            "value": "nodes.ask.output.text"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "ask"
+    },
+    {
+      "id": "e_done",
+      "from": "ask",
+      "to": "done"
+    }
+  ]
+}

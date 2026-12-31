@@ -45,6 +45,54 @@ describe('<af-date>', () => {
     expect(seen).toEqual([{ value: '2026-11-05' }]);
   });
 
+  it.each([
+    ['one date', {}, 'input', 'input'],
+    ['a range', { range: true }, 'input start', 'input end'],
+  ])('keeps what is typed right after a date is set, for %s', async (_name, props, set, next) => {
+    const el = await dateEl({ value: null, locale: 'vi', ...props } as Partial<DateEl>);
+    el.addEventListener('change', (e) => Object.assign(el, (e as CustomEvent).detail));
+    const input = (part: string) => shadow(el).querySelector(`[part="${part}"]`) as HTMLInputElement;
+    type(input(set), '01/11/2026');
+    // The page has set the date back, and no frame has passed.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(input(set).value).toBe('01/11/2026');
+    edit(input(next), '30/11/2026');
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    expect(input(next).value).toBe('30/11/2026');
+  });
+
+  it.each([
+    ['one date', {}, 'input'],
+    ['a range', { range: true }, 'input end'],
+  ])('keeps its calendar open on a press in the input when it opened over text not yet committed, for %s', async (_name, props, part) => {
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const el = await dateEl({ value: null, locale: 'vi', ...props } as Partial<DateEl>);
+    const input = shadow(el).querySelector(`[part="${part}"]`) as HTMLInputElement;
+    edit(input, '30/11/2026');
+    await frames();
+    // WebKit does not blur the input when the button is clicked, and neither does click() here.
+    (shadow(el).querySelector('[part="trigger"]') as HTMLElement).click();
+    await frames();
+    expect(el.dataset.raised).toBe('true');
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+    await frames();
+    expect(el.dataset.raised).toBe('true');
+    // A press elsewhere still closes it.
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+    await frames();
+    expect(el.dataset.raised).toBe('false');
+  });
+
+  it('keeps what is typed and not yet committed when its language changes', async () => {
+    const el = await dateEl({ value: null, locale: 'vi' });
+    const input = shadow(el).querySelector('[part="input"]') as HTMLInputElement;
+    edit(input, '30/1');
+    await settle();
+    el.locale = 'en';
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    expect(input.value).toBe('30/1');
+  });
+
   it('refuses a date outside min and max', async () => {
     const el = await dateEl({ value: null, locale: 'vi', min: '2026-10-01', max: '2026-10-31' });
     const seen: unknown[] = [];
@@ -583,6 +631,69 @@ describe('<af-date>', () => {
       blur(endOf(el));
       await settle();
       expect(seen).toEqual([{ start: '2026-11-01', end: null }]);
+    });
+
+    it('keeps showing an end alone once its start is emptied, and in another language', async () => {
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const el = await rangeEl({ start: '2026-11-01', end: '2026-11-30' });
+      el.addEventListener('change', (e) => Object.assign(el, (e as CustomEvent).detail));
+      type(startOf(el), '');
+      await frames();
+      expect([el.start, el.end]).toEqual([null, '2026-11-30']);
+      expect([startOf(el).value, endOf(el).value]).toEqual(['', '30/11/2026']);
+      el.locale = 'en';
+      await frames();
+      expect([startOf(el).value, endOf(el).value]).toEqual(['', '30 Nov 2026']);
+    });
+
+    it.each([
+      ['no range', null, 'button'],
+      ['no range', null, 'Escape'],
+      ['no range', null, 'press outside'],
+      ['an end alone', '2026-11-30', 'button'],
+      ['an end alone', '2026-11-30', 'Escape'],
+    ])('drops a half-picked range over %s (%s) closed by its %s, and picks a whole one in the same month after', async (_name, end, by) => {
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const el = await rangeEl({ end });
+      const seen = heard(el);
+      const trigger = shadow(el).querySelector('[part="trigger"]') as HTMLElement;
+      const day = (n: number) => shadow(el).querySelectorAll<HTMLElement>('[data-part="table-cell-trigger"][data-view="day"]:not([data-outside-range])')[n]!;
+      trigger.click();
+      await frames();
+      for (let i = 0; i < 5; i++) shadow(el).querySelector<HTMLElement>('[data-part="next-trigger"]')!.click();
+      await frames();
+      const picked = { start: day(4).dataset.value, end: day(9).dataset.value };
+      day(4).click();
+      await frames();
+      if (by === 'button') trigger.click();
+      else if (by === 'Escape') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      await frames();
+      expect(el.dataset.raised).toBe('false');
+      expect([startOf(el).value, endOf(el).value]).toEqual(['', end ? '30/11/2026' : '']);
+      expect(shadow(el).activeElement).not.toBe(startOf(el));
+      trigger.click();
+      await frames();
+      day(4).click();
+      await frames();
+      day(9).click();
+      await frames();
+      expect(seen).toEqual([picked]);
+    });
+
+    it('shows a stored end again after a half pick, beside a start still being typed', async () => {
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const el = await rangeEl({ start: '2026-11-01', end: '2026-11-30' });
+      const trigger = shadow(el).querySelector('[part="trigger"]') as HTMLElement;
+      trigger.click();
+      await frames();
+      shadow(el).querySelectorAll<HTMLElement>('[data-part="table-cell-trigger"][data-view="day"]:not([data-outside-range])')[9]!.click();
+      await frames();
+      startOf(el).value = 'zz';
+      startOf(el).dispatchEvent(new Event('input', { bubbles: true }));
+      trigger.click();
+      await frames();
+      expect([startOf(el).value, endOf(el).value]).toEqual(['zz', '30/11/2026']);
     });
 
     it('refuses a typed date outside min and max', async () => {

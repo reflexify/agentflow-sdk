@@ -24,9 +24,11 @@ const PERMISSION_KEY_REFERENCE = /^\$\{app_permission\.key:([a-z][a-z0-9_-]*)\}$
 // A package id as the platform reads it: a prefix of 2 to 16 lower-case letters and digits, a slash, and a name of
 // up to 40 lower-case letters, digits and single hyphens that starts with a letter and does not end with a hyphen.
 export const DEP_REFERENCE = /^\$\{dep:([a-z][a-z0-9]{1,15}\/(?=[a-z0-9-]{1,40}#)[a-z][a-z0-9]*(?:-[a-z0-9]+)*)#entity:([a-z][a-z0-9_]*)\}$/;
-// A relationship of the package by its key. Only a relationship step takes it.
+// A relationship of the package. The member that takes one says whether the package carries its id or its key.
 const RELATIONSHIP_REFERENCE = /^\$\{relationship:([a-z][a-z0-9_]*)\}$/;
-const SCOPED_REFERENCE = /^\$\{(entity_view|entity_metric):([a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)\}$/;
+const DEP_RELATIONSHIP = /^\$\{dep:[^#}]*#(?:relationship:|entity_(?:view|metric):relationship\.)[^}]*\}$/;
+// A view or a metric of an entity, or of a relationship's links.
+const SCOPED_REFERENCE = /^\$\{(entity_view|entity_metric):((?:relationship\.)?[a-z][a-z0-9_]*\/[a-z][a-z0-9_]*)\}$/;
 
 export function refuse(where: string, pointer: string, message: string): never {
   throw new Error(`${where}#${pointer}: ${message}`);
@@ -36,6 +38,36 @@ export const clip = (text: string): string => (text.length > 80 ? `${text.slice(
 
 export const at = (pointer: string, key: string | number): string =>
   `${pointer}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+
+// Refuses a condition that reads one item of a list where it cannot, at any depth of `value`. JSONLogic splits a path on
+// dots alone, so a bracket reads null: AgentFlow takes the condition, and the run the wrong branch. With a dot it reads
+// an item of a step's output, and AgentFlow refuses one of a record's own list. `ofRecord`: the paths are the record's fields.
+export function checkVarPaths(value: unknown, where: string, pointer: string, ofRecord = false): void {
+  if (Array.isArray(value)) value.forEach((item, i) => checkVarPaths(item, where, at(pointer, i), ofRecord));
+  else if (isObject(value)) {
+    for (const [key, arg] of Object.entries(value)) {
+      const path = key === "var" ? (Array.isArray(arg) ? arg[0] : arg) : undefined;
+      if (typeof path === "string") {
+        const record = ofRecord || path.startsWith("subject.record.");
+        const bracket = /\[-?\d+\]/.test(path);
+        if (record && (bracket || /\.\d+(\.|$)/.test(path))) {
+          refuse(
+            where,
+            at(pointer, key),
+            `a condition cannot read ${path}, one item of a list the record holds: with a bracket it always reads as null, and with a dot AgentFlow refuses it. ` +
+              (ofRecord ? "Test a field of the record" : "Put the value in a variable with setvar, as a tpl(...) with a bracket, and test the variable"),
+          );
+        }
+        if (bracket) {
+          const dotted = path.replace(/\[(\d+)\]/g, ".$1");
+          const instead = dotted.includes("[") ? "Put the value in a variable with setvar and test the variable" : `Write ${dotted}, with a dot`;
+          refuse(where, at(pointer, key), `a condition cannot read ${path}: with a bracket it always reads as null, and nothing fails. ${instead}`);
+        }
+      }
+      checkVarPaths(arg, where, at(pointer, key), ofRecord);
+    }
+  }
+}
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -85,7 +117,16 @@ export function translate(value: unknown, where: string, pointer: string, specia
     if (byKey) return `@obj.key:${sentinel("app_permission", byKey[1]!, where, pointer).slice("@obj:".length)}`;
     const dependency = DEP_REFERENCE.exec(value);
     if (dependency) return `@dep:${dependency[1]}#entity:${dependency[2]}`;
-    if (value.includes("${")) refuse(where, pointer, `an authoring reference the builder does not know: ${clip(value)}`);
+    if (RELATIONSHIP_REFERENCE.test(value)) {
+      refuse(where, pointer, "a relationship is named only as the entity of a tile, of a trigger and of a Start step's subject, in a relationship step, and in the relationships an agent or an Agent step lists");
+    }
+    if (DEP_RELATIONSHIP.test(value)) refuse(where, pointer, "a package reads the links of its own relationships; another app's cannot be read yet");
+    const written = /\$\{[^}]*\}?/.exec(value)?.[0];
+    if (written !== undefined) {
+      const place = value.trim() === written ? "has space around it" : "stands inside a longer text";
+      const rule = written === value ? "" : ` ${place}; a reference is the whole value, and a text in this place cannot hold \${`;
+      refuse(where, pointer, `an authoring reference the builder does not know: ${clip(written)}${rule}`);
+    }
     if (value.startsWith("@")) refuse(where, pointer, `a string starting with @ reads as a sentinel: ${clip(value)}`);
     return value;
   }
@@ -107,6 +148,22 @@ export function translate(value: unknown, where: string, pointer: string, specia
 export function relationshipReference(value: unknown): string | undefined {
   const key = typeof value === "string" ? RELATIONSHIP_REFERENCE.exec(value)?.[1] : undefined;
   return key === undefined ? undefined : `@obj.key:relationship:${key}`;
+}
+
+export const LINKS_ID = "@obj:relationship:";
+
+// The id form of a relationship reference, which names its links as an entity's id names its records.
+export function linksReference(value: unknown): string | undefined {
+  const key = typeof value === "string" ? RELATIONSHIP_REFERENCE.exec(value)?.[1] : undefined;
+  return key === undefined ? undefined : `${LINKS_ID}${key}`;
+}
+
+// Refuses a view or a metric of a relationship's links where the manifest would let another package or the launcher
+// reach it.
+export function refuseLinksInManifest(value: unknown, where: string, pointer: string): void {
+  if (typeof value === "string" && /^(?:\$\{)?entity_(?:view|metric):relationship\./.test(value)) {
+    refuse(where, pointer, "a view or a metric of a relationship's links stays in the package: it cannot be exported, required or opened from the launcher");
+  }
 }
 
 export function parameterOf(value: unknown, where: string, pointer: string): string {

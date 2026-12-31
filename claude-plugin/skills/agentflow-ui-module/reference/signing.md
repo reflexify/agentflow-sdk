@@ -64,7 +64,8 @@ the option is not needed: `host.signing` is there.
 - **The task:** `/inbox?record=<task record id>&entity=<Workflow task entity id>` opens it in the inbox, where the
   person signs. The ids are a work line's `id` and `entity_id`. The task is a record of AgentFlow's Workflow task
   entity, not of your package, so the inbox opens it and does not send it back to the module (`routes.md`).
-- **The record:** `/entities/<entity id>/records/<record id>` opens AgentFlow's own page for the record. On its
+- **The record:** `/entities/<entity id>/records/<record id>?in=agentflow` opens AgentFlow's own page for the record. Without
+  `?in=agentflow` a record whose entity has a `record_page` opens in the module again (`routes.md`). On its
   default layout, its Tasks section lists the tasks about it, and each opens the task's page, which signs too. The
   entity id is `getAppObjects(host.api).id('entity:<key>')` after `await getAppObjects(host.api).load()`: `id`
   throws before the first load.

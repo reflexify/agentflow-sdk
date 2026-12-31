@@ -1,0 +1,301 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Record what a document cites",
+  "description": "Records a relation to review for each document that a document cites, also one that is not here yet.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "citations": {
+        "type": "array",
+        "title": "Citations",
+        "maxItems": 500,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "title": "Number",
+              "maxLength": 60
+            },
+            "type": {
+              "type": "string",
+              "title": "Type",
+              "enum": [
+                "amends",
+                "replaces",
+                "revokes",
+                "refers_to"
+              ]
+            },
+            "clause": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "title": "Clause",
+              "maxLength": 60
+            },
+            "quote": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "title": "Quote",
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      }
+    },
+    "required": [
+      "citations"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "entity",
+            "entityId": "@obj:entity:document",
+            "arity": "single"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "spell",
+      "name": "Bring the citations to one spelling",
+      "node_type": "code",
+      "parameters": {
+        "id": "spell",
+        "label": "Bring the citations to one spelling",
+        "language": "javascript",
+        "source": "// The one spelling of a number or a clause: NFC, one case, single spaces, none at the ends.\nfunction spell(text) {\n  return String(text ?? \"\").normalize(\"NFC\").toUpperCase().normalize(\"NFC\").replace(/\\s+/g, \" \").trim();\n}\n\nfunction main(inputs) {\n  if (\"number\" in inputs) return { key: spell(inputs.number) };\n  if (\"texts\" in inputs) return { keys: inputs.texts.map(spell) };\n\n  const own = \"own_number\" in inputs ? spell(inputs.own_number) : \"\";\n  const given = \"citations\" in inputs ? inputs.citations : [];\n  const kept = new Map();\n  for (const citation of given ?? []) {\n    const number = spell(citation.number);\n    if (number === \"\" || number === own) continue;\n    // No clause is null: an empty text would be a value of its own in the relation's identity.\n    const clause = spell(citation.clause) || null;\n    const quote = String(citation.quote ?? \"\").trim() || null;\n    const same = JSON.stringify([number, citation.type, clause]);\n    if (!kept.has(same)) kept.set(same, { number, type: citation.type, clause, quote });\n  }\n  return { citations: [...kept.values()] };\n}\n",
+        "inputs": [
+          {
+            "name": "citations",
+            "kind": "reference",
+            "value": "input.citations"
+          },
+          {
+            "name": "own_number",
+            "kind": "reference",
+            "value": "subject.record.number_key"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "citations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "amends",
+                      "replaces",
+                      "revokes",
+                      "refers_to"
+                    ]
+                  },
+                  "clause": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "quote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "number",
+                  "type",
+                  "clause",
+                  "quote"
+                ]
+              }
+            }
+          },
+          "required": [
+            "citations"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "each",
+      "name": "Record each one",
+      "node_type": "for_each",
+      "parameters": {
+        "id": "each",
+        "label": "Record each one",
+        "listSource": "nodes.spell.output.citations",
+        "itemAlias": "citation",
+        "mode": "parallel",
+        "concurrency": 5,
+        "continueOnItemFailure": true,
+        "failOnItemFailure": true,
+        "body": {
+          "schemaVersion": "1.0",
+          "start": "one",
+          "end": [
+            "recorded"
+          ],
+          "nodes": [
+            {
+              "id": "one",
+              "name": "Citation",
+              "node_type": "start",
+              "parameters": {
+                "id": "one",
+                "label": "Citation"
+              },
+              "settings": {}
+            },
+            {
+              "id": "record",
+              "name": "Record the relation",
+              "node_type": "entity_relationship",
+              "parameters": {
+                "id": "record",
+                "label": "Record the relation",
+                "operation": "create",
+                "relationshipTypeKey": "@obj.key:relationship:document_relation",
+                "startRecord": {
+                  "kind": "reference",
+                  "value": "parent.subject.record_id"
+                },
+                "endKey": [
+                  {
+                    "value": {
+                      "kind": "reference",
+                      "value": "input.citation.number"
+                    }
+                  }
+                ],
+                "attributes": [
+                  {
+                    "attribute": "type",
+                    "value": {
+                      "kind": "reference",
+                      "value": "input.citation.type"
+                    }
+                  },
+                  {
+                    "attribute": "clause",
+                    "value": {
+                      "kind": "reference",
+                      "value": "input.citation.clause"
+                    }
+                  },
+                  {
+                    "attribute": "quote",
+                    "value": {
+                      "kind": "reference",
+                      "value": "input.citation.quote"
+                    }
+                  },
+                  {
+                    "attribute": "status",
+                    "value": {
+                      "kind": "literal",
+                      "value": "pending"
+                    }
+                  }
+                ]
+              },
+              "settings": {}
+            },
+            {
+              "id": "recorded",
+              "name": "Recorded",
+              "node_type": "end",
+              "parameters": {
+                "id": "recorded",
+                "label": "Recorded"
+              },
+              "settings": {}
+            }
+          ],
+          "edges": [
+            {
+              "id": "e_one",
+              "from": "one",
+              "to": "record"
+            },
+            {
+              "id": "e_recorded",
+              "from": "record",
+              "to": "recorded"
+            }
+          ]
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Recorded",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Recorded"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "spell"
+    },
+    {
+      "id": "e_spelled",
+      "from": "spell",
+      "to": "each"
+    },
+    {
+      "id": "e_done",
+      "from": "each",
+      "to": "done"
+    }
+  ]
+}

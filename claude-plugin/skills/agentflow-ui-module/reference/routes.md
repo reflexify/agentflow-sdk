@@ -128,11 +128,17 @@ and the console says so, the deployment is older than that fix.
 
 ## The page a record opens at
 
-When an entity of the package declares `work.module_page` (the `agentflow-app-authoring` skill's `work.md`), AgentFlow
-opens the module at that path from My Work, a work notification and its email, with the record's id in place of
+An entity of the package can name two pages (the `agentflow-app-authoring` skill). At `record_page` (`entities.md`) AgentFlow opens its
+records, from search, a list, a mention, a notice, an email or a source the assistant cites. At `work.module_page` (`work.md`), else at
+`record_page`, it opens their work, from My Work, a work notification and its email. The record's id takes the place of
 `{{ record_id }}`: `/items/{{ record_id }}` opens `/apps/<key>/items/<the record's id>`. The first call of
 `onLocationChange` carries that path, so read the id from it as above; the host passes no other route parameter.
 
+- **Read the `#place` from the path as well.** A link to a record may name a place in its page, `/items/<id>#sick-leave`, and only
+  `onLocationChange` tells the module: the browser cannot scroll to an element inside the module's shadow root by itself. Scroll to
+  that element once the record is drawn, and again when the listener is called with another place while the same record is open.
+  Open the page at its top when it has no such place. Give places ASCII names: the assistant's links take letters, digits and
+  `. _ ~ : -` (`agents-and-skills.md` of the authoring skill).
 - **Open the record there whatever its status.** A done or cancelled record is sent to the same page, so a screen that
   finds the record only in a list of open ones shows nothing for it.
 - **A button in the record's email does not open the module; the email's own link to the record does.** With
@@ -162,6 +168,10 @@ makes addresses under the API (a download, an image), not pages. A link to a pag
   as written: `/entities/<entity id>/records/<record id>` is any record's own page, of the package's entities or
   another's (the entity id from `getAppObjects(host.api).id('entity:<key>')`, a Human step's subject from the task's
   `state`, `task-pages.md`). `host.basePath` is `/apps/<key>` there.
+- **A link to AgentFlow's page of a record whose entity has a `record_page` ends in `?in=agentflow`:**
+  `/entities/<entity id>/records/<record id>?in=agentflow`. Without it AgentFlow sends the person to the page the app names, so your own
+  record comes straight back. Any other record's link may carry it too; an AgentFlow that does not know it ignores it. Leave it out
+  to open another app's record wherever that app says.
 - **On the app's own site** (`basePath` is `/`) that path would open a page of the site. The module is not told where
   AgentFlow is, so the site passes AgentFlow's address to the mount and the module puts it before the path; with no
   address, leave the link out (`signing.md`, "The module is not told where AgentFlow is", has the mount option).

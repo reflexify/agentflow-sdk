@@ -1,0 +1,41 @@
+{
+  "configVersion": 1,
+  "formatVersion": 1,
+  "id": "acme/relationship-move",
+  "version": "0.1.0",
+  "name": "Relationship move",
+  "summary": "Moves the relations that an app keeps as records of its own into links, while people go on working.",
+  "publisher": { "name": "Acme", "contact": "apps@acme.example", "support": "https://acme.example/support" },
+  "license": "Proprietary",
+  "dataHandling": {
+    "purpose": "Recording documents and how they change each other",
+    "storage": "In the organization's AgentFlow",
+    "retention": "As long as the organization keeps its documents",
+    "privacy": "https://acme.example/privacy",
+    "recipients": []
+  },
+  "changelog": "First release: the old relations, the links that take their place, and the workflows that number the documents, move the relations and compare the two.",
+  "contentLocale": "en",
+  "minPlatformVersion": "2028.03",
+  "requires": {
+    "platformCapabilities": [],
+    "entities": [],
+    "permissions": [
+      { "group": "@param:support_group_id", "permissions": ["entity.read", "entity.list", "entity.write"] }
+    ]
+  },
+  "parameters": [
+    { "key": "support_group_id", "type": "group_ref", "required": true, "label": "Document team",
+      "help": "Everyone who files documents and relations, and the automation principal: the move reads every document and relation through this group's grant. Give its members a role with entity.read, entity.list and entity.write: a role does not come from a group." },
+    { "key": "automation_group_id", "type": "group_ref", "required": true, "label": "Automation group",
+      "help": "A group that holds the automation principal and nobody else. It may change the old relations, also after a later release takes that from the Document team." },
+    { "key": "automation_principal_id", "type": "service_principal_ref", "required": true, "label": "Automation principal",
+      "help": "The service principal the move runs as. Add it to the Document team and to the Automation group, give it a role with entity.read, entity.list and entity.write, and issue it no credential: it never signs in." },
+    { "key": "timezone", "type": "text", "required": true, "label": "Time zone",
+      "help": "The time zone of the move's schedule: an IANA name such as Europe/Paris." }
+  ],
+  "audience": "@param:support_group_id",
+  "egress": [],
+  "ceiling": { "narrow": {} },
+  "tests": []
+}

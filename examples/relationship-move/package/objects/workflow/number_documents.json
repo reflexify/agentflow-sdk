@@ -1,0 +1,335 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Number the documents",
+  "description": "Gives a page of documents their number in one spelling. Start it again until it finds none.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "page",
+      "name": "Documents without a number in one spelling",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "page",
+        "label": "Documents without a number in one spelling",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [
+          {
+            "field": "number",
+            "op": "is_not_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "number_key",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "number_problem",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          }
+        ],
+        "sort": "created_at",
+        "dir": "asc",
+        "limit": 200,
+        "fields": [
+          "number"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "spell",
+      "name": "Bring the numbers to one spelling",
+      "node_type": "code",
+      "parameters": {
+        "id": "spell",
+        "label": "Bring the numbers to one spelling",
+        "language": "javascript",
+        "source": "// The one spelling of a number or a clause: NFC, one case, single spaces, none at the ends.\nfunction spell(text) {\n  return String(text ?? \"\").normalize(\"NFC\").toUpperCase().normalize(\"NFC\").replace(/\\s+/g, \" \").trim();\n}\n\nfunction main(inputs) {\n  if (\"number\" in inputs) return { key: spell(inputs.number) };\n  if (\"texts\" in inputs) return { keys: inputs.texts.map(spell) };\n\n  const own = \"own_number\" in inputs ? spell(inputs.own_number) : \"\";\n  const given = \"citations\" in inputs ? inputs.citations : [];\n  const kept = new Map();\n  for (const citation of given ?? []) {\n    const number = spell(citation.number);\n    if (number === \"\" || number === own) continue;\n    // No clause is null: an empty text would be a value of its own in the relation's identity.\n    const clause = spell(citation.clause) || null;\n    const quote = String(citation.quote ?? \"\").trim() || null;\n    const same = JSON.stringify([number, citation.type, clause]);\n    if (!kept.has(same)) kept.set(same, { number, type: citation.type, clause, quote });\n  }\n  return { citations: [...kept.values()] };\n}\n",
+        "inputs": [
+          {
+            "name": "texts",
+            "kind": "template",
+            "value": "{{ nodes.page.output.records | map(attribute='number') | list }}"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "keys"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "taken",
+      "name": "Which numbers are taken?",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "taken",
+        "label": "Which numbers are taken?",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [
+          {
+            "field": "number_key",
+            "op": "in",
+            "value": {
+              "kind": "reference",
+              "value": "nodes.spell.output.keys"
+            }
+          }
+        ],
+        "limit": 200,
+        "fields": [
+          "number_key"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "give",
+      "name": "Give each document its number",
+      "node_type": "code",
+      "parameters": {
+        "id": "give",
+        "label": "Give each document its number",
+        "language": "javascript",
+        "source": "// Gives each document of a page its number in one spelling, or says why it gets none.\nfunction main(inputs) {\n  const taken = new Map(inputs.taken.map((document) => [document.number_key, document.id]));\n  // A link names a document by at most 1,000 bytes of JSON.\n  const tooLong = (key) => encodeURIComponent(JSON.stringify([key])).replace(/%../g, \" \").length > 1000;\n  const keys = [];\n  const problems = [];\n  inputs.documents.forEach(({ id, metadata: { version } }, i) => {\n    const key = inputs.keys[i];\n    // Another run gave it this number meanwhile.\n    if (taken.get(key) === id) return;\n    if (key === \"\") {\n      problems.push({ id, version, problem: \"Nothing is left of the number. Correct it, then empty this field.\" });\n    } else if (tooLong(key)) {\n      problems.push({ id, version, problem: \"The number is too long for a link. Correct it, then empty this field.\" });\n    } else if (taken.has(key)) {\n      problems.push({ id, version, problem: `Another document has the number ${key}. If this is not a copy, correct its number, then empty this field.` });\n    } else {\n      taken.set(key, id);\n      keys.push({ id, version, key });\n    }\n  });\n  return { keys, problems };\n}\n",
+        "inputs": [
+          {
+            "name": "documents",
+            "kind": "reference",
+            "value": "nodes.page.output.records"
+          },
+          {
+            "name": "keys",
+            "kind": "reference",
+            "value": "nodes.spell.output.keys"
+          },
+          {
+            "name": "taken",
+            "kind": "reference",
+            "value": "nodes.taken.output.records"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "key"
+                ]
+              }
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "problem": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "problem"
+                ]
+              }
+            }
+          },
+          "required": [
+            "keys",
+            "problems"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "fill",
+      "name": "Write the numbers",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "fill",
+        "label": "Write the numbers",
+        "operation": "update_each",
+        "entityId": "@obj:entity:document",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.give.output.keys"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "number_key",
+            "kind": "reference",
+            "value": "item.key"
+          }
+        ],
+        "expect": {
+          "version": "{{ item.version }}"
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "say",
+      "name": "Say why a document gets none",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "say",
+        "label": "Say why a document gets none",
+        "operation": "update_each",
+        "entityId": "@obj:entity:document",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.give.output.problems"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "number_problem",
+            "kind": "reference",
+            "value": "item.problem"
+          }
+        ],
+        "expect": {
+          "version": "{{ item.version }}"
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done",
+        "outputMapping": {
+          "found": {
+            "kind": "reference",
+            "value": "nodes.page.output.returnedCount"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_page",
+      "from": "start",
+      "to": "page"
+    },
+    {
+      "id": "e_spell",
+      "from": "page",
+      "to": "spell"
+    },
+    {
+      "id": "e_taken",
+      "from": "spell",
+      "to": "taken"
+    },
+    {
+      "id": "e_give",
+      "from": "taken",
+      "to": "give"
+    },
+    {
+      "id": "e_fill",
+      "from": "give",
+      "to": "fill"
+    },
+    {
+      "id": "e_say",
+      "from": "fill",
+      "to": "say"
+    },
+    {
+      "id": "e_done",
+      "from": "say",
+      "to": "done"
+    }
+  ]
+}

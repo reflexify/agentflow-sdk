@@ -14,7 +14,7 @@ A `connected_app` trigger on a messaging or email connection starts a run on a `
 |---|---|
 | `site` | `{method, sub, email, name}` |
 | `email_code` | `{method, email}` |
-| `agentflow` | `{method, sub, email, user_id?}`: never a name, which the account holder chose |
+| `agentflow` | `{method, sub, email, user_id?}`: never a name, which the account holder chose. In a chat app ("Chat apps", below) `{method, user_id}` alone, for a member whose account there is linked to their AgentFlow person, in private or in a thread where nobody else had written to AgentFlow or answered a question by its buttons; else null, as in a thread AgentFlow began or cannot vouch for |
 | `channel` | `{method, phone}`, `{method, email}` or `{method, user_id, email?}` |
 
 ## `message.received`
@@ -39,6 +39,7 @@ Message received
 | `reply_window_ends_at` | datetime | no | the channel imposes no reply window |
 | `channel_data` | object | yes | an empty object when the channel adds nothing |
 | `continues_channel_thread_id` | text | no | null when no closed conversation with the same channel, business address and customer still exists, and always on chat |
+| `choice` | object | yes | the person wrote words, or pressed a choice of a question already answered; else `{key, label, message_id}`, the choice of a Message step's `choices` they pressed, with its label also in `text` and that step's `outbound_id` as `message_id` |
 
 ## `message.sent`
 
@@ -214,6 +215,19 @@ A website chat connection's `message.received` carries these members of `channel
 | `captured` | boolean | no | never; false unless the picture came from Capture screen |
 | `capture` | object | yes | the message came with no capture |
 
+## Chat apps
+
+A connection to a chat platform people work in (`slack`) starts a run on a private message to AgentFlow, or on a message in a channel that mentions it, except in a channel shared with another company, where nothing starts a run. Such a connection can be made only where the AgentFlow deployment has set that platform up, so an app must not require one (`workflows.md`, "A channel of a chat app", says what to do instead). `from` is the sender's id on the platform and `to` the place's. Its `message.received` carries these members of `channel_data`, addressed as `properties.channel_data.<name>`, so one workflow can take one channel and another workflow the next. `sender_email` is what the workspace holds and proves nothing: an administrator of the workspace can set it to any address.
+
+| member | type | sensitive by default | empty when |
+|---|---|---|---|
+| `place` | enum | no | never; a conversation of several people counts as a `channel` |
+| `place_id` | text | no | never |
+| `place_name` | text | no | the place has no name, as a private conversation, or it could not be read |
+| `sender_kind` | enum | no | never |
+| `sender_email` | text | yes | the platform gives no email for the sender |
+| `attachments_not_stored` | object | yes | absent when every file was stored |
+
 ## Which provider sends which event
 
 | provider | `message.received` | `message.sent` | `message.delivered` | `message.read` | `message.failed` | `message.opted_out` | `message.thread_closed` |
@@ -221,6 +235,7 @@ A website chat connection's `message.received` carries these members of `channel
 | `webhook` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `loopback_messaging` | ✓ | ✓ |  |  |  |  | ✓ |
 | `messenger` | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| `slack` | ✓ | ✓ |  |  | ✓ |  | ✓ |
 | `chat` | ✓ | ✓ |  |  |  |  | ✓ |
 | `resend` | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ |
 | `loopback` | ✓ | ✓ |  |  |  |  | ✓ |

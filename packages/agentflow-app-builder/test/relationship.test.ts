@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildPackage, merge } from "../src/build.js";
-import { relationshipObject } from "../src/relationship.js";
+import { checkEndMatches, relationshipObject } from "../src/relationship.js";
 import { edges, end, flt, graph, INITIATOR, lit, node, ref, relationship, restricted, start, workflow } from "../src/workflow.js";
 
 const mini = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/mini/config");
@@ -101,9 +101,20 @@ describe("a relationship between two entities", () => {
     ["a find", {}, () => relationship("find", "Find", "note_contact", "find", { start: "input.contact" }), "2028.03"],
     ["an end by link", {}, () => relationship("find", "Find", "note_contact", "retire", { link: "input.contact" }), "2028.03"],
     ["an end by link in a loop", {}, () => inALoop(relationship("one", "One", "note_contact", "retire", { link: "item.id" })), "2028.03"],
+    ["an end_match", { end_match: { field: "email" } }, () => undefined, "2028.03"],
+    ["an endKey in a loop", { end_match: { field: "email" } }, () => inALoop(relationship("one", "One", "note_contact", "create", { start: "input.contact", endKey: "item.email", attributes: { role: lit("x") } })), "2028.03"],
     ["neither", {}, () => undefined, "2026.10"],
   ])("needs its month with %s", (_, change, step, month) => {
     expect(JSON.parse(build(change, step())["manifest.json"]!).minPlatformVersion).toBe(month);
+  });
+
+  it("takes an end_match over another package's entity from the fields the manifest lists", () => {
+    const body = { end_entity: "@dep:acme/base#entity:document", end_match: { fields: ["number", "issuer"] } };
+    const reading = (...fields: string[]) => new Map([["acme/base", new Map([["entity:document", { access: "read" as const, fields: new Set(fields) }]])]]);
+    const check = (access: ReturnType<typeof reading>) => () => checkEndMatches([["relationship:cites", body]], access);
+    expect(check(reading("number", "issuer"))).not.toThrow();
+    expect(check(reading("number"))).toThrow(/relationships\/cites\.json#\/end_match\/fields\/1: .*does not list issuer/);
+    expect(check(reading())).toThrow(/fields\/0: .*does not list number/);
   });
 
   it("refuses a file that is not an object", () => {
@@ -147,7 +158,7 @@ describe("a relationship between two entities", () => {
     ["a list as the start of a create", () => relationship("link", "Link", "note_contact", "create", { start: lit(["a"]), end: "input.contact", attributes: { role: lit("x") } }), /step link#\/parameters\/start: .*one id/],
     ["a list as the end of an update", () => relationship("link", "Link", "note_contact", "update", { start: "input.contact", end: lit(["a", "b"]), attributes: { role: lit("x") } }), /step link#\/parameters\/end: .*one id/],
     ["a list as the link of a retire", () => relationship("link", "Link", "note_contact", "retire", { link: lit(["a"]) }), /step link#\/parameters\/link: .*one id/],
-    ["the key of an end", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", endKey: "x" } as any), /endKey/],
+    ["an endKey on a relationship with no end_match", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", endKey: "input.email" }), /endKey: the relationship note_contact has no end_match/],
     ["links that wait", () => relationship("find", "Find", "note_contact", "find", { start: "input.contact", waiting: true } as any), /waiting/],
     ["an end that is a template string", () => relationship("link", "Link", "note_contact", "retire", { ...ends, end: "{{ input.contact }}" }), /a context path/],
   ])("refuses a step with %s", (_, step, message) => {

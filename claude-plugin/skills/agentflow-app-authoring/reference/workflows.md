@@ -99,11 +99,14 @@ helpers only save typing.
   a workflow it calls or runs as a tool, so grant those groups what its steps create, update, read or search on
   your restricted entities (`access.md`), and on both ends of a relationship what its steps need there (`relationships.md`, "Access"), or the run parks at the step until the organization does. `lint` warns `start_access_not_granted` when you do not.
 - **`inputSchema`**: a JSON Schema for the run's input, read as `input.<name>` (Input schema, below). It is
-  checked when a run starts and installs with the package, but AgentFlow draws no launch form from it, beyond a
-  folder choice for a file field that takes one.
+  checked when a run starts and installs with the package. The assistant's launch card draws its fields, but the
+  start page draws none of them, beyond a folder choice for a file field that takes one.
   `start({ params: true })` declares that the run takes input; `start({ subject: "${entity:task}" })` starts the run on one record,
   read as `subject.record_id`. `start({ params: true })` needs an `inputSchema`: without one the build passes, `lint`
   reports `workflow_invalid` with `start.params_schema_required` at the Start step, and the install is refused with it.
+  A start through the API whose `params` the schema refuses answers `400 SUBMISSION_VALIDATION` with `field_errors`,
+  and no run exists. A run that a trigger, a schedule or a Call started with such an input fails at its Start step at
+  once with `START_INPUT_INVALID`, and its `error_detail` names the inputs that were missing or wrong.
 - **`tool_enabled`**: `true` ships the workflow switched on as **Callable as a tool**. Leave it out for a workflow
   that is not a tool; `false` is the same as leaving it out, and any other value is refused at `/tool_enabled`.
   `workflow(...)` has no parameter for it, so spread its result: `{ ...workflow("approve_invoice", …), tool_enabled: true }`.
@@ -178,7 +181,7 @@ does exactly that.
 
 A person's run cannot start work that runs as the service principal, by design. A workflow that a people-started one
 calls must run as `INITIATOR` too (`lint`'s `run_as_not_initiator`), and a Call to a workflow whose trigger is on
-fails with `SUBWORKFLOW_TARGET_INELIGIBLE` (`lint`'s `call_target_triggered`, at the Call step). So a person never
+fails with `SUBWORKFLOW_TARGET_INELIGIBLE` (`build` refuses it, as `lint` does with `call_target_triggered`). So a person never
 reaches the service principal's rights through a Call.
 
 The handoff is a record. The person's run writes a value on a record, and a record trigger that matches the value
@@ -304,11 +307,17 @@ permission fits. A package cannot add an engine-only move, so these are the ways
 
 ### Start forms: `inputSchema`
 
-**From `inputSchema`, AgentFlow draws only the folder fields.** A workflow started with `start({ params: true })`
+**From `inputSchema`, AgentFlow's start page draws only the folder fields.** A workflow started with `start({ params: true })`
 has no form definition behind its start step, so the start page asks for none of its other inputs (with no folder
-field it says the workflow has no start form), and the assistant's start-form verb finds none. The schema does three things: the API checks the input a caller
+field it says the workflow has no start form). The assistant offers a person every published workflow they may start (its start
+grants), except one that an enabled trigger starts, and it does ask for the inputs: its launch card draws the schema's
+fields, record pickers included, and names a nested object or a `$ref`, which it cannot draw. With `tool_enabled: true`, an
+agent or an MCP client sees the schema as the tool's `input`. So give each property a `title` and a `description`.
+Both need an AgentFlow deployment from 2026-12-28 or later. The schema does three more things: it checks the input a caller
 sends (`POST /workflows/{workflow_id}/instances`, a Call step, a trigger or an action's `input_map`), file fields
-in it bind folders, and the steps read the values as `input.<name>`. So people reach a packaged workflow through
+in it bind folders, and the steps read the values as `input.<name>`. A `format` is checked too (`email`, `date`, `date-time`, `uri`), but
+`phone` is not one of JSON Schema's: give a phone a `pattern`. Leave `$schema` out: under draft 2020-12 no `format` is checked. The message of a refused input is a technical one in English, with
+the expression itself for a `pattern`, so a form of your own checks first and words a refusal by its `path` and `rule`. So, besides the assistant, people reach a packaged workflow through
 an entity action, a trigger, a UI module, a Call, or a screen of your own site that asks for the inputs and starts the run with `POST /workflows/{workflow_id}/instances` and `params` (the starter's `src/StartCase.tsx`), not through a form drawn from this schema. The one exception is a file field that takes a folder: AgentFlow's start page and record-action dialog, and `<agentflow-start-form>`, draw a folder choice for every such field of the schema, labelled with the property's `title`, so give it one. For the other params `<agentflow-start-form>` asks only when the start step binds a designer form; it can still launch an entity's record action for a workflow with no form, because the subject comes from the record (see "Actions", below).
 
 A record picker is written the same way as in an entity's `create_form` (`entities.md`):
@@ -316,8 +325,8 @@ A record picker is written the same way as in an entity's `create_form` (`entiti
 package, `user`, `group` or `org_unit`, or `${dep:<package id>#entity:<key>}` of a required package's entity, at any
 depth (an object's property, an array's items). The builder writes the key form, so the schema validates, `lint` accepts it and the package installs; a key that is not an entity of the
 package is refused at build time. Do not write `@obj.key:…` or `${entity:…}` yourself: the builder refuses the
-first, and `${entity:…}` builds the id form, which `lint` refuses. Because nothing draws the form, a person cannot
-pick a record there. To let a person choose a record, use one of these:
+first, and `${entity:…}` builds the id form, which `lint` refuses. Only the assistant's launch card draws that picker;
+the start page does not. To let a person choose a record without the assistant, use one of these:
 
 - **Start the run on the record.** `start({ subject: "${entity:equipment}" })` with an entity action on the
   Equipment records (`Actions`, below: a "Request" button on each row, `input_map: [{ from: "record.id", to: "subject" }]`);
@@ -329,6 +338,16 @@ pick a record there. To let a person choose a record, use one of these:
 - **Ask in a UI module.** The module shows its own picker and starts the workflow with the chosen id as a plain
   `string` property, through `POST /workflows/{workflow_id}/instances` on `host.api`; it finds the workflow's id with
   `getAppObjects(host.api)` from the SDK (`id('workflow:<key>')`). See the `agentflow-ui-module` skill.
+
+**A person from one group.** Put `"x-refFilter": [{ "field": "member_of", "op": "in", "value": ["${param:staff}"] }]` beside
+`"format": "entity", "x-entity": "user"`, and the assistant's launch card offers only that group's members. The start does not
+check it: a caller who sends somebody else starts a run. To refuse such a person, give the entity's field the same
+`reference_filter`. The step that writes the field then fails with `ENTITY_REFERENCE_INVALID`, after the steps before it have run.
+Read what the filter costs when somebody leaves the group first (`entities.md`, "Fields"). When no run may begin for a wrong
+person, let people fill the entity's own create form, on a field that has the filter: its picker offers only the group, no
+record is made for anyone else, and a trigger on `created` starts the workflow. The filter is checked on every later write too. So
+when people or workflows go on writing to the record, put the person on a request entity of its own, with the filter, that nobody
+writes again, and let the workflow copy the person to a field without one.
 
 ## The helpers
 
@@ -384,6 +403,9 @@ All from `@reflexify/agentflow-app-builder/workflow`.
   `workflow.requester.id`); `tpl(template)` renders one (`"{{ today() }}"`); `lit(value)` is a literal;
   `bind(field, value, { copy? })` sets a field in a record step's body; `copy: true` on a File field gives the record
   its own copy of a file another record holds (`entities.md`, "A file belongs to one record").
+  `workflow.requester.id` is null when the package lists `user` without `name` and `email`, and when a trigger, a schedule or an
+  API key started the run (a package that does not list `user` at all is refused at that step). An `==` with null is false and a
+  `!=` is true, so a check such as "not the person who recorded it" can let everybody through: go to a refusal first when it is null.
   A reference field reads as the id of the record it points at, so `ref("subject.record.item")` is a valid
   idPath; `subject.record.item.name` follows the reference and reads the item's name, and
   `subject.record.item.id` is the id again, at the cost of reading the item as the run's principal. Prefer the
@@ -484,7 +506,8 @@ actions: [
 
 - AgentFlow reads the record as it is when it shows the task and again when an action is taken, so a Decline sent
   while the note is empty is refused (`HUMAN_ACTION_NOT_VISIBLE`), whoever sends it, and the task stays open. The
-  decider writes the note on the record first.
+  decider writes the note on the record first. A page of your own opens the task again after that write, and the
+  action is there (`task-pages.md` of the UI skill).
 - `visibleWhen` is written like a Decision's condition and reads the run's values (`subject.record.<field>`,
   `nodes.<id>.output.<member>`, `input.<name>`). Leave at least one action ungated: publish warns when every action
   has a rule (`human.all_actions_conditional`), since the task could then offer nothing.
@@ -558,8 +581,11 @@ update("own", "Record the owner", "${entity:case}", "subject.record_id",
   `requires.entities` with `email` among its `fields` (`manifest.md`): the build refuses an entity not listed, and lint
   reports `ceiling_uncovered` for a field not listed. A group
   (`…0002`, matched by `name`) and a unit (`…0003`, by `code`) are found the same way.
-- Users' natural key is `email`, and its `matchKey` is `"__default__"`. A search on Users cannot filter by email; it
-  filters only `is_active`, `manager` and `member_of`.
+- Users' natural key is `email`, and its `matchKey` is `"__default__"`. A search on Users cannot filter by email, by id
+  or by group: it filters only `is_active` and `manager`, with `eq` or `ne`, so no step reads who is in a group. A write can
+  find it out: write the person into a field that has the group's `reference_filter` (`entities.md`, "Fields"), set the step to
+  `continue`, and let a Decision test `nodes.<id>.output.record`. Any other failure of that write takes the same branch. For the
+  person who starts the run, restrict the workflow's start to the group instead.
 - The output is `nodes.who.output.found` and `nodes.who.output.record`. Write `nodes.who.output.record.id` to the
   reference field. A person nobody has under that email is a normal result, not an error: `found` is `false`, `record`
   is `null`, the id reads as empty, the field stays empty and the Human step takes its `fallback`.
@@ -734,10 +760,19 @@ const decide = node("decide", "Manager approval", "human", {
 });
 ```
 
-- **A button opens a page and never decides.** The person signs in if they must, sees the record as it is now, its
+- **A button in the email opens a page and never decides.** The person signs in if they must, sees the record as it is now, its
   `summary` fields first, and confirms. A step with a form, documents to review, a signature or a page of the app opens
   its task instead, where the person picks the action again, and the button's text ends in "…". For a decision made on
   that page, give the step none of those.
+- **Where the organization has connected Slack and turned approvals on, the same declaration also makes a message there,**
+  for people who linked their account. You declare nothing more and need no newer platform. Record details are off until
+  an administrator turns them on, and until then every action opens AgentFlow. With details on, an action is decided after
+  one confirmation, but only when the message can show everything the person decides on. It opens AgentFlow when the step
+  has a form, documents, an embedded view, a signature or a page; when its instructions are over 1,000 characters or more
+  than plain paragraphs and simple lists; when the record has more than 20 filled fields; and when a filled one cannot be
+  shown whole: a file, a list, rich text, more than one line or 200 characters, or a web or an email address (a name such
+  as Booking.com too, and in the record's name as well). So for a quick approval keep the instructions short and
+  plain, the record small, with no email field, and the action free of input.
 - **`actions`** is 1 to 4 of the step's actions, in the order of the buttons; leave it out for all of them. An action with
   `visibleWhen` gets no button, since the email cannot judge the condition. A signing step's signed action is refused.
 - **A decline that needs a reason, by email too:** when the decision is a status of the record, declare it as
@@ -775,6 +810,15 @@ designer shows a condition as rows of comparisons joined by one `and` or `or`, a
 filters are another grammar and take `and`, `or` and `in`, below.) A `var` or a `ref` may name a step on a branch the
 run did not take: publish accepts it (a step upstream by any path resolves), and it reads as `null` in a Decision and
 arrives as `null` in a Code step's input.
+
+**A condition reads one item of a step's output with a dot**, in a Decision, a `visibleWhen` and a trigger's filter:
+`{ var: "nodes.find.output.links.0.attributes.status" }`. With `links[0]` it would read `null` on every run and take the
+wrong branch with no error, so `build` refuses a bracket in any condition. `ref(...)`, `tpl(...)` and a step's paths take `[0]`.
+The dot reads what the item itself holds. **For anything else, put the value in a variable and test that**: a field past a
+reference in the item, which can read `null` with no error, and an item of a list that the record holds, which `build` refuses.
+`setvar("first", "The first file", [["file_name", tpl("{{ subject.record.files[0].name }}")]])`, then
+`{ var: "vars.file_name" }`. An `endWhen`, a stage move's condition and a `visible_when` cannot read an item of a list at all.
+A routing rule's `when` (`work.md`) can, with a dot.
 
 **To compare two values**, such as a record's cost against a limit the installer sets, compute the comparison in a
 Set Variable step and test its result. A template that is exactly one `{{ … }}` is evaluated to a typed value, so this
@@ -866,7 +910,8 @@ pieces whose prerequisites are done.
 ### Sending work back: a loop
 
 An edge back to an earlier step makes a loop, such as an action "Send back" on a review that returns to the step
-before it. Publish runs a loop that:
+before it. With a loop you can also follow links level by level (`relationships.md`, "Following a chain of links to its end"). Publish runs a
+loop that:
 
 - is **entered at one step**: every edge from outside the loop lands on the same step, the one the back edge
   returns to;
@@ -1209,7 +1254,7 @@ each as a turn of its author's speaker (`user` or `assistant`). The thread's ent
   It needs platform `2028.02`, which the builder writes.
 - `window` is 1 to 200, default 30: the newest messages the model is shown, counted after drafts, `exclude`
   authors and messages with neither text nor a file are left out.
-- The prompt may be `""`; the newest message is then what the agent answers. When that message is the agent's own
+- The prompt may be `""`; the newest message is then what the agent answers, so the prompt need not print it. When that message is the agent's own
   reply, the step fails with `AGENT_CONVERSATION_EMPTY` before any model call: give the step a prompt, or start it
   only on a message from the other side.
 - A message saved from one of the agent's earlier turns brings back that turn's tool calls, so the agent remembers
@@ -1473,6 +1518,12 @@ name the model calls it by: the binding's `alias`, else the key the workflow ins
   `not_available` before anything starts. On a chat whose connection offers `email_code` or `agentflow`, the
   `<agentflow-chat>` window then asks the visitor to verify with its own form, never through the model, and sends
   their last message again once they have, so the new run carries the verified sender.
+- `requires: "private_sender"`: a verified customer who asks where nobody else reads the answer: a private message in a
+  chat app, or website chat. Such a tool never runs for a sender on Messenger, which verifies nobody (nor does a
+  `verified_sender` tool), nor on email, SMS or a webhook relay. For a customer whose phone a relay vouches for, use
+  `verified_sender`. Use `private_sender` for a tool that looks up somebody's own data ("A question about the person who
+  asks", below). It needs platform `2028.03`, which the builder writes, as does a read of `workflow.sender.place`; a
+  deployment that has that month without the feature refuses the package.
 - `requires: "none"`: anyone.
 - No entry, or one without `requires`, runs only for a verified customer too, but `lint` refuses it
   (`chat_tool_unbound`), and `pnpm build` refuses it first (`checkToolSettings`), so every tool states whether it is
@@ -1494,8 +1545,9 @@ the admin message already asks. A tool that runs as a service principal of its o
 group may start it (`run_as_not_initiator`).
 
 **Who the customer is.** The run a message started, and every run it calls or starts as a tool, carries the customer
-as `workflow.sender`, which no model or caller can set: `channel`, `channel_thread_id`, and `verified`, which is `null` for a
-sender nobody proved. Otherwise `verified` holds `method` and what that method proved, among `sub`, `email`, `name`,
+as `workflow.sender`, which no model or caller can set: `channel`, `channel_thread_id`, `place` (`direct` where
+nobody else reads the answer, `channel` where others can, `null` where AgentFlow cannot tell), and `verified`, which is
+`null` for a sender nobody proved. Otherwise `verified` holds `method` and what that method proved, among `sub`, `email`, `name`,
 `phone` and `user_id` (`message-events.md`, "Identities"); a member the method leaves out reads as `null`, and
 `build` refuses any other path, as publish does. `name` is proven only by a `site` token the organization's own site
 signed: a chat visitor who signs in with AgentFlow (`agentflow`) carries `sub`, the verified `email` and `user_id`
@@ -1503,7 +1555,9 @@ when they belong to the organization, never the display name they chose. An `ema
 lowercased with its domain in punycode. A sender
 on SMS whom the channel verified is `{ method: "channel", phone }`, so look the customer up by
 `{{ workflow.sender.verified.phone }}`, and by `{{ workflow.sender.verified.email }}` where the method proves an
-address. `workflow.sender` holds no unproved identity. The number an anonymous sender wrote from is only `trigger.from_value`
+address. The number is compared character by character, and from a company's own relay it arrives as the relay wrote it:
+tell the administrator that `from.verified.phone` must be `+`, the country code and digits, with no spaces. A sandbox refuses
+any other form, so a test there does not show the mistake. `workflow.sender` holds no unproved identity. The number an anonymous sender wrote from is only `trigger.from_value`
 on the run the trigger started, so a tool anyone may use knows of its caller only what the model passes it: never let
 such a tool act on a customer's records.
 
@@ -1648,6 +1702,182 @@ Integrations**, the connection) shows its public key and the snippet the website
   a time that stops moving once the visitor left. It is told only on a chat connection that a trigger of the app
   listens to for `message.received`, and a package whose code calls it names `minPlatformVersion` `2027.12`.
   Write to `verified.email`, never to `given_email`, when the email must reach the person who chatted.
+
+### Who can read a sent message afterwards
+
+On every channel the text of a Message step stays readable to:
+
+- whoever has it outside AgentFlow: everybody it was sent to (each `cc` of an email, everybody in a chat app's channel), the
+  channel's provider and, on a webhook connection, the relay. When an Agent step wrote it, or reads the conversation, the
+  model's provider has it too;
+- whoever may open the run: anybody with `instance.admin` or `instance.read.any`, and the person who started it (nobody, for a run
+  that a message started). In an installed app's run they are shown a value only when they may read the record it came from;
+- everybody who reads the entity, when the conversation is bound to the channel: the message is a record there ("A conversation bound
+  to a channel").
+
+A workflow of the organization that starts on `message.sent` of the same connection does not get the text. It gets who the message
+went to, when, which run and step sent it and, for an email, the subject. AgentFlow's webhooks to other systems have no event for
+messages.
+
+### A question with choices
+
+A Message step may offer up to five short answers under its text:
+
+```js
+message("ask", "Ask for the office", {
+  connection: "channels",
+  channelThread: "{{ trigger.channel_thread_id }}",
+  text: "Which office should we book?",
+  choices: [{ key: "office_north", label: "North office" }, { key: "office_south", label: "South office" }],
+}),
+```
+
+**Choices do not pause the run.** The step sends the question and the run goes on to its end. The answer is the
+person's next message, so it starts the next run on the thread, from the same `message.received` trigger. In a Slack
+channel typed words do so only when they mention the app ("A channel of a chat app", below). Keep what the next run
+needs on a record.
+
+**`trigger.choice` is there only when somebody pressed a button.** It is then `{ key, label, message_id }`, with the
+label in `trigger.text` too. It is empty when the person typed an answer, and on every channel that shows the choices
+as a list below the text:
+
+| shown as | where |
+|---|---|
+| buttons | website chat, Messenger, a chat app such as Slack |
+| a list | email, a webhook relay, Messenger when a label is over 20 characters or the step also sends a file; a Slack channel shared with another company, where nobody can answer ("A channel of a chat app", below), or one AgentFlow cannot read |
+
+The list is one `- label` line for each choice, without numbers. A reply by email often quotes the message it answers, the
+list included, and `trigger.text` then holds the quote too: tell the step that reads the words to read only what stands above it.
+
+So branch on the key, and send every message that arrives without one to a step that reads its words:
+
+```js
+decision("which", "Which office?", [
+  when("e_north", { "==": [{ var: "trigger.choice.key" }, "office_north"] }),
+  when("e_south", { "==": [{ var: "trigger.choice.key" }, "office_south"] }),
+  otherwise("e_words"),          // no button was pressed: read trigger.text
+]),
+```
+
+`otherwise` takes words that answer the question, and also a message that answers nothing, such as the first one of a
+conversation. An Agent step on that edge can tell them apart and say which office was meant.
+
+- **`key`** is used as written: `{{ … }}` in it is not filled in. Without one the key is the whole label, before any
+  cut, so give a key to a choice whose label holds a value or may be reworded. No two choices of a step share one.
+  Different keys for different questions tell their answers apart; `trigger.choice.message_id` is also the
+  `output.outbound_id` of the step that asked.
+- **`label`** is a template, on one line. The build refuses one written out over 40 characters; one that a value makes
+  longer is cut at 40. When the values leave a label blank, or give two choices one key, the step fails
+  `MESSAGE_CHOICES_INVALID`.
+- **The step needs a `text`**, the question, and takes no `draft` beside `choices` (`message.choices_invalid`).
+- **A question takes one answer.** The first press counts, and words typed after the question close it too.
+- **Ask one question at a time.** An answer to one, pressed or typed, closes every other question the thread shows, and
+  a later press on one of those gives no `trigger.choice`. Send the next question from the run that the answer starts.
+- **In a grouped run** `trigger.choice` is the newest message's. An earlier one's is in its entry of `trigger.events`. So a
+  branch on the key alone drops what was typed just before the press: test `{ "<=": [{ var: "trigger.batch_size" }, 1] }`
+  as well, and send a larger batch to the step that reads every message.
+- **After a press `trigger.text` is the label alone**, not what the person had asked. When the next run needs that, such as
+  a request to call somebody back, write it on a record in the run that sends the choices.
+- **The next run's agent knows what was offered.** On a conversation bound to a channel (below) the question's record
+  holds the list on every channel, so an Agent step that reads the conversation understands "the second one".
+- **An answer with choices is not streamed.** An Agent step whose words go out in such a message shows the visitor its
+  label alone, and the message appears whole ("Agent steps that stream", above).
+- `choices` needs platform `2028.03`, which the builder writes. A deployment that has that month without the feature
+  sends the text and no choices (`manifest.md`).
+
+### A channel of a chat app
+
+A `messaging` parameter may be bound to a chat app people work in, such as Slack (`message-events.md`, "Chat apps").
+Five things differ there:
+
+- **`to` is a channel's id, never a person's.** Take it as a `text` parameter, whose `help` says where to find the id,
+  read it with `readParameters("alerts_channel")` and send with `to: "{{ vars.alerts_channel }}", channel: "slack"`.
+  Each send opens a new thread in the channel.
+- **In a channel only a message that mentions the app starts a run**, inside a thread too, the app's own included. A
+  press on a button needs no mention, and neither does a private conversation with the app. Under a question with
+  `choices` that `to` posts in a Slack channel, AgentFlow adds a line of its own: "To answer in words, mention @AgentFlow
+  in this thread." (in Vietnamese on a Vietnamese connection). A post without `choices` gets no such line, so when it
+  asks something, ask for the mention in its `text`.
+  **A channel shared with another company starts no run at all**, with a mention or without: AgentFlow answers a mention
+  there with a line that says so. A question posted there is drawn as a list, without the line above, and no answer to it
+  ever arrives, so do not post one there; say so in the `help` of the channel's parameter.
+- **A person is verified by a link they make themselves**, between their account in the chat app and their AgentFlow
+  account ("A question about the person who asks", below). Until then `workflow.sender.verified` is `null`.
+- **A mention added by editing a message gets no answer.** The person writes a new message that mentions the app.
+- **Several people write in one conversation.** An Agent step that reads it (`conversation`) gets each message with its
+  writer's name. Do not print `{{ trigger.text }}` in its prompt: the conversation already holds the words, and the copy
+  has no name beside it. Leave the prompt to instructions, or `""`. The files come with the conversation only where it
+  declares `attachments`; elsewhere the step still lists `{ message: true }` ("Files an Agent step sends", above).
+
+A deployment may not offer the platform, so do not give a chat app a `connection_ref` of its own in a package that must
+install everywhere. `"required": false` does not help: a workflow that names a parameter with no value blocks the install
+(`APP_REFERENCE_UNRESOLVED`). Instead:
+
+- **A workflow that answers messages** takes a `messaging` parameter that the admin can bind to any channel.
+- **A workflow that posts to a chat app's channel** (`to` a channel's id, with `channel: "slack"`) goes in a package of
+  its own. Bound to email or Messenger alone, every run of it fails with `MESSAGE_ADDRESS_UNROUTABLE`, and with
+  `STEP_FAILED` on website chat; a webhook relay takes the message and decides where it goes. Its `text` parameter for the channel's id
+  blocks the install too when it has no value and no default.
+
+### A question about the person who asks
+
+"How many days of leave do I have left?" may be answered only to the person who asked. Put the lookup in a workflow of
+the package, offer it as a tool, and let the step say that it answers in private alone:
+
+```js
+toolSettings: { my_leave: { label: "Looking up your leave", requires: "private_sender" } },
+```
+
+The tool's workflow finds the person by the run's sender, and takes no name, number or email the model could fill:
+
+```js
+search("mine", "The profile of whoever asked", EMPLOYEE,
+  [flt("user", "eq", ref("workflow.sender.verified.user_id"))], { limit: 1 }),
+```
+
+Check first that there is a `user_id`, with a Decision on `{ "!!": [{ "var": "workflow.sender.verified.user_id" }] }`,
+and let the workflow answer why: with no value the filter finds nobody, which looks the same as a person who has no
+profile. (The profiles that have no user are found with `flt("user", "is_empty", lit(null))`.)
+
+- **Who is verified in a chat app.** A full member of the workspace who linked their account to their AgentFlow account:
+  `verified` is `{ method: "agentflow", user_id }`, with no email or phone. It is so in private, and in a channel's
+  thread where they were the first to write to AgentFlow, until somebody else writes to it there or presses one of its
+  choices. It is never so in a thread under a message AgentFlow posted, nor when they first write to it, or take it up
+  again after it went quiet, in a thread that is too old or began before the workspace was connected. A guest is never
+  verified.
+- **What the others are told.** The call is `not_available`, and its message tells the model what to say: ask in a
+  private message, link the account, or ask again. AgentFlow also sends a button for linking in private, at most once an
+  hour. Do not write these words into the prompt; ask it to pass on what a tool says.
+- **How long a link lasts.** 30 days, and the person can renew it. It ends earlier when they remove it (their notification
+  preferences, "Chat accounts"), when an administrator does (the connection's page, "Linked people"), when the workspace is disconnected, or when the person
+  is deactivated in AgentFlow. **Closing the account at the identity provider alone does not end it.** Tell the administrator to
+  deactivate somebody who leaves in AgentFlow too, or to turn off their account in the chat app.
+- **A lookup of personal data must be a workflow tool.** `toolSettings` is about workflow tools alone. The agent's
+  built-in tools and those of an MCP server run whoever asks, and with the access of the run.
+- **Ask for a verified person at the tool, not in the trigger's filter.** A message the filter leaves out starts
+  nothing, so somebody who has not linked their account reads that AgentFlow is not set up to answer, and gets no button.
+- **`verified_sender` in a channel answers in front of everybody there.** Setup warns the admin of each such tool
+  (`answers_in_channels`), but not of one the organization gave an agent of the package that a step uses: the note at
+  the trigger in AgentFlow's designer lists those too. Use it for what the whole channel may read.
+- **Group the trigger by the thread** (`{{ event.properties.channel_thread_id }}`). A run answers one verified person,
+  and their messages are not batched with anybody else's. In a lane grouped by the channel their question is therefore
+  answered apart from the others', one after the other.
+- **What such a run reads.** In the conversation AgentFlow writes (`channel`), an Agent step reads the person's own part:
+  what stands before the first message somebody else wrote to AgentFlow. A conversation your app writes itself is read
+  whole, and so are messages that a step or a tool searches as records. Once others are in the thread, the tools of a
+  step that read such a conversation whole refuse.
+- **An answer the app saves itself** can be skipped as `superseded` when somebody else writes in the thread meanwhile,
+  though the run never read that message ("Saving from an agent's answer", below).
+- **Who can see it afterwards.** The record's agent activity shows what was looked up to that person alone. Only somebody with
+  `instance.admin` (the built-in `admin` role has it) or `instance.read.any` opens a run that a message started, and in an
+  installed app's run they are shown a value only when they may read the record it came from. So the grants on the entity decide
+  who reads it: keep them few, and mind who is in the group of the workflow's service principal. The chat app keeps the
+  answer as an ordinary message, and the model's provider is sent it.
+- **Not in a conversation that is bound to a channel** (below). There the answer is a record too, and everybody who reads the
+  conversation reads it.
+- **Test it as yourself.** A test run from somebody else's message is not verified. In a sandbox, `sandbox message-in
+  --linked-user` writes as a linked person (`sandbox-testing.md` of the `agentflow-app-release` skill, "A chat app's
+  channel").
 
 ### A conversation bound to a channel
 
@@ -2148,7 +2378,7 @@ call("signing", "Have the contract signed", "${workflow:sign_contract}", "subjec
 - **A callee with a trigger cannot be called once the trigger is on** (`SUBWORKFLOW_TARGET_INELIGIBLE`), and an
   archived one never. Your triggers ship off, so the install takes the Call; the run fails once the admin turns the
   trigger on, and publishing the caller again, as an upgrade does, is refused `call_workflow.target_ineligible`.
-  `lint` refuses a Call to a workflow one of the package's triggers starts as `call_target_triggered`: move the
+  `build` refuses a Call to a workflow one of the package's triggers starts, as `lint` does (`call_target_triggered`): move the
   shared steps into a workflow no trigger starts and call it from both. A Call to itself is `call_cycle`. The callee runs as its own `runAs` (Who a workflow runs as), with the caller's principal as its
   initiator.
 
@@ -2235,7 +2465,8 @@ module itself, with no admin step.
   than the write that started it, and AgentFlow stops a chain past ten levels by default (the deployment's operator
   can change it) rather than loop: a trigger that
   matches its own workflow's writes needs a filter that stops it.
-- `kind: "entity_record"`: `config` has `entity_id` (`${entity:…}`), `change_kind` (`created`, `updated`), a
+- `kind: "entity_record"`: `config` has `entity_id` (`${entity:…}`, or `${relationship:…}` to watch the links of a
+  relationship, `relationships.md`, "A workflow that a link starts"), `change_kind` (`created`, `updated`), a
   `filter`, `input_mappings` and, only to group events, `group` (below). Every mapping's `from` starts with `event.`: a field is `event.<field>`, a
   value before the change is `event.event.previous.<field>`, and the run reads it as `input.<to>`. A `filter`
   reads the changed fields as `event.changed` and a value before the change as `event.previous.<field>`; this
@@ -2301,10 +2532,15 @@ module itself, with no admin step.
   by the record; `{ kind: "field", field: "<key>" }` by a field's value (a reference, plain text (not rich text),
   choice, number or auto-number field that is not secured). Events for a key that arrive while its run works wait, and when the run
   ends the next run takes up to `max_batch` of them (1 to 200, default 50) as one batch; `linger_ms` (0 to 10000)
-  makes an idle key wait that long for company before its run starts. A batch's run is about the newest event's
+  makes an idle key wait that long for company before its run starts. The wait counts from the first event, a later one does
+  not extend it, and events that arrived during a run start the next one at once: a person who types for longer gets a second
+  answer. A batch's run is about the newest event's
   record, its `trigger.*` and `input.*` describe the newest event, and `trigger.events`, `trigger.batch_size` and
   `input.events` carry the whole batch, oldest first. Each entry of `trigger.events` holds that event's own `trigger.*`
-  keys (`record_id` among them), and each of `input.events` that event's mapped `input`. A For Each over
+  keys (`record_id` among them), and each of `input.events` that event's mapped `input`. When a step
+  reads `input.events`, declare `events` in the `inputSchema`, as an array of objects. On an older release of
+  AgentFlow a closed schema (`additionalProperties: false`) without it installs, and every run of the group fails with
+  `START_INPUT_INVALID`, or `RUN_TICK_FAILED` on a release before 0.37. A For Each over
   `trigger.events` works the batch's records (`steps.md`, "How many items run at once"). An event whose key is blank runs on its own. A grouped workflow
   may not wait on people (a Human or Signature step, or a Call into a workflow that has one) unless the group sets
   `hold_while_waiting: true`, which keeps the key through the wait: `lint` reports `group_hold_missing`, and the
@@ -2785,7 +3021,8 @@ person who holds `update` but is in neither group is refused with 422 `STAGE_TRA
   not an error. In one step a replace of the field comes first, then the removes, then the appends. No platform month
   says whether a deployment has remove. One without it refuses the package, and its designer saves the step as a replace, so
   name the AgentFlow release you need in the `changelog`.
-- **One item of a list field reads wherever a path or a template reads**, not only in an update step: the record's
+- **One item of a list field reads wherever a path or a template reads**, not only in an update step (what a
+  condition reads is under "Decisions"): the record's
   field is a list of objects, each with its columns' keys and an `id`. `ref("nodes.<step>.output.record.<list field>[0].<member>")`
   reads the first item's member, and so does `{{ nodes.<step>.output.record.<list field>[0].<member> }}` in a Webhook
   URL, a Code step's `tpl(...)` input or a Set Variable (`subject.record.<list field>[0].<member>` the same). Counting

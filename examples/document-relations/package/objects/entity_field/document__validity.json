@@ -1,0 +1,31 @@
+{
+  "label": "Validity",
+  "type": "enum",
+  "filterable": true,
+  "enum_values": [
+    {
+      "value": "in_force",
+      "label": "In force",
+      "color": "emerald"
+    },
+    {
+      "value": "amended",
+      "label": "Amended",
+      "color": "sky"
+    },
+    {
+      "value": "replaced",
+      "label": "Replaced",
+      "color": "amber"
+    },
+    {
+      "value": "revoked",
+      "label": "Revoked",
+      "color": "rose"
+    }
+  ],
+  "default": {
+    "kind": "literal",
+    "value": "in_force"
+  }
+}

@@ -57,6 +57,7 @@ Only `people` is required. Any other member left out is empty.
   - **The built-in roles.** `admin` holds every permission AgentFlow has except four that are opt-in only, `dashboard.manage.any`, `entity.records.restore`, `instance.read.any` and `sandbox.create`, and three a sandbox withholds, `deployment.admin`, `retention.delete` and `app_catalog.publish`. It does hold `integration.admin`, which installs and arms the app. Without `deployment.admin` nobody in a sandbox can manage its users, groups, units, roles, keys, models, MCP servers or settings, even signed in as the owner, so declare everything the app needs in this file. `designer` holds `agent.design`, `document_template.design`, `entity.delete`, `entity.design`, `entity.list`, `entity.read`, `entity.write`, `form.design`, `workflow.design`, `workflow.publish` and `workflow.simulate`. `viewer` holds no permission at all. Every other permission name, with what it allows, is in the guide's Roles & permissions page, `<AGENTFLOW_URL>/guides/en/bat-dau/vai-tro-quyen` (Vietnamese: `<AGENTFLOW_URL>/guides/bat-dau/vai-tro-quyen`).
 - **`owner`** is the handle of a person who holds the built-in `admin` role (default `admin`). The owner approves the install, so it runs as a person and what the app is granted stays within what that person may grant.
 - **`units`** are a tree: `parent` names an earlier unit. `unit` on a person places them there.
+- **A model parameter** takes a model the deployment offers every organization, as `<provider>/<model>` (`agents-and-skills.md` of the authoring skill, `profile.model`).
 - **`principals`** are automation accounts for `service_principal_ref` parameters and run-as accounts, and the callers of an app that serves agents. `credential: true` gives one an `afk_` key: AgentFlow answers it once when it makes the sandbox, and the CLI writes it to `credentials.<key>` in `.agentflow/sandbox.json` (`sandbox-testing.md`, "Calling as a service principal"). It carries the principal's roles and groups, never `deployment.admin`, and ends with the sandbox. `unit` places the principal in a declared unit, as `unit` places a person: a group's record scope reaches a service through its groups and its unit placements, so give it the unit a scope over a unit field needs. `{ "key": "chatbot", "name": "Chatbot", "groups": ["services"], "credential": true }` declares one. `owner_eligible` is on by default in a sandbox, because a run-as account that writes records must be able to own them. Give a principal the roles its steps need (`entity.read`, `entity.list`, `entity.write`).
 - **An automation group holds just its principal.** The setup checklist counts an active principal as a member of a group the package uses only for grants and for rules or stage moves that test membership, which is what the `automation_group` of `workflows.md` is for. Declare the principal in it and nobody else:
 
@@ -112,7 +113,8 @@ be on it.
 
 **`loopback` with a `channel`** is a messaging connection that calls no provider, for an app with a `messaging`
 `connection_ref`: its `message.received` trigger, and later its Message step's replies. `channel` is one of `sms`,
-`whatsapp`, `messenger`, `slack`, `teams`, `voice` and `webhook`, and every message injected on it travels on that channel. A
+`whatsapp`, `messenger`, `slack`, `teams`, `voice` and `webhook`, and every message injected on it travels on that channel. On
+`slack` it keeps conversations as Slack does (`sandbox-testing.md`, "A chat app's channel"). A
 message arrives only when a test injects it with `agentflow-app sandbox message-in` (`sandbox-testing.md`, "Testing
 inbound messages"). AgentFlow makes it under the provider `loopback_messaging`, in the `messaging` category, which is
 the provider a trigger on it names and every event's `provider` reads.
@@ -426,7 +428,8 @@ test injects them with `sandbox records-in`.
   default and no value, **and when `sandbox.json` gives it a value** (a required parameter, or any `secret_ref`). The
   message names the first such object. With no value AgentFlow refuses the install (`APP_PARAMETER_REQUIRED`); with
   one, setup looks the id or connection up among what the sandbox holds and refuses the install. A value for an
-  optional connection is left alone: setup does not block on an optional parameter. A dependency's answer is refused
+  optional connection is left alone: setup does not block on an optional parameter, though the plan refuses one
+  that a workflow names and that has no value (`APP_REFERENCE_UNRESOLVED`). A dependency's answer is refused
   the same way when its parameter is required, whether or not its objects use it.
 - **A warning** (`requires.packages: …`) for each required package `dependencies` does not upload: it must come from the
   deployment's app catalog, which `sandbox check` cannot read.

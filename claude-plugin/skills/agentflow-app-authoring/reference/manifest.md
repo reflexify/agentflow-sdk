@@ -64,14 +64,14 @@ The case desk's manifest, whole (`config/package-manifest.json` in the starter):
 }
 ```
 
-`init` keeps the starter's text in `summary`, `dataHandling` (`purpose`, `retention`, `privacy`), `publisher`
-and `changelog`. Rewrite all of them for your app: the admin reads them on the setup page.
+`init` keeps the starter's text in `summary`, `dataHandling` (`purpose`, `retention`, `privacy`), `publisher`,
+`changelog` and each parameter's `help`. Rewrite all of them for your app: the admin reads them on the setup page.
 
 ## Member by member
 
 - **`configVersion`**: `1`, first in the file. It is the version of the `config/` format, not of your
   package. The builder refuses a file without it (`CONFIG_VERSION_MISSING`) or with one newer than it reads
-  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.29.0 reads up to 1); install a newer SDK release`).
+  (`CONFIG_VERSION_UNKNOWN: … 2 is newer than this SDK (0.30.0 reads up to 1); install a newer SDK release`).
 - **`formatVersion`**: `1`, the version of the package format.
 - **`id`**: `<prefix>/<key>`. The prefix is your package prefix: you choose it. It is 2 to 16
   lowercase letters and digits, starting with a letter. The key is 1 to 40 lowercase letters, digits and
@@ -126,8 +126,13 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   | a Human step with `messageActions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | an entity's `work.message_actions` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | an Agent step with `attachments` (the files it sends) | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an Agent step's tool that `requires: "private_sender"`, or a read of `workflow.sender.place` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a Message step with `choices` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
   | a read of a website chat message's `channel_data.captured` or `channel_data.capture`, in a trigger or a step | `2028.03` (the builder raises it, except under an input that copies the event's `properties`; lint reports `platform_too_old` below it) |
-  | a relationship with `identity`, or a relationship step that finds links or names one by `link` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an agent's `profile.relationships`, or `relationships` on an Agent step | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | an entity with `record_page` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a relationship with `identity` or `end_match`, or a relationship step that finds links, names one by `link` or names an end by `endKey` | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
+  | a relationship's `views` or `metrics`, or a tile, a trigger or a Start step over its links | `2028.03` (the builder raises it; lint reports `platform_too_old` below it) |
 
   The month tells a deployment the feature is there only for these: the decline route (`2026.11`), the tiles
   operation (`2026.12`), the percentile and duration measures and `queriedByApp` (`2027.01`), a Human step's task
@@ -137,10 +142,25 @@ and `changelog`. Rewrite all of them for your app: the admin reads them on the s
   (`2027.09`), an Auto Number step's `floor` and an `update_each` step's `expect.each` (`2027.10`), a run-outcome trigger
   (`2027.11`), following a run (`2028.01`), and an Agent step's
   `agentRef.narrowing.documents` (`2028.03`). Every other row shares its month with
-  deployments that lack the feature. That includes `2028.03` for a Human step's `messageActions`: a deployment that has
-  the narrowing alone takes the package and sends no buttons, and it refuses an entity's `work.message_actions` as
-  `PACKAGE_BODY_INVALID`. It refuses a relationship's `identity` the same way, and a step that names a link by `link` as `workflow_invalid`; it takes a step that finds links, which then fails in every run. It takes an Agent step's `attachments` too, and the agent answers as if there were no file; and one that filters on `channel_data.captured`, which never matches there. It includes `2028.02` too, which an agent's document scope, the channel thread's
-  new names, connection sets and app permissions (with each member above that names one) share: a deployment whose build has the document scope alone reports `2028.02`, takes
+  deployments that lack the feature, so the deployment takes the month and then does this with the package:
+
+  | A package of `2028.03` with | A deployment that reports the month without the feature |
+  |---|---|
+  | a Human step's `messageActions` | takes it and sends no buttons |
+  | a Message step's `choices` | takes it and sends the text alone, with no buttons and no list |
+  | an Agent step's `attachments` | takes it, and the agent answers as if there were no file |
+  | a read of a website chat message's `channel_data.captured` or `channel_data.capture` | takes it; the value is never there, so a filter on it never matches |
+  | a step that finds links | takes it, and the step fails in every run |
+  | an Agent step's own `relationships` | some refuse it as `PACKAGE_BODY_INVALID`; others take it and run the step without the tool |
+  | a tile, a trigger or a Start step over a relationship's links | takes it at upload and refuses the install, with a message that does not say why |
+  | an entity's `work.message_actions` or `record_page`, a relationship's `identity` or `end_match`, the relationships an agent lists | refuses it as `PACKAGE_BODY_INVALID` |
+  | a step that names a link by `link` | refuses it as `workflow_invalid` |
+  | a view or a metric of a relationship's links | refuses it as `PACKAGE_MANIFEST_INVALID` |
+  | a `private_sender` tool, or a read of `workflow.sender.place` | refuses it |
+  | the document fields of a required package's entity | refuses it as a field the release does not export |
+
+  `2028.02` is shared in the same way by an agent's document scope, the channel thread's
+  new names, connection sets and app permissions (with each member above that names one): a deployment whose build has the document scope alone reports `2028.02`, takes
   a package with the new names or a `multiple` parameter, and then fails it (a Message step there names no thread, and
   `multiple` is refused as `PACKAGE_MANIFEST_INVALID`). Install such a package only on a deployment whose build has
   the rename, or the sets. Such a deployment reports the same month, so it takes the package and then
@@ -332,7 +352,7 @@ parameter`).
 | `secret_ref` | a stored secret | a webhook step's `auth.secretId` |
 | `sla_policy_ref` | an SLA policy | a deadline clock's `sla_policy` |
 | `escalation_policy_ref` | an escalation policy | a deadline clock's `escalation_policy` |
-| `text` | a string | values read by `readParameters`, an agent's model, a schedule's timezone |
+| `text` | a string | values read by `readParameters` (a chat app's channel id a Message step sends to, say), an agent's model, a schedule's timezone |
 | `number`, `enum` | a number; one of `options` | values read by `readParameters` |
 
 **A `connection_ref` may hold several connections** with `"multiple": true`, so one workflow serves every channel
@@ -402,7 +422,7 @@ not list parks the run (`field_not_readable`), an entity or an operation the ent
 mappings read the record cut the same way, so a field you did not list reads as absent there. `lint` checks the
 declaration: it reports a field that is missing as `ceiling_uncovered`, at the step or the trigger member that names it,
 so list a field before a workflow uses it. `fields: []` is for a package that names none; the access level alone does
-not cover a named field, and `read` covers reading while `write` also covers create and update (an Entity Relationship step that writes a link updates the entities at both ends of its relationship, so each end needs `write`; one that only finds links reads them, so `read` is enough). The id is
+not cover a named field, and `read` covers reading while `write` also covers create and update. An Entity Relationship step that writes a link needs `write` on both ends of its relationship. One that only finds links needs `read` on both. When the relationship has an `end_match`, a create by `endKey`, and an update or a retire by `link` of a link made by `endKey`, need `write` on the start and only `read` on the end, with the fields of the `end_match` listed. A link made by `end` needs `write` on both, and only the run finds out (`APP_CEILING_DENIED`). The id is
 `<prefix>/<name>`: a prefix of 2 to 16 lower-case letters and digits, then a name of lower-case letters, digits and
 single hyphens.
 
@@ -449,7 +469,7 @@ either. Setup checks the export and the range when the admin installs.
 
 **`exports`** is the reverse: the entities this package offers its dependents, a list of `${entity:<key>}`,
 written `entity:<key>` in the manifest. The builder refuses a key that names no entity of the package, and one
-listed twice. Leave it out for `[]`. **Exporting grants no access**: a dependent's person reads the records through
+listed twice. A view or a metric of a relationship's links stays in the package and cannot be listed either. Leave it out for `[]`. **Exporting grants no access**: a dependent's person reads the records through
 the grants the base package gives its own groups, and the dependent's `access` only declares what the package
 itself will reach.
 

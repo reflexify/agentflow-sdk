@@ -1,0 +1,65 @@
+{
+  "name": "Relation",
+  "schema_json": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "type": "string",
+        "format": "entity",
+        "x-entity": "@obj.key:entity:document",
+        "x-entityField": "source"
+      },
+      "target": {
+        "type": "string",
+        "format": "entity",
+        "x-entity": "@obj.key:entity:document",
+        "x-entityField": "target"
+      },
+      "target_number": {
+        "type": "string",
+        "x-entityField": "target_number"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "amends",
+          "replaces",
+          "revokes",
+          "refers_to",
+          "supplements"
+        ],
+        "x-entityField": "type"
+      },
+      "clause": {
+        "type": "string",
+        "x-entityField": "clause"
+      },
+      "quote": {
+        "type": "string",
+        "x-entityField": "quote"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "refused"
+        ],
+        "x-entityField": "status"
+      },
+      "ended_at": {
+        "type": "string",
+        "format": "date-time",
+        "x-entityField": "ended_at"
+      }
+    },
+    "required": [
+      "source",
+      "type"
+    ]
+  },
+  "ui_schema_json": {
+    "type": "VerticalLayout"
+  },
+  "bound_entity_id": "@obj:entity:relation"
+}

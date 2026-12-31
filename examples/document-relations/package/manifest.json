@@ -1,0 +1,201 @@
+{
+  "formatVersion": 1,
+  "id": "acme/document-relations",
+  "version": "0.1.0",
+  "name": "Document relations",
+  "summary": "File documents, record which other documents each one amends, replaces, revokes or refers to, and see which documents are still in force.",
+  "publisher": {
+    "name": "Acme",
+    "contact": "apps@acme.example",
+    "support": "https://acme.example/support"
+  },
+  "license": "Proprietary",
+  "dataHandling": {
+    "purpose": "Recording documents and how they change each other",
+    "storage": "In the organization's AgentFlow",
+    "retention": "As long as the organization keeps its documents",
+    "privacy": "https://acme.example/privacy",
+    "recipients": [
+      "The provider of the model that answers questions"
+    ]
+  },
+  "changelog": "First release: documents, the relations between them, their review, and the validity that follows from them.",
+  "contentLocale": "en",
+  "minPlatformVersion": "2028.03",
+  "requires": {
+    "platformCapabilities": [],
+    "entities": [
+      {
+        "key": "user",
+        "access": "read",
+        "fields": {
+          "name": "text",
+          "email": "text"
+        }
+      }
+    ],
+    "permissions": [
+      {
+        "group": "@param:support_group_id",
+        "permissions": [
+          "entity.read",
+          "entity.list",
+          "entity.write"
+        ]
+      }
+    ]
+  },
+  "exports": [],
+  "parameters": [
+    {
+      "key": "support_group_id",
+      "type": "group_ref",
+      "required": true,
+      "label": "Document team",
+      "help": "Everyone who files documents and reviews relations, and the automation principal: the validity workflows read and write every document through this group's grant. Give its members a role with entity.read, entity.list and entity.write: a role does not come from a group."
+    },
+    {
+      "key": "automation_principal_id",
+      "type": "service_principal_ref",
+      "required": true,
+      "label": "Automation principal",
+      "help": "The service principal the two validity workflows run as. Add it to the Document team, give it a role with entity.read, entity.list and entity.write, and issue it no credential: it never signs in."
+    },
+    {
+      "key": "support_model",
+      "type": "text",
+      "required": true,
+      "label": "Model",
+      "help": "The model that answers questions about a document, as <provider>/<model>."
+    },
+    {
+      "key": "timezone",
+      "type": "text",
+      "required": true,
+      "label": "Time zone",
+      "help": "The time zone of the nightly run, at 2:00: an IANA name such as Europe/Paris."
+    }
+  ],
+  "audience": "@param:support_group_id",
+  "features": {},
+  "objects": [
+    {
+      "key": "entity:document",
+      "kind": "entity"
+    },
+    {
+      "key": "entity_field:document/number",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/number_key",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/title",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/kind",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/validity",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_field:document/filed_by",
+      "kind": "entity_field"
+    },
+    {
+      "key": "entity_view:document/all",
+      "kind": "entity_view"
+    },
+    {
+      "key": "relationship:document_relation",
+      "kind": "relationship"
+    },
+    {
+      "key": "entity_view:relationship.document_relation/to_review",
+      "kind": "entity_view"
+    },
+    {
+      "key": "entity_view:relationship.document_relation/missing",
+      "kind": "entity_view"
+    },
+    {
+      "key": "workflow:file_document",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:record_citations",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:review_relation",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:ask_about_document",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:validity_on_change",
+      "kind": "workflow"
+    },
+    {
+      "key": "workflow:validity_all",
+      "kind": "workflow"
+    },
+    {
+      "key": "trigger:validity_all",
+      "kind": "trigger"
+    },
+    {
+      "key": "trigger:validity_on_change",
+      "kind": "trigger"
+    },
+    {
+      "key": "dashboard:relations",
+      "kind": "dashboard"
+    }
+  ],
+  "grants": [
+    {
+      "key": "document_support",
+      "to": "@param:support_group_id",
+      "entity": "@obj:entity:document",
+      "operations": {
+        "read": "organization",
+        "list": "organization",
+        "create": "organization",
+        "update": "organization"
+      }
+    },
+    {
+      "key": "start_file_document",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:file_document"
+    },
+    {
+      "key": "start_record_citations",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:record_citations"
+    },
+    {
+      "key": "start_review_relation",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:review_relation"
+    },
+    {
+      "key": "start_ask_about_document",
+      "to": "@param:support_group_id",
+      "workflow": "@obj:workflow:ask_about_document"
+    }
+  ],
+  "ceiling": {
+    "narrow": {}
+  },
+  "egress": [],
+  "tests": []
+}

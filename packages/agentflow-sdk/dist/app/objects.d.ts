@@ -24,7 +24,7 @@ export interface AppObjects<K extends string = string> {
     /** The object with this logical key (`'entity:ticket'`): the app's own first, then a bound one, then an exported one, unless `source` picks. Null when absent. Throws before the first load. */
     find(logicalKey: K, opts?: AnySource): AppObject | null;
     find(logicalKey: string, opts: ForeignSource): AppObject | null;
-    /** The object's id, or null when it is absent, off, or has none (a field or a relationship). */
+    /** The object's id, or null when it is absent, off, or has none (a field). A relationship's is the id its links are read by, as an entity's id; null where the app may not read them, or on an older AgentFlow. */
     id(logicalKey: K, opts?: AnySource): string | null;
     id(logicalKey: string, opts: ForeignSource): string | null;
     /** Whether the object is present, not off, and its contract satisfies `version`. */

@@ -1,0 +1,28 @@
+{
+  "label": "Type",
+  "type": "enum",
+  "required": true,
+  "filterable": true,
+  "enum_values": [
+    {
+      "value": "amends",
+      "label": "Amends"
+    },
+    {
+      "value": "replaces",
+      "label": "Replaces"
+    },
+    {
+      "value": "revokes",
+      "label": "Revokes"
+    },
+    {
+      "value": "refers_to",
+      "label": "Refers to"
+    },
+    {
+      "value": "supplements",
+      "label": "Supplements"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { entityTarget, parameter, unsentinel, unsupported, shown } from "./unsen
 const OPERATIONS = ["read", "list", "create", "update", "delete", "assign"];
 const ENTITY_MEMBERS = [
     "name", "description", "icon", "accent", "access", "fields", "natural_key", "display_field", "create_form",
-    "conversation", "rules", "stage_model", "work", "document", "comments", "requires_unit_classification",
+    "conversation", "rules", "stage_model", "work", "document", "comments", "requires_unit_classification", "record_page",
 ];
 const VIEW_MEMBERS = ["name", "description", "type", "config", "columns", "filters", "sort", "audience"];
 const METRIC_MEMBERS = CONFIG_MEMBERS.metric.filter((member) => member !== "key");
@@ -86,6 +86,31 @@ function formSource(draft, key, entities) {
     out.schema = unsentinel(form.schema_json, where, "/schema_json", { "x-entity": entityPicker(entities) });
     return out;
 }
+// The views, and below the metrics, of one scope: an entity's key, or `relationship.<key>` for a relationship's links.
+export function viewSources(draft, scope) {
+    return draft.keys("entity_view").filter((k) => k.startsWith(`${scope}/`)).map((scoped) => {
+        const viewWhere = objectPath(`entity_view:${scoped}`);
+        const view = draft.take(`entity_view:${scoped}`);
+        only(view, VIEW_MEMBERS, viewWhere);
+        const out = { key: scoped.slice(scope.length + 1) };
+        for (const member of VIEW_MEMBERS) {
+            if (!(member in view))
+                continue;
+            out[member] = member === "columns" || member === "name" || member === "description" || member === "type"
+                ? view[member]
+                : unsentinel(view[member], viewWhere, at("", member));
+        }
+        return out;
+    });
+}
+export function metricSources(draft, scope) {
+    return draft.keys("entity_metric").filter((k) => k.startsWith(`${scope}/`)).map((scoped) => {
+        const metricWhere = objectPath(`entity_metric:${scoped}`);
+        const metric = draft.take(`entity_metric:${scoped}`);
+        only(metric, METRIC_MEMBERS, metricWhere);
+        return { key: scoped.slice(scope.length + 1), ...unsentinel(metric, metricWhere, "") };
+    });
+}
 // The inverse of `entityObjects`: the entity, its fields, views and create form, and its grants, as one
 // config/entities/<key>.json.
 export function entitySource(draft, key, entities) {
@@ -114,26 +139,8 @@ export function entitySource(draft, key, entities) {
             unsupported(fieldWhere, "/key", "a field body never names its key");
         fields.push({ key: fieldKey, ...unsentinel(body, fieldWhere, "", { target_entity_id: entityTarget }) });
     });
-    const views = draft.keys("entity_view").filter((k) => k.startsWith(`${key}/`)).map((scoped) => {
-        const viewWhere = objectPath(`entity_view:${scoped}`);
-        const view = draft.take(`entity_view:${scoped}`);
-        only(view, VIEW_MEMBERS, viewWhere);
-        const out = { key: scoped.slice(key.length + 1) };
-        for (const member of VIEW_MEMBERS) {
-            if (!(member in view))
-                continue;
-            out[member] = member === "columns" || member === "name" || member === "description" || member === "type"
-                ? view[member]
-                : unsentinel(view[member], viewWhere, at("", member));
-        }
-        return out;
-    });
-    const metrics = draft.keys("entity_metric").filter((k) => k.startsWith(`${key}/`)).map((scoped) => {
-        const metricWhere = objectPath(`entity_metric:${scoped}`);
-        const metric = draft.take(`entity_metric:${scoped}`);
-        only(metric, METRIC_MEMBERS, metricWhere);
-        return { key: scoped.slice(key.length + 1), ...unsentinel(metric, metricWhere, "") };
-    });
+    const views = viewSources(draft, key);
+    const metrics = metricSources(draft, key);
     const grants = [];
     draft.grants.forEach((grant, i) => {
         if (grant.entity === `@obj:entity:${key}`)

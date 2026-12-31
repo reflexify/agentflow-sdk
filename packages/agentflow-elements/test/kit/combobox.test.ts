@@ -330,6 +330,40 @@ describe('<af-combobox>', () => {
     });
   });
 
+  it('leaves focus where the person moved it, though opening and closing the list each end by focusing the input', async () => {
+    const twoFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    for (const [tag, props, query] of [
+      ['af-combobox', { options: CITIES, value: null }, 'ha noi'],
+      ['af-person-picker', { people: [{ id: 'u1', name: 'Bình' }], value: null }, 'binh'],
+    ] as const) {
+      document.body.innerHTML = `<${tag}></${tag}><input id="title" />`;
+      const el = document.querySelector(tag) as ComboEl;
+      Object.assign(el, props);
+      await settle();
+      const title = document.querySelector<HTMLInputElement>('#title')!;
+
+      input(el).focus();
+      input(el).value = query;
+      input(el).dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      title.focus();
+      await twoFrames();
+      expect(document.activeElement, `${tag} after opening`).toBe(title);
+
+      input(el).focus();
+      await typeInto(el, query);
+      await twoFrames();
+      expect(el.dataset.raised, tag).toBe('true');
+      input(el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+      title.focus();
+      await twoFrames();
+      expect(document.activeElement, `${tag} after closing`).toBe(title);
+
+      // As a dialog library does when it hands focus back.
+      el.focus({ preventScroll: true });
+      expect(document.activeElement, `${tag} focused by the page`).toBe(el);
+    }
+  });
+
   it('picks an option, and shows it once the page sets it back', async () => {
     const el = await combobox({ options: CITIES, value: null });
     const seen = heard(el);

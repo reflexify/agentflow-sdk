@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildPackage } from "../src/build.js";
-import { actionObject, CONNECTION_SET_PLATFORM, merge, triggerObject } from "../src/index.js";
+import { actionObject, CONNECTION_SET_PLATFORM, holdsMessageChoices, merge, MESSAGE_CHOICES_PLATFORM, triggerObject } from "../src/index.js";
 import {
   autoNumber, AUTO_NUMBER_FLOOR_PLATFORM, bind, call, CHANNEL_THREAD_PLATFORM, CONVERSATION_CHANNEL_PLATFORM, checkGraph, holdsConversationReply, EMAIL_CHANNEL_PLATFORM, isOneMailbox, checkIdFilters, checkTaskPages, code, create, decision, doc, edges, end, extractText, fork, getById, getByKey, graph, holdsTaskPage, installedKey, integration, join, lit, message, MESSAGE_PLATFORM, node, notify, NOTIFICATIONS_PLATFORM, otherwise,
-  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, CHAT_CAPTURE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
-  type CodeOptions, type SigningOptions,
+  recipient, ref, restricted, search, servicePrincipal, setvar, signature, signer, signing, start, TASK_PAGES_PLATFORM, THREAD_CLOSED_PLATFORM, CHAT_CAPTURE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, PRIVATE_SENDER_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, EXPECT_EACH_PLATFORM, tpl, update, updateMany, upsert, webhook, when, workflow, createMany, updateEach, CODE_SOURCE_MAX_BYTES,
+  type CodeOptions, type MessageChoice, type SigningOptions, type ToolSetting,
 } from "../src/workflow.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -937,6 +937,39 @@ describe("a step's connection is a parameter", () => {
     expect(JSON.parse(files["objects/workflow/one.json"]!).nodes[1].parameters.body.nodes[1].parameters.connection).toBe("@param:chat");
     expect(JSON.parse(files["manifest.json"]!).minPlatformVersion).toBe(MESSAGE_PLATFORM);
   });
+  it("message() writes the choices it offers and raises the month for them, inside a For Each too", () => {
+    const month = (step: ReturnType<typeof node>) => JSON.parse(build(step)()["manifest.json"]!).minPlatformVersion;
+    const ask = (choices?: MessageChoice[]) => message("ask", "Ask", { connection: "chat", to: "{{ input.phone }}", text: "Where?", choices });
+    const choices = [{ key: "hn", label: "Hà Nội" }, { label: "{{ vars.other }}" }];
+    expect(ask(choices).parameters.choices).toEqual(choices);
+    expect(MESSAGE_CHOICES_PLATFORM).toBe("2028.03");
+    expect(month(ask(choices))).toBe(MESSAGE_CHOICES_PLATFORM);
+    const body = asBody(graph("Body", [start(), ask(choices), end("be", "Done")], edges(["b0", "start", "ask"], ["b1", "ask", "be"])));
+    expect(month(node("each", "Each", "for_each", { listSource: "input.items", itemAlias: "item", mode: "parallel", body }))).toBe(MESSAGE_CHOICES_PLATFORM);
+    expect(ask([]).parameters).not.toHaveProperty("choices");
+    expect(month(ask([]))).toBe(MESSAGE_PLATFORM);
+    expect(holdsMessageChoices([ask()])).toBe(false);
+  });
+  const A = { label: "A" };
+  it.each<[string, Record<string, unknown>, string, string]>([
+    ["a choice with no label", { choices: [{ key: "a" }] }, "/0/label", "has no label on choice 1"],
+    ["two equal keys", { choices: [{ key: "a", label: "A" }, { key: " a", label: "B" }] }, "/1", 'has two choices with the key "a"'],
+    ["no list", { choices: A }, "", "choices is a list"],
+    ["a choice that is a text", { choices: ["A"] }, "/0", "a choice is { key?, label }"],
+    ["a label that is a number", { choices: [{ label: 7 }] }, "/0/label", "label is a template string"],
+    ["a key that is a number", { choices: [{ key: 7, label: "A" }] }, "/0/key", "key is a string"],
+    ["a misspelt member", { choices: [{ id: "a", label: "A" }] }, "/0/id", "is not a member here; it takes key, label"],
+  ])("refuses choices publish refuses, and a member it ignores, from message() and in a step written out: %s", (_name, extra, pointer, refusal) => {
+    const { choices, ...rest } = extra;
+    const options = { connection: "chat", to: "{{ input.phone }}", text: "Which?", ...rest };
+    const offer = () => message("ask", "Ask", { ...options, choices } as never);
+    expect(offer).toThrow(`message step ask#/parameters/choices${pointer}: `);
+    expect(offer).toThrow(refusal);
+    const written = message("ask", "Ask", options as never);
+    written.parameters.choices = choices;
+    expect(build(written)).toThrow(`${at_(`/choices${pointer}`)}: `);
+    expect(build(written)).toThrow(refusal);
+  });
   it("raises the month for an Agent step's toolSettings, inside a For Each too", () => {
     const month = (step: ReturnType<typeof node>) => JSON.parse(build(step)()["manifest.json"]!).minPlatformVersion;
     const ask = (parameters: Record<string, unknown>) => node("ask", "Ask", "agent", { promptTemplate: "Answer.", ...parameters });
@@ -951,6 +984,16 @@ describe("a step's connection is a parameter", () => {
     expect(month(inLoop(settled))).toBe(TOOL_SETTINGS_PLATFORM);
     expect(month(ask({}))).not.toBe(TOOL_SETTINGS_PLATFORM);
     expect(month(ask({ toolSettings: {} }))).not.toBe(TOOL_SETTINGS_PLATFORM);
+    const settings: Record<string, ToolSetting> = { order_status: { requires: "none" }, my_payslip: { label: "Looking it up", requires: "private_sender" } };
+    const personal = ask({ toolSettings: settings });
+    expect(PRIVATE_SENDER_PLATFORM).toBe("2028.03");
+    expect(month(personal)).toBe(PRIVATE_SENDER_PLATFORM);
+    expect(month(inLoop(personal))).toBe(PRIVATE_SENDER_PLATFORM);
+    const says = (value: string) => setvar("say", "Say", [["say", tpl(value)]]);
+    expect(month(says("{% if workflow.sender.place == 'direct' %}Hi{% endif %}"))).toBe(PRIVATE_SENDER_PLATFORM);
+    expect(month(inLoop(says("{{ parent.workflow.sender.place }}")))).toBe(PRIVATE_SENDER_PLATFORM);
+    expect(month(says("{{ workflow.sender.channel }}"))).not.toBe(PRIVATE_SENDER_PLATFORM);
+    expect(JSON.parse(build(personal)()["objects/workflow/one.json"]!).nodes[1].parameters.toolSettings).toEqual(settings);
   });
   it("raises the month for an Agent step's knowledge or memory searchTool, inside a For Each too", () => {
     const month = (step: ReturnType<typeof node>) => JSON.parse(build(step)()["manifest.json"]!).minPlatformVersion;
@@ -997,7 +1040,7 @@ describe("a step's connection is a parameter", () => {
       return () => buildPackage({ configDir: dir, sections: merge([{ workflows: { one: w, lookup: toolWorkflow("lookup") }, triggers }], ["lookup", "one"]) });
     };
     const refusal = (name: string) =>
-      `${at_("/workflowTools/0")}: step ask offers the tool ${name} in a workflow a message starts, and its toolSettings does not say who may use it`;
+      `${at_("/workflowTools/0")}: step ask offers the tool ${name} in a workflow a message starts, and its toolSettings does not say who may use it: set toolSettings.${name}.requires to "verified_sender" for a tool only a verified customer may use, "private_sender" for one that answers them only in a private conversation, or "none" for one anyone may`;
     const inLoop = (step: ReturnType<typeof node>) =>
       node("each", "Each", "for_each", {
         listSource: "input.items", itemAlias: "item", mode: "parallel",
@@ -1011,6 +1054,7 @@ describe("a step's connection is a parameter", () => {
       ["no alias, stated under the installed key", started(ask({ workflowTools: [{ workflowKey: "${workflow:lookup}" }], toolSettings: { rfx_mini__lookup: { requires: "none" } } })), undefined],
       ["requires none", started(ask({ toolSettings: { order_status: { requires: "none" } } })), undefined],
       ["requires verified_sender", started(ask({ toolSettings: { order_status: { requires: "verified_sender" } } })), undefined],
+      ["requires private_sender", started(ask({ toolSettings: { order_status: { requires: "private_sender" } } })), undefined],
     ];
     for (const [name, build_, expected] of rows) {
       if (expected === undefined) expect(build_, name).not.toThrow();
@@ -1086,7 +1130,7 @@ describe("a step's connection is a parameter", () => {
   });
   it("refuses a workflow.sender path that names nothing", () => {
     const reads = (path: string) => setvar("who", "Who", [["who", ref(path)]]);
-    for (const path of ["workflow.sender", "workflow.sender.channel", "workflow.sender.channel_thread_id", "workflow.sender.verified", "workflow.sender.verified.phone"]) {
+    for (const path of ["workflow.sender", "workflow.sender.channel", "workflow.sender.channel_thread_id", "workflow.sender.place", "workflow.sender.verified", "workflow.sender.verified.phone"]) {
       expect(build(reads(path)), path).not.toThrow();
     }
     const template = (value: string) => build(node("t", "T", "set_variable", { assignments: [{ target: "x", kind: "template", value }] }));
@@ -1095,8 +1139,8 @@ describe("a step's connection is a parameter", () => {
     expect(template("Hello {{ workflow.sender.value }}")).toThrow("workflow.sender.value names nothing");
     // Prose outside a template is not read as a path, as publish does not read it.
     expect(template("Never quote workflow.sender.value to the owner.")).not.toThrow();
-    for (const path of ["workflow.sender.value", "workflow.sender.verified.value", "workflow.sender.channel.kind"]) {
-      expect(build(reads(path)), path).toThrow(`${path} names nothing: workflow.sender holds channel, channel_thread_id and verified`);
+    for (const path of ["workflow.sender.value", "workflow.sender.verified.value", "workflow.sender.channel.kind", "workflow.sender.place.kind"]) {
+      expect(build(reads(path)), path).toThrow(`${path} names nothing: workflow.sender holds channel, channel_thread_id, place and verified`);
     }
     expect(build(reads("workflow.sender.thread_id"))).toThrow(
       "workflow.sender.thread_id is the channel thread's old name, which AgentFlow's lint refuses (channel_thread_renamed): write workflow.sender.channel_thread_id",

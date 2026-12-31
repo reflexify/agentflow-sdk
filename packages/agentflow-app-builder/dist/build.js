@@ -1,27 +1,30 @@
 import fs from "node:fs";
 import path from "node:path";
+import { AGENT_RELATIONSHIPS_PLATFORM, holdsListedRelationships } from "./agent-relationships.js";
 import { agentObject, skillObject } from "./assets.js";
 import { APP_ACTOR_TESTS_PLATFORM, APP_AUDIENCE_PERMISSIONS_PLATFORM, APP_PERMISSIONS_PLATFORM, appPermissionObject, audiencePermissionsOf, carriedPlatformPermissions, checkPermissionReferences, holdsAppActorTest, holdsAppPermissions, holdsPermissionGrant, holdsRecommendedReaders, holdsViewAudience, PERMISSION_GRANTS_PLATFORM, RECOMMENDED_READERS_PLATFORM, suggestedRolesOf, VIEW_AUDIENCE_PLATFORM, } from "./app-permissions.js";
 import { dashboardObject } from "./dashboard.js";
 import { documentTemplateObject } from "./document-template.js";
 import { checkRange } from "./dependency-range.js";
-import { at, checkReferences, isObject, kindOf, parameterOf, readJson, refuse, renderFiles, translate, writeFiles } from "./core.js";
-import { entityObjects, entitySource } from "./entity.js";
+import { at, checkReferences, checkVarPaths, isObject, kindOf, parameterOf, readJson, refuse, refuseLinksInManifest, renderFiles, translate, writeFiles } from "./core.js";
+import { entityObjects, entitySource, RECORD_PAGE_PLATFORM } from "./entity.js";
 import { checkModulePage, EXTENSIONS_PLATFORM, entitySourceBody, entitySourcesTogether, extensionBody, nameableKeysOf, QUERIED_BY_APP_PLATFORM, usesQueriedByApp, } from "./invariants.js";
 import { CONVERSATION_CHANNEL_PLATFORM, holdsConversationChannel } from "./conversation.js";
 import { checkDocumentNarrowings, DOCUMENT_NARROWING_PLATFORM, holdsDocumentNarrowing } from "./document-narrowing.js";
 import { checkDocumentScopes, holdsDocumentScope } from "./document-scope.js";
 import { checkMemory, memoryRelationshipObject, memoryTypeObject } from "./memory.js";
-import { checkRelationshipSteps, holdsLinkIdentity, RELATIONSHIP_FIND_PLATFORM, relationshipObject } from "./relationship.js";
+import { checkEndMatches, checkRelationshipSteps, holdsLinkIdentity, RELATIONSHIP_FIND_PLATFORM, RELATIONSHIP_LINKS_PLATFORM, relationshipObject } from "./relationship.js";
 import { assistantOf } from "./assistant.js";
+import { checkLinkUses, holdsRelationshipLinks, linkObjects, relationshipSources } from "./links.js";
 import { launcherOf } from "./launcher.js";
 import { DOCUMENT_PLATFORM, DOCUMENT_SCOPE_PLATFORM, holdsDocumentContract } from "./document-contract.js";
 import { checkMessageSummaries, holdsMessageActions, holdsWorkMessageActions, MESSAGE_ACTIONS_PLATFORM } from "./message-actions.js";
+import { holdsMessageChoices, MESSAGE_CHOICES_PLATFORM } from "./message-choices.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM, METRICS_PLATFORM } from "./measures.js";
-import { notificationsOf } from "./notifications.js";
+import { notificationsOf, openDefect } from "./notifications.js";
 import { checkRunOutcomeSubjects, holdsRunOutcome, RUN_OUTCOME_PLATFORM } from "./run-outcome.js";
 import { CONNECTION_SET_PLATFORM, MANIFEST_MEMBERS, manifestSource, OPTIONAL_MEMBERS, usesConnectionSet } from "./manifest.js";
-import { actionObject, AGENT_FILES_PLATFORM, CHAT_CAPTURE_PLATFORM, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkChannelThreadEntities, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAgentFiles, holdsChatCapture, readsChatCapture, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
+import { actionObject, AGENT_FILES_PLATFORM, CHAT_CAPTURE_PLATFORM, AUTO_NUMBER_FLOOR_PLATFORM, CHANNEL_THREAD_PLATFORM, checkChannelThreadEntities, checkGraph, checkNotify, checkWorkflowTools, checkToolSettings, checkStream, checkCallTargets, checkIdFilters, checkSearchFields, checkTaskPages, checkUnitWrites, DECLINE_ROUTE_PLATFORM, EXPECT_EACH_PLATFORM, holdsAgentFiles, holdsChatCapture, readsChatCapture, readsSenderPlace, holdsAutoNumberFloor, holdsChannelThreadNames, holdsConversationReply, holdsDeclineRoute, holdsExpectEach, holdsMessage, holdsKnowledgeRecall, holdsPrivateSender, holdsToolSettings, messageStarted, holdsNotify, holdsTaskPage, NOTIFICATIONS_PLATFORM, installedKey, readsChannelThreadId, THREAD_CLOSED_PLATFORM, EMAIL_CHANNEL_PLATFORM, holdsEmailMessageMembers, readsEmailChannel, triggersOnThreadClosed, MESSAGE_PLATFORM, PRIVATE_SENDER_PLATFORM, TOOL_SETTINGS_PLATFORM, KNOWLEDGE_RECALL_PLATFORM, WORKFLOW_TOOL_ORDER_PLATFORM, startGrants, TASK_PAGES_PLATFORM, triggerObject, workflowObject, } from "./workflow.js";
 // The sections merged, with the workflows' build-local names in publish order (a workflow comes after
 // every workflow it calls). Every graph passes its checks, or this throws.
 export function merge(sectionModules, order) {
@@ -254,6 +257,7 @@ function exportsOf(value, entities) {
     const out = [];
     value.forEach((item, i) => {
         const here = at("/exports", i);
+        refuseLinksInManifest(item, where, here);
         const key = translate(item, where, here);
         if (typeof key !== "string" || !key.startsWith("@obj:entity:"))
             refuse(where, here, "must be an ${entity:key}");
@@ -335,8 +339,16 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         requiredPackages.forEach((p, i) => {
             if (isObject(p))
                 checkRange(p.range, `/requires/packages/${i}/range`);
+            const listed = isObject(p) && isObject(p.access) ? Object.keys(p.access) : [];
+            for (const key of listed)
+                refuseLinksInManifest(key, "package-manifest.json", at(`/requires/packages/${i}/access`, key));
         });
     }
+    const requiredViews = source.requires?.entity_views;
+    (Array.isArray(requiredViews) ? requiredViews : []).forEach((view, i) => {
+        if (isObject(view))
+            refuseLinksInManifest(`entity_view:${String(view.key)}`, "package-manifest.json", `/requires/entity_views/${i}/key`);
+    });
     const access = new Map((Array.isArray(requiredPackages) ? requiredPackages : []).flatMap((p) => typeof p?.id === "string" ? [[p.id, accessOf(p.access)]] : []));
     const packages = new Set(access.keys());
     const notifications = "notifications" in source ? notificationsOf(source.notifications, "ui" in source) : undefined;
@@ -345,8 +357,18 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         objects.push(appPermissionObject(configDir, key));
     const declared = new Map(objects.filter(([key]) => kindOf(key) === "app_permission").map(([key, body]) => [key, isObject(body) && body.deprecated === true]));
     for (const key of entities) {
+        // A routing rule's `when` reads the record as it is saved, so it may take an item of a list the record holds.
+        const { work, ...declaration } = sources.get(key);
+        checkVarPaths(declaration, `entities/${key}.json`, "", true);
+        checkVarPaths(work, `entities/${key}.json`, "/work");
         const entity = entityObjects(configDir, key, entities, params, sources, connections, packages, declared);
         checkModulePage(sources.get(key), "ui" in source, `entities/${key}.json`);
+        const recordPage = sources.get(key).record_page;
+        if (typeof recordPage === "string") {
+            const defect = openDefect(recordPage, "ui" in source);
+            if (defect)
+                refuse(`entities/${key}.json`, "/record_page", defect);
+        }
         objects.push(...entity.objects);
         grants.push(...entity.grants);
     }
@@ -354,6 +376,9 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
     objects.push(...entitySourceObjects(configDir, entitySources, access, { params, connections, entities: sources, packages }));
     for (const key of relationships)
         objects.push(relationshipObject(configDir, key));
+    const links = relationshipSources(configDir, relationships);
+    for (const [key, file] of links)
+        objects.push(...linkObjects(key, file, sources));
     for (const key of memoryTypes)
         objects.push(memoryTypeObject(configDir, key, params));
     for (const key of memoryRelationships)
@@ -384,6 +409,7 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
         checkSearchFields(`workflow ${workflows[name].key}`, built.nodes, sources);
         checkChannelThreadEntities(`workflow ${workflows[name].key}`, built.nodes, sources);
         checkIdFilters(`workflow ${workflows[name].key}`, built.nodes);
+        checkVarPaths(built.nodes, `workflow ${workflows[name].key}`, "/graph/nodes");
         sendsNotices ||= holdsNotify(built.nodes);
         builtWorkflows.push([workflows[name].key, built]);
         objects.push([`workflow:${workflows[name].key}`, built]);
@@ -397,21 +423,28 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
             refuse(`trigger ${name}`, "/workflow", `${triggers[name].workflow} already has trigger ${first}: a workflow has at most one trigger`);
         }
         triggered.set(triggers[name].workflow, name);
+        checkVarPaths(triggers[name], `trigger ${name}`, "");
         objects.push([`trigger:${name}`, triggerObject(name, triggers[name], workflowKeys, connections)]);
     }
+    for (const [key, built] of builtWorkflows)
+        checkCallTargets(`workflow ${key}`, built.nodes, triggered);
     checkRunOutcomeSubjects(triggers, new Map(builtWorkflows));
-    for (const name of Object.keys(actions).sort())
-        objects.push(actionObject(name, actions[name], workflowKeys, entities));
+    for (const name of Object.keys(actions).sort()) {
+        checkVarPaths(actions[name], `action ${name}`, "", true);
+        objects.push(actionObject(name, actions[name], workflowKeys, entities, relationships));
+    }
     const metrics = new Set(objects.filter(([key]) => kindOf(key) === "entity_metric").map(([key]) => key));
     for (const key of dashboards)
-        objects.push(dashboardObject(configDir, `${key}.json`, entities, metrics, String(source.id)));
+        objects.push(dashboardObject(configDir, `${key}.json`, entities, metrics, String(source.id), relationships));
     for (const name of order)
         grants.push(...startGrants(workflows[name]));
     checkMemory(objects);
     checkDocumentScopes(objects);
     checkDocumentNarrowings(objects);
     checkMessageSummaries(objects);
+    checkEndMatches(objects, access);
     checkRelationshipSteps(objects);
+    checkLinkUses(objects, links, sources);
     const seen = new Set();
     for (const [key] of objects) {
         if (seen.has(key))
@@ -450,7 +483,10 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     [notifications !== undefined, NOTIFICATIONS_PLATFORM, "the notifications member"],
                     [sendsNotices, NOTIFICATIONS_PLATFORM, "a Notify step"],
                     [order.some((name) => holdsMessage(workflows[name].graph)), MESSAGE_PLATFORM, "a Message step"],
+                    [order.some((name) => holdsMessageChoices(workflows[name].graph)), MESSAGE_CHOICES_PLATFORM, "a Message step's choices"],
                     [order.some((name) => holdsToolSettings(workflows[name].graph)), TOOL_SETTINGS_PLATFORM, "an Agent step's toolSettings"],
+                    [order.some((name) => holdsPrivateSender(workflows[name].graph)), PRIVATE_SENDER_PLATFORM, 'a tool that requires "private_sender"'],
+                    [order.some((name) => readsSenderPlace(workflows[name])), PRIVATE_SENDER_PLATFORM, "a read of workflow.sender.place"],
                     [order.some((name) => holdsAgentFiles(workflows[name].graph)), AGENT_FILES_PLATFORM, "an Agent step's attachments"],
                     [order.some((name) => holdsKnowledgeRecall(workflows[name].graph)), KNOWLEDGE_RECALL_PLATFORM, "an Agent step's knowledge or memory searchTool"],
                     [order.some((name) => holdsDocumentNarrowing(workflows[name].graph)), DOCUMENT_NARROWING_PLATFORM, "an Agent step's agentRef.narrowing.documents"],
@@ -506,7 +542,10 @@ export function buildPackage({ configDir, sections, exposedSteps = {}, entityOrd
                     [holdsViewAudience(objects), VIEW_AUDIENCE_PLATFORM, "a view's audience"],
                     [holdsRecommendedReaders(objects), RECOMMENDED_READERS_PLATFORM, "a field's recommendedReaders"],
                     [holdsPermissionGrant(grants), PERMISSION_GRANTS_PLATFORM, "an entity grant to an app permission"],
-                    [holdsLinkIdentity(objects), RELATIONSHIP_FIND_PLATFORM, "a relationship's identity, or a relationship step's find or link"],
+                    [holdsListedRelationships(objects), AGENT_RELATIONSHIPS_PLATFORM, "the relationships an agent or an Agent step lists"],
+                    [holdsLinkIdentity(objects), RELATIONSHIP_FIND_PLATFORM, "a relationship's identity or end_match, or a relationship step's find, link or endKey"],
+                    [holdsRelationshipLinks(objects), RELATIONSHIP_LINKS_PLATFORM, "a relationship's views or metrics, or a tile, a trigger or a Start step over its links"],
+                    [[...sources.values()].some((file) => "record_page" in file), RECORD_PAGE_PLATFORM, "an entity's record_page"],
                 ].flatMap(([used, month, cause]) => (used ? [[month, cause]] : [])), onRaise);
             case "suggestedRoles":
                 return suggestedRolesOf(source.suggestedRoles, new Set(permissions.map((key) => `app_permission:${key}`)), carriedPlatformPermissions(source.requires, grants));

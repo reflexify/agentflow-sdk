@@ -1,4 +1,4 @@
-//#region src/kit/escape.ts
+// src/kit/escape.ts
 var e = Symbol.for("af-kit.escape-claimed"), t = /* @__PURE__ */ new Set([
 	"af-menu",
 	"af-popover",
@@ -28,5 +28,4 @@ function a(t, n) {
 function o(t) {
 	return t[e] === !0;
 }
-//#endregion
 export { a as claimEscape, o as isClaimed };

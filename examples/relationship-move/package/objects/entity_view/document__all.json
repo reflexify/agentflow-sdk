@@ -1,0 +1,13 @@
+{
+  "name": "Documents",
+  "type": "grid",
+  "columns": [
+    "number",
+    "number_key",
+    "number_problem"
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

@@ -1,0 +1,214 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Ask for the moved relations again",
+  "description": "Asks again for a page of the relations that have a link. Start it again with the same time until it finds none.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "before": {
+        "type": "string",
+        "format": "date-time",
+        "title": "Not asked for since"
+      }
+    },
+    "required": [
+      "before"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "never",
+      "name": "Relations with a link, never asked for",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "never",
+        "label": "Relations with a link, never asked for",
+        "operation": "search",
+        "entityId": "@obj:entity:relation",
+        "filters": [
+          {
+            "field": "link_id",
+            "op": "is_not_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "move_asked_at",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          }
+        ],
+        "sort": "created_at",
+        "dir": "asc",
+        "limit": 200,
+        "fields": [
+          "type"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "ask_never",
+      "name": "Ask for each",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "ask_never",
+        "label": "Ask for each",
+        "operation": "update_each",
+        "entityId": "@obj:entity:relation",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.never.output.records"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "move_asked_at",
+            "kind": "template",
+            "value": "{{ now() }}"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "before",
+      "name": "Relations with a link, asked for before",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "before",
+        "label": "Relations with a link, asked for before",
+        "operation": "search",
+        "entityId": "@obj:entity:relation",
+        "filters": [
+          {
+            "field": "link_id",
+            "op": "is_not_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          },
+          {
+            "field": "move_asked_at",
+            "op": "lt",
+            "value": {
+              "kind": "reference",
+              "value": "input.before"
+            }
+          }
+        ],
+        "sort": "created_at",
+        "dir": "asc",
+        "limit": 200,
+        "fields": [
+          "type"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "ask_before",
+      "name": "Ask for each",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "ask_before",
+        "label": "Ask for each",
+        "operation": "update_each",
+        "entityId": "@obj:entity:relation",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.before.output.records"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "move_asked_at",
+            "kind": "template",
+            "value": "{{ now() }}"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done",
+        "outputMapping": {
+          "found": {
+            "kind": "template",
+            "value": "{{ nodes.never.output.returnedCount + nodes.before.output.returnedCount }}"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_never",
+      "from": "start",
+      "to": "never"
+    },
+    {
+      "id": "e_ask_never",
+      "from": "never",
+      "to": "ask_never"
+    },
+    {
+      "id": "e_before",
+      "from": "ask_never",
+      "to": "before"
+    },
+    {
+      "id": "e_ask_before",
+      "from": "before",
+      "to": "ask_before"
+    },
+    {
+      "id": "e_done",
+      "from": "ask_before",
+      "to": "done"
+    }
+  ]
+}

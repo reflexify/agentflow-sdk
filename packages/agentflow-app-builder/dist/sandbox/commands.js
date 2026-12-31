@@ -19,7 +19,7 @@ const ACTIONS = {
     list: ["url", "json"],
     "mail-in": ["connection", "file", "url", "json"],
     "mail-out": ["connection", "url", "json"],
-    "message-in": ["connection", "from", "to", "thread-key", "text", "verified-email", "verified-phone", "file", "capture", "page", "release", "url", "json"],
+    "message-in": ["connection", "from", "to", "thread-key", "text", "verified-email", "verified-phone", "file", "capture", "page", "release", "choice", "place", "place-id", "sender-kind", "linked-user", "no-linked-user", "url", "json"],
     "message-out": ["connection", "thread-key", "follow", "url", "json"],
     "records-in": ["connection", "stream", "file", "url", "json"],
     "records-out": ["connection", "url", "json"],
@@ -422,6 +422,31 @@ function attachments(values, cwd) {
         };
     });
 }
+// `--choice <message id>:<key>`, split at the first colon, since a key may hold one. A press says its choice alone.
+function pressedChoice(values) {
+    const given = stringFlag(values, "choice");
+    if (given === undefined)
+        return undefined;
+    const colon = given.indexOf(":");
+    if (colon < 1 || colon === given.length - 1)
+        usage("--choice takes <message id>:<key>, as message-out prints it");
+    if (values["text"] !== undefined || stringFlags(values, "file").length > 0)
+        usage("--choice is the whole message: leave out --text and --file");
+    return { message_id: given.slice(0, colon), key: given.slice(colon + 1) };
+}
+// The person the sender's account is linked to: an id links it, null removes its link, and undefined leaves it as it is.
+function linkedUser(values) {
+    const given = stringFlag(values, "linked-user");
+    if (values["no-linked-user"] === true) {
+        if (given !== undefined)
+            usage("--linked-user links the sender's account and --no-linked-user removes its link: give one of them");
+        return null;
+    }
+    if (given !== undefined && !UUID.test(given)) {
+        usage("--linked-user must be the id of a person of the sandbox: people.<handle>.user_id in .agentflow/sandbox.json");
+    }
+    return given;
+}
 function readInjectedMessage(values, cwd) {
     const from = stringFlag(values, "from");
     if (from === undefined || from.trim() === "")
@@ -432,12 +457,20 @@ function readInjectedMessage(values, cwd) {
     if (threadKey !== undefined && threadKey.trim() === "")
         usage("--thread-key must not be blank: leave it out for the sender's own thread");
     const text = stringFlag(values, "text");
+    const choice = pressedChoice(values);
+    if (choice && threadKey !== undefined)
+        usage("--choice is answered on its question's thread: leave out --thread-key");
+    const place = stringFlag(values, "place");
+    const placeId = stringFlag(values, "place-id");
+    const senderKind = stringFlag(values, "sender-kind");
+    const linked = linkedUser(values);
     // AgentFlow judges the address and the number and names either in its 422, so the rules live in one place.
     const verifiedEmail = stringFlag(values, "verified-email");
     const verifiedPhone = stringFlag(values, "verified-phone");
     const files = attachments(values, cwd);
-    if ((text === undefined || text.trim() === "") && files.length === 0)
-        usage("sandbox message-in needs --text <text>, a --file, or both");
+    if ((text === undefined || text.trim() === "") && files.length === 0 && !choice) {
+        usage("sandbox message-in needs --text <text>, a --file, or both, or --choice <message id>:<key>");
+    }
     const message = {
         from,
         ...(to === undefined ? {} : { to }),
@@ -445,6 +478,11 @@ function readInjectedMessage(values, cwd) {
         ...(text === undefined ? {} : { text }),
         ...(verifiedEmail === undefined ? {} : { verified_email: verifiedEmail }),
         ...(verifiedPhone === undefined ? {} : { verified_phone: verifiedPhone }),
+        ...(place === undefined ? {} : { place }),
+        ...(placeId === undefined ? {} : { place_id: placeId }),
+        ...(senderKind === undefined ? {} : { sender_kind: senderKind }),
+        ...(linked === undefined ? {} : { linked_user_id: linked }),
+        ...(choice === undefined ? {} : { choice }),
         ...(files.length ? { attachments: files } : {}),
     };
     // The files are within their cap, so a body past the route's limit is the text's doing.
@@ -474,11 +512,18 @@ const messageIn = async (values, io) => {
     }
     return { data: body, text: [`recorded ${body.event_id} on thread ${body.thread_id}`] };
 };
-// One line per send: when, the thread, who it was addressed to (a reply names none), and its text on one line.
+// The choices a message offers, each as `--choice` takes it; nothing for a message that offers none.
+function offered(choices) {
+    if (!isRecord(choices) || !Array.isArray(choices.options))
+        return "";
+    const each = choices.options.filter(isRecord).map(({ key, label }) => `${String(choices.message_id)}:${String(key)} (${String(label)})`);
+    return each.length ? `  choices: ${each.join(", ")}` : "";
+}
+// One line per send: when, the thread, who it was addressed to (a reply names none), its text on one line, and its choices.
 function sentMessageLine(send) {
     const to = isRecord(send.to) ? `  to ${String(send.to.value)}` : "";
     const text = typeof send.text === "string" ? `  ${send.text.replace(/\s+/g, " ")}` : "";
-    return `${String(send.sent_at)}  thread ${String(send.thread_id)}${to}${text}`;
+    return `${String(send.sent_at)}  thread ${String(send.thread_id)}${to}${text}${offered(send.choices)}`;
 }
 const messageOut = async (values, io) => {
     refuseTracked(io.cwd);
@@ -508,6 +553,7 @@ const CHAT_REFUSED_FLAGS = [
     ["from", "a chat visitor has no sender address: leave out --from, and prove an email with --verified-email"],
     ["to", "a chat visitor writes to the site, which has no business address, so a chat connection takes no --to"],
     ["verified-phone", "a chat visitor proves an email, not a phone, so a chat connection takes no --verified-phone"],
+    ...["place", "place-id", "sender-kind", "linked-user", "no-linked-user"].map((flag) => [flag, `a chat visitor writes on a website, not in a chat app, so a chat connection takes no --${flag}`]),
 ];
 const CAPTURE_FLAGS = ["capture", "page", "release"];
 const PICTURE = /\.(png|jpe?g|webp)$/i;
@@ -620,8 +666,10 @@ async function chatMessageIn(values, io, recorded, key, chat) {
             usage(why);
     const file = visitorFile(values, io.cwd);
     const text = stringFlag(values, "text") ?? "";
-    if (text.trim() === "" && file === undefined)
-        usage("sandbox message-in needs --text <text>, a --file, or both on a chat connection");
+    const choice = pressedChoice(values);
+    if (text.trim() === "" && file === undefined && !choice) {
+        usage("sandbox message-in needs --text <text>, a --file, or both on a chat connection, or --choice <message id>:<key>");
+    }
     const threadKey = givenThreadKey(values) ?? DEFAULT_THREAD;
     const email = stringFlag(values, "verified-email");
     if (email !== undefined && chat.identity_secret === undefined) {
@@ -654,7 +702,7 @@ async function chatMessageIn(values, io, recorded, key, chat) {
     const clientMessageId = randomUUID();
     const post = async (as) => {
         const sending = file === undefined
-            ? as.postJson(chatPath(chat, "messages"), { text, client_message_id: clientMessageId }).then((answer) => answer.body)
+            ? as.postJson(chatPath(chat, "messages"), { ...(choice ? { choice } : { text }), client_message_id: clientMessageId }).then((answer) => answer.body)
             : postFile(as, `${chatPath(chat, "messages/file")}?client_message_id=${clientMessageId}`, text, file);
         const body = await sending.catch((error) => {
             if (!(error instanceof Refusal))
@@ -678,10 +726,13 @@ async function chatMessageIn(values, io, recorded, key, chat) {
     const stored = own(own(recorded.chat_sessions, key), threadKey);
     let position;
     let session = "opened";
+    // A question belongs to its chat, so a press opens no other.
+    if (choice && stored === undefined)
+        usage(noChatYet(key, givenThreadKey(values)));
     if (stored === undefined) {
         position = await post(await open());
     }
-    else if (!(Date.parse(stored.expires_at) > now)) {
+    else if (!(Date.parse(stored.expires_at) > now) && !choice) {
         position = await post(await reopen());
     }
     else {
@@ -695,7 +746,7 @@ async function chatMessageIn(values, io, recorded, key, chat) {
             session = "reused";
         }
         catch (error) {
-            if (!chatEnded(error))
+            if (choice || !chatEnded(error))
                 throw error;
             position = await post(await reopen());
         }
@@ -704,7 +755,7 @@ async function chatMessageIn(values, io, recorded, key, chat) {
 }
 function chatLine(threadKey, row) {
     const shown = typeof row.author_display === "string" && row.author_display !== "" ? ` (${row.author_display})` : "";
-    return `${String(row.created_at)}  thread ${threadKey}  ${String(row.author)}${shown}  ${String(row.text).replace(/\s+/g, " ")}`;
+    return `${String(row.created_at)}  thread ${threadKey}  ${String(row.author)}${shown}  ${String(row.text).replace(/\s+/g, " ")}${offered(row.choices)}`;
 }
 async function chatMessagesOut(values, io, state, key, chat) {
     const only = givenThreadKey(values);

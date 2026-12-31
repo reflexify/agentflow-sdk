@@ -1,0 +1,25 @@
+{
+  "owner": "admin",
+  "roles": [
+    { "name": "Documents", "permissions": ["entity.read", "entity.list", "entity.write"] }
+  ],
+  "groups": [
+    { "key": "documents", "name": "Document team" }
+  ],
+  "principals": [
+    { "key": "documents_bot", "name": "Document automation", "roles": ["Documents"], "groups": ["documents"] }
+  ],
+  "people": [
+    { "handle": "admin", "name": "Sandbox Admin", "roles": ["admin"] },
+    { "handle": "dora", "name": "Dora Documents", "roles": ["Documents"], "groups": ["documents"] }
+  ],
+  "install": {
+    "parameters": {
+      "support_group_id": "@group:documents",
+      "automation_principal_id": "@principal:documents_bot",
+      "support_model": "anthropic/claude-sonnet-5-6",
+      "timezone": "UTC"
+    },
+    "decisions": {}
+  }
+}

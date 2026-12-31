@@ -1,0 +1,321 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Compare relations and links",
+  "description": "Says for one type which live relations and live links do not say the same.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "type": {
+        "type": "string",
+        "title": "Type",
+        "oneOf": [
+          {
+            "const": "amends",
+            "title": "Amends"
+          },
+          {
+            "const": "replaces",
+            "title": "Replaces"
+          },
+          {
+            "const": "revokes",
+            "title": "Revokes"
+          },
+          {
+            "const": "refers_to",
+            "title": "Refers to"
+          }
+        ]
+      }
+    },
+    "required": [
+      "type"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "documents",
+      "name": "Read the documents",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "documents",
+        "label": "Read the documents",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [],
+        "limit": 5000,
+        "fields": [
+          "number"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "relations",
+      "name": "Read the live relations of the type",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "relations",
+        "label": "Read the live relations of the type",
+        "operation": "search",
+        "entityId": "@obj:entity:relation",
+        "filters": [
+          {
+            "field": "type",
+            "op": "eq",
+            "value": {
+              "kind": "reference",
+              "value": "input.type"
+            }
+          },
+          {
+            "field": "ended_at",
+            "op": "is_empty",
+            "value": {
+              "kind": "literal",
+              "valueJson": null
+            }
+          }
+        ],
+        "limit": 5000,
+        "fields": [
+          "source",
+          "target",
+          "target_number",
+          "clause",
+          "quote",
+          "status",
+          "link_id"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "links",
+      "name": "Find the live links of the type",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "links",
+        "label": "Find the live links of the type",
+        "operation": "find",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "startRecord": {
+          "kind": "template",
+          "value": "{{ nodes.documents.output.records | map(attribute='id') | list }}"
+        },
+        "where": [
+          {
+            "field": "type",
+            "op": "eq",
+            "value": {
+              "kind": "reference",
+              "value": "input.type"
+            }
+          }
+        ],
+        "limit": 5000
+      },
+      "settings": {}
+    },
+    {
+      "id": "compare",
+      "name": "Compare the two",
+      "node_type": "code",
+      "parameters": {
+        "id": "compare",
+        "label": "Compare the two",
+        "language": "javascript",
+        "source": "// Compares the live relations of one type with the live links of that type.\n\n// The one spelling of spelling.js.\nfunction spell(text) {\n  return String(text ?? \"\").normalize(\"NFC\").toUpperCase().normalize(\"NFC\").replace(/\\s+/g, \" \").trim();\n}\n\nconst first = (ids) => ({ count: ids.length, ids: ids.slice(0, 1000) });\n\nfunction says(relation, link) {\n  return link.startRecordId === relation.source\n    && (relation.target ? link.endRecordId === relation.target : link.endKey === spell(relation.target_number))\n    && (link.attributes.clause || \"\") === spell(relation.clause)\n    && (link.attributes.quote || \"\") === (relation.quote || \"\")\n    && link.attributes.status === relation.status;\n}\n\nfunction main(inputs) {\n  // Half an answer is a wrong one, so the run fails instead.\n  if (inputs.more_documents) throw new Error(\"there are more documents than one search returns\");\n  if (inputs.more_relations) throw new Error(\"there are more relations of this type than one search returns\");\n  if (inputs.total > inputs.links.length) throw new Error(\"there are more links of this type than one find returns\");\n\n  const links = new Map(inputs.links.map((link) => [link.id, link]));\n  const linked = inputs.relations.filter(({ link_id }) => link_id);\n  const named = new Set(linked.map(({ link_id }) => link_id));\n  const ids = (records) => first(records.map(({ id }) => id));\n  return {\n    relations: linked.length,\n    links: links.size,\n    relations_without_link: ids(inputs.relations.filter(({ link_id }) => !link_id)),\n    links_without_relation: ids(inputs.links.filter(({ id }) => !named.has(id))),\n    different: ids(linked.filter((relation) => !links.has(relation.link_id) || !says(relation, links.get(relation.link_id)))),\n  };\n}\n",
+        "inputs": [
+          {
+            "name": "more_documents",
+            "kind": "reference",
+            "value": "nodes.documents.output.hasMore"
+          },
+          {
+            "name": "more_relations",
+            "kind": "reference",
+            "value": "nodes.relations.output.hasMore"
+          },
+          {
+            "name": "relations",
+            "kind": "reference",
+            "value": "nodes.relations.output.records"
+          },
+          {
+            "name": "links",
+            "kind": "reference",
+            "value": "nodes.links.output.links"
+          },
+          {
+            "name": "total",
+            "kind": "reference",
+            "value": "nodes.links.output.total"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "relations": {
+              "type": "integer"
+            },
+            "links": {
+              "type": "integer"
+            },
+            "relations_without_link": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "ids"
+              ]
+            },
+            "links_without_relation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "ids"
+              ]
+            },
+            "different": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "type": "integer"
+                },
+                "ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "count",
+                "ids"
+              ]
+            }
+          },
+          "required": [
+            "relations",
+            "links",
+            "relations_without_link",
+            "links_without_relation",
+            "different"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done",
+        "outputMapping": {
+          "relations": {
+            "kind": "reference",
+            "value": "nodes.compare.output.relations"
+          },
+          "links": {
+            "kind": "reference",
+            "value": "nodes.compare.output.links"
+          },
+          "relations_without_link": {
+            "kind": "reference",
+            "value": "nodes.compare.output.relations_without_link"
+          },
+          "links_without_relation": {
+            "kind": "reference",
+            "value": "nodes.compare.output.links_without_relation"
+          },
+          "different": {
+            "kind": "reference",
+            "value": "nodes.compare.output.different"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_documents",
+      "from": "start",
+      "to": "documents"
+    },
+    {
+      "id": "e_relations",
+      "from": "documents",
+      "to": "relations"
+    },
+    {
+      "id": "e_links",
+      "from": "relations",
+      "to": "links"
+    },
+    {
+      "id": "e_compare",
+      "from": "links",
+      "to": "compare"
+    },
+    {
+      "id": "e_done",
+      "from": "compare",
+      "to": "done"
+    }
+  ]
+}

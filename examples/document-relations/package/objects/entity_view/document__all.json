@@ -1,0 +1,15 @@
+{
+  "name": "Documents",
+  "type": "grid",
+  "columns": [
+    "number",
+    "title",
+    "kind",
+    "validity",
+    "filed_by"
+  ],
+  "sort": {
+    "key": "updated_at",
+    "dir": "desc"
+  }
+}

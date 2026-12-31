@@ -222,6 +222,11 @@ It counts on the calendar date `value` is written in:
   the organization's. Turn it into the organization's date first with the `date` filter:
   `{{ subject.record.<field> | date | add_business_days(3) }}`.
 
+For calendar days, a step's template has `today()`, the organization's date, and `date_add(value, n, "days")` (or `weeks`,
+`months`, `years`; a negative `n` counts back). What was due more than a week ago is a filter of a search step:
+`flt("due", "lt", tpl('{{ date_add(today(), -7, "days") }}'))`. The windows of `within` (`entities.md`) work there too:
+`flt("due", "within", lit("before_today"))`.
+
 The time zone is the business calendar's, which an admin sets for the organization. It is UTC until one does, and a
 sandbox takes `settings.timezone` from `sandbox.json`. The `date` and `datetime` filters read the same zone.
 

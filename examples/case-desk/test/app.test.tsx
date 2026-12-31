@@ -364,7 +364,7 @@ describe('App', () => {
       await submit();
       expect(document.activeElement).toBe(field(/summary/i));
       expect(field(/summary/i).getAttribute('aria-describedby')).toBeTruthy();
-      post.mockRejectedValue(new AgentFlowError(422, 'VALIDATION_FAILED', 'bad', undefined, [{ path: 'input.amount', message: 'must be at least 0' }]));
+      post.mockRejectedValue(new AgentFlowError(400, 'SUBMISSION_VALIDATION', 'bad', undefined, [{ path: '/amount', message: 'must be at least 0' }]));
       await type(field(/summary/i), 'x');
       await submit();
       expect(field(/amount/i).getAttribute('aria-describedby')).toBeTruthy();

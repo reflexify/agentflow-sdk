@@ -1,4 +1,5 @@
 import { CliError, SealError } from "../errors.js";
+import { keptAttribute, linkFields } from "../links.js";
 import { parseJsonFile } from "../seal/payload.js";
 import { byKey, docLine, literal, propertyName, quote, schemaToTs } from "./schema.js";
 
@@ -94,6 +95,7 @@ export function generateTypes(manifest: unknown, objects: Map<string, unknown>):
   const entries: string[] = [];
   const entities: string[] = [];
   const workflows: string[] = [];
+  const relationships: string[] = [];
   for (const { key, kind } of listed) {
     if (UNLISTED.has(kind)) continue;
     if (deprecated(body(key))) entries.push("  /** @deprecated */");
@@ -101,6 +103,7 @@ export function generateTypes(manifest: unknown, objects: Map<string, unknown>):
     const local = key.slice(key.indexOf(":") + 1);
     if (kind === "entity") entities.push(local);
     if (kind === "workflow") workflows.push(local);
+    if (kind === "relationship") relationships.push(local);
   }
 
   const entityLines: string[] = [];
@@ -126,6 +129,15 @@ export function generateTypes(manifest: unknown, objects: Map<string, unknown>):
     for (const key of [...lines.keys()].sort(byKey)) fields.push(...lines.get(key)!);
     if (deprecated(entityBody)) entityLines.push("  /** @deprecated */");
     entityLines.push(`  ${propertyName(entity)}: ${fields.length ? `{\n${fields.join("\n")}\n  }` : "{}"};`);
+  }
+
+  const linkLines: string[] = [];
+  for (const relationship of relationships) {
+    const relationshipBody = body(`relationship:${relationship}`);
+    if (keptAttribute(relationshipBody) !== undefined) continue;
+    const fields = linkFields(relationshipBody).map((field) => `    ${propertyName(field.key)}?: ${fieldType(field)} | null;`);
+    if (deprecated(relationshipBody)) linkLines.push("  /** @deprecated */");
+    linkLines.push(`  ${propertyName(relationship)}: {\n${fields.sort(byKey).join("\n")}\n  };`);
   }
 
   const workflowLines: string[] = [];
@@ -161,6 +173,13 @@ export function generateTypes(manifest: unknown, objects: Map<string, unknown>):
     docLine("The value of each field of each entity, as a record carries it."),
     `export interface EntityFields ${block(entityLines)}`,
     "",
+    ...(linkLines.length
+      ? [
+          docLine("The value of each field of each relationship's links, as a trigger's filter, a view's columns or a tile names it."),
+          `export interface LinkFields ${block(linkLines)}`,
+          "",
+        ]
+      : []),
     docLine("What starting each workflow takes."),
     `export interface WorkflowInputs ${block(workflowLines)}`,
     "",

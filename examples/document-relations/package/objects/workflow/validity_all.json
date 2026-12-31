@@ -1,0 +1,214 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Work out every validity",
+  "description": "Works out again which documents are in force, for all of them.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "none"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "documents",
+      "name": "Read the documents",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "documents",
+        "label": "Read the documents",
+        "operation": "search",
+        "entityId": "@obj:entity:document",
+        "filters": [],
+        "limit": 5000,
+        "fields": [
+          "validity"
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "links",
+      "name": "Find what was approved about them",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "links",
+        "label": "Find what was approved about them",
+        "operation": "find",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "endRecord": {
+          "kind": "template",
+          "value": "{{ nodes.documents.output.records | map(attribute='id') | list }}"
+        },
+        "where": [
+          {
+            "field": "status",
+            "op": "eq",
+            "value": {
+              "kind": "literal",
+              "value": "approved"
+            }
+          },
+          {
+            "field": "type",
+            "op": "in",
+            "value": {
+              "kind": "literal",
+              "valueJson": [
+                "amends",
+                "replaces",
+                "revokes"
+              ]
+            }
+          }
+        ],
+        "limit": 5000
+      },
+      "settings": {}
+    },
+    {
+      "id": "work_out",
+      "name": "Work the validity out",
+      "node_type": "code",
+      "parameters": {
+        "id": "work_out",
+        "label": "Work the validity out",
+        "language": "javascript",
+        "source": "// What counts more comes first.\nconst EFFECTS = [[\"revokes\", \"revoked\"], [\"replaces\", \"replaced\"], [\"amends\", \"amended\"]];\n\nfunction main(inputs) {\n  // Half an answer is a wrong one, so the run fails instead.\n  if (inputs.more_documents) throw new Error(\"there are more documents than one search returns\");\n  if (inputs.total > inputs.links.length) throw new Error(\"there are more relations than one find returns\");\n\n  const types = new Map();\n  for (const link of inputs.links) {\n    // A document can come to cite itself, when its number is corrected to one that it cites.\n    if (link.startRecordId === link.endRecordId) continue;\n    if (!types.has(link.endRecordId)) types.set(link.endRecordId, new Set());\n    types.get(link.endRecordId).add(link.attributes.type);\n  }\n  const validityOf = (id) => EFFECTS.find(([type]) => types.get(id)?.has(type))?.[1] ?? \"in_force\";\n  return {\n    items: inputs.documents\n      .map(({ id, validity }) => ({ id, was: validity, validity: validityOf(id) }))\n      .filter(({ was, validity }) => was !== validity)\n      .map(({ id, validity }) => ({ id, validity })),\n  };\n}\n",
+        "inputs": [
+          {
+            "name": "documents",
+            "kind": "reference",
+            "value": "nodes.documents.output.records"
+          },
+          {
+            "name": "more_documents",
+            "kind": "reference",
+            "value": "nodes.documents.output.hasMore"
+          },
+          {
+            "name": "links",
+            "kind": "reference",
+            "value": "nodes.links.output.links"
+          },
+          {
+            "name": "total",
+            "kind": "reference",
+            "value": "nodes.links.output.total"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "validity": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "validity"
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "timeoutSecs": 10
+      },
+      "settings": {}
+    },
+    {
+      "id": "write",
+      "name": "Write what differs",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "write",
+        "label": "Write what differs",
+        "operation": "update_each",
+        "entityId": "@obj:entity:document",
+        "items": {
+          "kind": "reference",
+          "value": "nodes.work_out.output.items"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item.id"
+        },
+        "body": [
+          {
+            "field": "validity",
+            "kind": "reference",
+            "value": "item.validity"
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_documents",
+      "from": "start",
+      "to": "documents"
+    },
+    {
+      "id": "e_links",
+      "from": "documents",
+      "to": "links"
+    },
+    {
+      "id": "e_work_out",
+      "from": "links",
+      "to": "work_out"
+    },
+    {
+      "id": "e_write",
+      "from": "work_out",
+      "to": "write"
+    },
+    {
+      "id": "e_done",
+      "from": "write",
+      "to": "done"
+    }
+  ]
+}

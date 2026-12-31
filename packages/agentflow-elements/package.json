@@ -1,6 +1,6 @@
 {
   "name": "@reflexify/agentflow-elements",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "type": "module",
   "sideEffects": true,
@@ -44,7 +44,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@reflexify/agentflow-sdk": "github:reflexify/agentflow-sdk#sdk-v0.29.0&path:packages/agentflow-sdk"
+    "@reflexify/agentflow-sdk": "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-sdk"
   },
   "devDependencies": {
     "@ark-ui/svelte": "^5.24.2",
@@ -74,7 +74,7 @@
     "svelte": "^5.57.1",
     "svelte-check": "^4.7.6",
     "typescript": "^7.0.2",
-    "vite": "^8.3.1",
-    "vitest": "^5.0.1"
+    "vite": "^8.3.7",
+    "vitest": "^5.0.3"
   }
 }

@@ -1,0 +1,19 @@
+{
+  "name": "Document",
+  "schema_json": {
+    "type": "object",
+    "properties": {
+      "number": {
+        "type": "string",
+        "x-entityField": "number"
+      }
+    },
+    "required": [
+      "number"
+    ]
+  },
+  "ui_schema_json": {
+    "type": "VerticalLayout"
+  },
+  "bound_entity_id": "@obj:entity:document"
+}

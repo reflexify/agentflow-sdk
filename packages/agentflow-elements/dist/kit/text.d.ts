@@ -229,6 +229,7 @@ export interface KitStrings {
     activity?: string;
     activityEmpty?: string;
     activityViaAssistant?: string;
+    activityViaApp?: string;
     activityActorSomeone?: string;
     activityActorSystem?: string;
     activityActorAgent?: string;

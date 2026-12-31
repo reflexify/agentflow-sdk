@@ -1148,6 +1148,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/entities/{entity_id}/records/{record_id}/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A record's links to other records, across its relationships, newest first.
+         * @description Anyone who can read the record is told of each link whose other record they
+         *     can read too, and of each link that names a value no record has yet. A
+         *     relationship whose links the caller may not see gives none.
+         *     Links of a relationship that is retired are listed; a reference field is not
+         *     a relationship here, and its values are on the record itself. Through an installed app, only the links of the app's own relationships are told, and only while the ceiling lets the app read both records' entities and, where a link may name its other record by a value, every field of that value. A relationship that is not the app's own, or one of its own whose links the ceiling does not let it read, is refused by name as one that does not exist, and `label` is the entity's name unless the ceiling lets the app read the fields the display name is made of.
+         */
+        get: operations["list_record_relationships"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/entities/{entity_id}/records/{record_id}/runs": {
         parameters: {
             query?: never;
@@ -1880,6 +1904,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/relationships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relationships whose links the caller may list, by name.
+         * @description A relationship's links can be read as records, by its `links_entity_id`. The
+         *     caller may list them when they may read records of the start's entity, and
+         *     is then told of each link whose two records they may read, and of each link
+         *     that has no second record, such as one that still waits for it, by its start
+         *     alone. A relationship that keeps no link records, a reference field's among
+         *     them, is left out. One that is retired is listed, because its links are
+         *     still there. Through an installed app, only the app's own relationships are listed, and only while the ceiling lets the app read both records' entities and, where a link may name its other record by a value, every field of that value.
+         */
+        get: operations["list_relationships"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes": {
         parameters: {
             query?: never;
@@ -1963,7 +2013,9 @@ export interface paths {
          *     `sandbox.json` `loopback` entry with a `channel`), as a messaging provider
          *     would: the channel thread its thread key names is found or opened, and it
          *     is recorded as a `message.received` event on that thread that settles and
-         *     starts workflows as a received message does. The caller is the parent
+         *     starts workflows as a received message does. With `choice` it is a press on
+         *     a question's choice instead, which only the first answer to it wins. The
+         *     caller is the parent
          *     organization's key that made the sandbox.
          */
         post: operations["inject_sandbox_message"];
@@ -2870,13 +2922,15 @@ export interface components {
              *     creation.
              */
             payload: Record<string, unknown> | null;
-            /**
-             * @description `"assistant"` when the change was made through a card the person
-             *     confirmed. The proposal itself never goes out: it belongs to one
-             *     person's conversation and this feed is read by others.
-             */
-            via?: string | null;
+            via?: null | components["schemas"]["ActivityVia"];
+            /** @description The chat app, such as `slack`; present only with `via: "chat_app"`. */
+            via_app?: string | null;
         };
+        /**
+         * @description Through what a person made a change.
+         * @enum {string}
+         */
+        ActivityVia: "assistant" | "chat_app";
         ActorDto: {
             display_name: string;
             /**
@@ -3193,7 +3247,7 @@ export interface components {
             /** Format: date-time */
             parked_at: string;
         };
-        /** @description One problem of a needs-attention entry: its `code`, such as `group_not_found` or `run_ceiling_uncovered`, and the members that code carries. A `run_ceiling_uncovered` problem names the `entity` and, where they apply, the `step`, `trigger`, `trigger_id`, `calls`, `called_step`, `operation` and `field`. */
+        /** @description One problem of a needs-attention entry: its `code`, such as `group_not_found` or `run_ceiling_uncovered`, and the members that code carries. A `run_ceiling_uncovered` problem names the `entity` and, where they apply, the `step`, `trigger`, `trigger_id`, `calls`, `called_step`, `operation` and `field`. `entity` is an entity's key, or a relationship's when no entity's access would open its links. */
         AppAttentionProblem: {
             code: string;
         } & {
@@ -3550,7 +3604,10 @@ export interface components {
             feature: string | null;
             /**
              * Format: uuid
-             * @description Null for a field, a relationship, an unapproved or revoked client, and while off.
+             * @description A relationship's is the entity its links are read by, as records; null for one
+             *     that keeps no link records, that joins the Workflow task entity or whose links
+             *     the app may not read. Null for a field, for an unapproved or revoked client, and
+             *     while the object is off.
              */
             id: string | null;
             /**
@@ -3561,7 +3618,10 @@ export interface components {
             key: string | null;
             kind: components["schemas"]["AppObjectKind"];
             logical_key: string;
-            /** @description The entity a field, view, action or metric belongs to. */
+            /**
+             * @description The entity a field, view, action or metric belongs to, or the relationship
+             *     whose links a view or metric is of.
+             */
             parent: string | null;
             source: components["schemas"]["AppObjectSource"];
             state: components["schemas"]["AppObjectState"];
@@ -3618,7 +3678,8 @@ export interface components {
         AppRetiredObject: {
             /**
              * Format: uuid
-             * @description The id of the entity `parent` names.
+             * @description The id of the entity `parent` names, or of the one whose records are the
+             *     links of the relationship it names.
              */
             entity_id: string | null;
             /** @description A field's key on its entity; null for every other kind. */
@@ -3635,7 +3696,10 @@ export interface components {
              */
             kind: string;
             logical_key: string;
-            /** @description The entity a field, view, action or metric belongs to, by logical key. */
+            /**
+             * @description What a field, view, action or metric belongs to, by logical key: an entity,
+             *     or a relationship, whose links the view or metric is over.
+             */
             parent: string | null;
             /**
              * @description The key a relationship's definition is addressed by; null for every
@@ -4991,8 +5055,9 @@ export interface components {
         };
         /**
          * @description A name read from a definition: a field's key, an entity's key, a key's id,
-         *     a status the stage model names as one a record may start in, or a step's id
-         *     in the workflow. Never a record's value.
+         *     a status the stage model names as one a record may start in, a step's id in
+         *     the workflow, or an input's name in the schema the workflow declares. Never
+         *     a record's value.
          */
         DefinitionName: string;
         /**
@@ -5305,6 +5370,12 @@ export interface components {
              *     round-trips on save.
              */
             bulk_hidden_action_ids: string[];
+            /**
+             * @description Whether the caller may save views and metrics of this entity. For a
+             *     relationship's links this can be true where `effective_capabilities.design`
+             *     is false, because nothing else of them is designed.
+             */
+            can_design_views: boolean;
             effective_capabilities: components["schemas"]["EffectiveCapabilities"];
             /**
              * @description The caller's levels on each secured field of this entity: read, set on
@@ -6067,6 +6138,15 @@ export interface components {
             closed_reason?: null | components["schemas"]["ThreadClosedReason"];
             /** @enum {string} */
             kind: "thread_closed";
+        } | {
+            /**
+             * @description The inputs that were missing or wrong, by the names the schema
+             *     gives them. Empty when the input was refused as a whole, or only for
+             *     one the schema does not name.
+             */
+            inputs: components["schemas"]["DefinitionName"][];
+            /** @enum {string} */
+            kind: "start_input_invalid";
         };
         FieldCitation: {
             run: null | components["schemas"]["RunRef"];
@@ -6786,36 +6866,65 @@ export interface components {
              *     message's attachments. Their decoded sizes add up to at most 5 MiB.
              */
             attachments?: components["schemas"]["InjectAttachment"][];
+            choice?: null | components["schemas"]["InjectedChoice"];
             /**
              * @description The sender: an address with an `@` is an `email` identity, a `+` and
              *     up to 15 digits a `phone`, anything else a `handle`.
              */
             from: string;
-            /** @description Required unless the message carries an attachment. */
+            /**
+             * Format: uuid
+             * @description The person of the sandbox the sender's account is linked to, on a
+             *     loopback whose channel is a chat app's, such as `slack`; refused on any
+             *     other, `null` too. Absent, null and a value are three different things.
+             *     A value, the id of an active person of the sandbox, links the account to
+             *     them for 30 days, or renews that link. `null` removes the account's
+             *     link. When absent, the link stays as it is. The event's `from.verified`
+             *     is then `{method: agentflow, user_id}` in private, and in a channel's
+             *     thread where they were the first to write to AgentFlow, until somebody
+             *     else writes to it there or presses one of its choices; never in a thread
+             *     under a message AgentFlow posted.
+             */
+            linked_user_id?: string | null;
+            place?: null | components["schemas"]["InjectedPlace"];
+            /**
+             * @description The id of that place, `channel_data.place_id`, at most 256 bytes: a
+             *     channel's, such as `C0123ABCD`, or any other value for a private
+             *     conversation. When absent, the place the message's thread is in, else
+             *     the sender's private conversation.
+             */
+            place_id?: string | null;
+            sender_kind?: null | components["schemas"]["InjectedSenderKind"];
+            /** @description Required unless the message carries an attachment or a `choice`. */
             text?: string | null;
             /**
              * @description The channel's own identity of the thread the message is on, at most
-             *     512 bytes. Messages with one key share a thread while it is open; the
-             *     sender's value when absent.
+             *     512 bytes. Messages with one key share a thread while it is open. When
+             *     absent, the sender's value; on a chat app's channel, the private
+             *     conversation, or a thread of its own in a channel.
              */
             thread_key?: string | null;
             /**
              * @description The business address the message was sent to, the event's `to`, of
              *     the same kinds as `from` and at most 256 bytes. The thread records it
-             *     as the address the conversation is with. No `to` when absent.
+             *     as the address the conversation is with. No `to` when absent. On a
+             *     chat app's channel, such as `slack`, it is the message's `place_id`.
              */
             to?: string | null;
             /**
              * @description An address the sandbox vouches for: the event's `from.verified` is
              *     `{method: channel, email}`, with `phone` beside it when
-             *     `verified_phone` is given too. Unverified when both are absent.
+             *     `verified_phone` is given too. Unverified when both are absent. Refused
+             *     on a chat app's channel, such as `slack`, which vouches for no address:
+             *     `linked_user_id` verifies a sender there.
              */
             verified_email?: string | null;
             /**
              * @description A number the sandbox vouches for, a `+` and up to 15 digits: the
              *     event's `from.verified` is `{method: channel, phone}`, with `email`
              *     beside it when `verified_email` is given too, as a relay may vouch for
-             *     both. Unverified when both are absent.
+             *     both. Unverified when both are absent. Refused where `verified_email`
+             *     is.
              */
             verified_phone?: string | null;
         };
@@ -6850,6 +6959,15 @@ export interface components {
              */
             stream: string;
         };
+        /** @description A choice of a message a Message step sent, as `messages-out` lists it. */
+        InjectedChoice: {
+            key: string;
+            /**
+             * Format: uuid
+             * @description The message that offered it: its `choices.message_id`.
+             */
+            message_id: string;
+        };
         InjectedEmail: {
             /**
              * Format: uuid
@@ -6872,6 +6990,11 @@ export interface components {
              */
             thread_id: string;
         };
+        /**
+         * @description Where in a chat app an injected message is written.
+         * @enum {string}
+         */
+        InjectedPlace: "direct" | "channel";
         InjectedRecords: {
             /** @description The ledger ids of the new versions, in order. */
             event_ids: string[];
@@ -6881,6 +7004,11 @@ export interface components {
              */
             recorded: number;
         };
+        /**
+         * @description Who the sender of an injected message is to a chat app's workspace.
+         * @enum {string}
+         */
+        InjectedSenderKind: "member" | "guest" | "outside";
         /**
          * @description One action input-map row: binds page context onto a contract slot. Same
          *     shape as the trigger input mapping — `from` is a page-context source
@@ -7701,7 +7829,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /**
-             * @description What happened, as a slug. The known kinds are `draft_ready`, `workflow_task_completed`, `run_failed`, `work_digest`, `webhook_subscription_paused`, `app_install_succeeded`, `work_assigned`, `work_claimed_by_teammate`, `work_reassigned`, `work_auto_advanced`, `work_cancelled`, `work_due_soon`, `work_breached`, `record_series_suspended`, `record_commented`, `record_mentioned` and `app_notice`.
+             * @description What happened, as a slug. The known kinds are `draft_ready`, `workflow_task_completed`, `run_failed`, `work_digest`, `webhook_subscription_paused`, `app_install_succeeded`, `work_assigned`, `work_claimed_by_teammate`, `work_reassigned`, `work_auto_advanced`, `work_cancelled`, `work_due_soon`, `work_breached`, `record_series_suspended`, `record_commented`, `record_mentioned`, `app_notice` and `chat_account_changed`.
              *     Slugs from older builds pass through unchanged, so a reader treats an
              *     unknown one as a generic notification.
              */
@@ -7895,6 +8023,11 @@ export interface components {
              */
             p: number;
         };
+        /**
+         * @description What kind of place on a chat platform a conversation is in.
+         * @enum {string}
+         */
+        PlaceKind: "direct" | "channel";
         /** @description What this deployment reads. */
         PlatformDto: {
             /**
@@ -8448,6 +8581,54 @@ export interface components {
             /** @enum {string} */
             type: "manager";
         };
+        /** @description One link between the record and another. */
+        RecordRelationship: {
+            /**
+             * @description The values of the relationship's attributes, by key. An attribute the
+             *     link has no value for is left out.
+             */
+            attributes: Record<string, unknown>;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description `outgoing` when the record is the link's start, `incoming` when it is its
+             *     end. A link from the record to itself is listed once, as `outgoing`
+             *     unless `incoming` was asked for.
+             */
+            direction: components["schemas"]["RecordRelationshipDirection"];
+            /**
+             * Format: date-time
+             * @description When the link ended; null while it stands.
+             */
+            ended_at: string | null;
+            /** Format: uuid */
+            id: string;
+            other: components["schemas"]["RelatedRecord"];
+            /** @description The key the relationship is installed under. */
+            relationship: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Which way a link goes from the record it was read from: `outgoing` when the
+         *     record is its start, `incoming` when it is its end.
+         * @enum {string}
+         */
+        RecordRelationshipDirection: "outgoing" | "incoming";
+        /**
+         * @description Whether links that have ended are listed: `exclude` leaves them out,
+         *     `include` lists them with the others and `only` lists nothing else.
+         * @enum {string}
+         */
+        RecordRelationshipEnded: "exclude" | "include" | "only";
+        /** @description A page of a record's links, newest first. */
+        RecordRelationshipPage: {
+            items: components["schemas"]["RecordRelationship"][];
+            /** @description The cursor for the next page; null on the last page. */
+            next_cursor: string | null;
+            /** @description Always null: the list is walked forward only. */
+            prev_cursor: string | null;
+        };
         /** @description A page of a record's runs, newest first. */
         RecordRunPage: {
             items: components["schemas"]["RunHeader"][];
@@ -8612,6 +8793,61 @@ export interface components {
          * @enum {string}
          */
         RefDeleteBehaviour: "restrict" | "clear" | "cascade";
+        /** @description The record at the other end of a link. */
+        RelatedRecord: {
+            /** Format: uuid */
+            entity_id: string;
+            /**
+             * @description The value by which an outgoing link names its other record, as it was
+             *     written: the value of that record's natural key, or its values joined by
+             *     ` / ` when the key has several fields. Null for a link that names the
+             *     record itself, and for an incoming link, whose value names the record that
+             *     was read.
+             */
+            key: string | null;
+            /**
+             * @description The record's display name. Its entity's name when there is no record, when
+             *     the record has no name, when the entity has no field that can name a
+             *     record, or when the caller may not read that field.
+             */
+            label: string;
+            /**
+             * Format: uuid
+             * @description Null for a link that names a value and has no record: one that waits, one
+             *     that ended before a record had the value, and one that ended and whose
+             *     record was deleted for good since.
+             */
+            record_id: string | null;
+            /**
+             * @description Whether the link still waits for a record that has the value it names.
+             *     False for a link that has ended.
+             */
+            waiting: boolean;
+        };
+        /** @description A relationship between the records of two entities. */
+        Relationship: {
+            description: string | null;
+            /** Format: uuid */
+            end_entity_id: string;
+            /** @description The key it is installed under. */
+            key: string;
+            /**
+             * Format: uuid
+             * @description The entity the links are read by, as records: what the operations that
+             *     read an entity's records take as `entity_id`.
+             */
+            links_entity_id: string;
+            name: string;
+            /** Format: uuid */
+            start_entity_id: string;
+            /** @description A `retired` relationship gets no new links; those it has can be read. */
+            state: components["schemas"]["RelationshipDefinitionState"];
+        };
+        /** @enum {string} */
+        RelationshipDefinitionState: "active" | "retired";
+        RelationshipList: {
+            items: components["schemas"]["Relationship"][];
+        };
         /**
          * @description A relative-date predicate; the window is resolved against "now" in the org
          *     timezone at query-build time (never stored as an absolute).
@@ -9144,6 +9380,7 @@ export interface components {
              * @description The channel thread a reply goes on.
              */
             channel_thread_id: string | null;
+            place: null | components["schemas"]["PlaceKind"];
             /**
              * Format: uuid
              * @description `channel_thread_id` under its old name, with the same value. A later
@@ -9187,6 +9424,7 @@ export interface components {
             /** @description The files it carried. */
             attachment_ids: string[];
             channel: string;
+            choices: null | components["schemas"]["SentMessageChoices"];
             /**
              * Format: uuid
              * @description The run that sent it.
@@ -9203,6 +9441,22 @@ export interface components {
              */
             thread_id: string;
             to: null | components["schemas"]["SentMessageRecipient"];
+        };
+        SentMessageChoice: {
+            key: string;
+            label: string;
+        };
+        /**
+         * @description What an injected message's `choice` names to press one of a sent message's
+         *     choices.
+         */
+        SentMessageChoices: {
+            /**
+             * Format: uuid
+             * @description The message that asks, its `outbound_id`.
+             */
+            message_id: string;
+            options: components["schemas"]["SentMessageChoice"][];
         };
         SentMessageList: {
             /** @description Most recently sent first. */
@@ -13756,7 +14010,15 @@ export interface operations {
                     "application/json": components["schemas"]["BatchRunHeader"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description Malformed body. `SUBMISSION_VALIDATION` when the schema the workflow declares for its inputs refuses the `params`: `field_errors` names each, and no batch exists */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not authenticated */
             401: {
                 headers: {
@@ -15615,6 +15877,87 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    list_record_relationships: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only links of this relationship, by the key it is installed under;
+                 *     repeat the parameter for several. Every relationship when absent.
+                 */
+                relationship?: string[];
+                /**
+                 * @description `outgoing` for the links the record is the start of, `incoming` for
+                 *     those it is the end of. Both when absent.
+                 */
+                direction?: components["schemas"]["RecordRelationshipDirection"];
+                /** @description Whether links that have ended are listed; `exclude` when absent. */
+                ended?: components["schemas"]["RecordRelationshipEnded"];
+                /** @description How many links to read, 1 to 200; 50 when absent. */
+                limit?: number;
+                /** @description The cursor a previous page returned as `next_cursor`. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Entity id */
+                entity_id: string;
+                /** @description Record id */
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record's links, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRelationshipPage"];
+                };
+            };
+            /** @description A query parameter is malformed or names a relationship the record's entity does not have, or the cursor is malformed or was taken from another record's list or with other filters (`INVALID_QUERY_PARAMETER`, `CURSOR_INVALID`, `CURSOR_FILTERS_CHANGED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller lacks `entity.read` (`FORBIDDEN`). Through an installed app, `APP_CEILING_DENIED` for a ceiling that lacks the operation on an entity it covers. Ceilings an installer builds today always admit read and list, so this is defensive; an entity outside the ceiling is `404`. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such entity or record, or the caller may not read the record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     list_record_runs: {
         parameters: {
             query?: {
@@ -15792,7 +16135,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The task is finished (`WORK_NOT_ACTIVE`), its subject was deleted (`WORKFLOW_TASK_SUBJECT_GONE`), or the run's app is paused (`APP_RUN_STILL_BLOCKED`) or detached (`APP_DETACHED`). Also `IDEMPOTENCY_KEY_IN_PROGRESS` while a request with this Idempotency-Key is still running; retry after the Retry-After delay. */
+            /** @description The task is finished (`WORK_NOT_ACTIVE`), its subject was deleted (`WORKFLOW_TASK_SUBJECT_GONE`), the run's app is paused (`APP_RUN_STILL_BLOCKED`) or detached (`APP_DETACHED`), or the submit met another write of the same rows (`TRANSACTION_CONFLICT`): nothing was written, and the request can be sent again. Also `IDEMPOTENCY_KEY_IN_PROGRESS` while a request with this Idempotency-Key is still running; retry after the Retry-After delay. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18031,6 +18374,48 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    list_relationships: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every relationship whose links the caller may list, by name. There are no pages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationshipList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller lacks `entity.list` (`FORBIDDEN`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     list_sandboxes: {
         parameters: {
             query?: never;
@@ -18458,7 +18843,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The sandbox is expired, deleted or purged (`SANDBOX_NOT_LIVE`) */
+            /** @description The sandbox is expired, deleted or purged (`SANDBOX_NOT_LIVE`), or the `choice` is of a question that takes no answer any more, and nothing was recorded; the detail says what closed it (`CHAT_CHOICE_CLOSED`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18485,7 +18870,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The message is malformed: no `from`, a blank or overlong `to` or `thread_key`, a `verified_email` that is not an address, a `verified_phone` that is not a `+` and up to 15 digits, neither `text` nor an attachment, or an attachment with no filename or content that is not base64; `extensions.field` names the member (`VALIDATION_ERROR`) */
+            /** @description The message is malformed: no `from`, a blank or overlong `to`, `thread_key` or `place_id`, a `verified_email` that is not an address, a `verified_phone` that is not a `+` and up to 15 digits, a `place`, `place_id` or `sender_kind` that a chat app would not give or on a channel that is not a chat app's, a `linked_user_id` on such a channel, or of no active person of the sandbox, or when the person or the account is linked elsewhere on the connection, a `verified_email` or `verified_phone` on a chat app's channel, on a chat app's channel a `thread_key` that starts with `out:` and names no open thread, a `choice` beside words or files, or of no question of the connection, or that the question does not offer, no `text`, attachment or `choice`, or an attachment with no filename or content that is not base64; `extensions.field` names the member (`VALIDATION_ERROR`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -21438,7 +21823,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkflowInstance"];
                 };
             };
-            /** @description Missing name or invalid input */
+            /** @description Missing name or invalid input. `SUBMISSION_VALIDATION` when the schema the workflow declares for its inputs refuses them: `field_errors` names each, and no run exists. */
             400: {
                 headers: {
                     [name: string]: unknown;

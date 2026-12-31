@@ -1,0 +1,10 @@
+{
+  "workflow": "@obj:workflow:validity_all",
+  "kind": "schedule",
+  "enabled": false,
+  "config": {
+    "cron": "0 2 * * *",
+    "timezone": "@param:timezone",
+    "input_template": {}
+  }
+}

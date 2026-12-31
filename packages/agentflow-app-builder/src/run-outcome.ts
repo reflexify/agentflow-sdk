@@ -1,4 +1,4 @@
-import { at, clip, isObject, onlyMembers, refuse, translate } from "./core.js";
+import { at, clip, isObject, LINKS_ID, onlyMembers, refuse, translate } from "./core.js";
 
 // A run-outcome trigger starts its workflow, a cleanup, when a top-level run of a workflow it watches ends badly.
 export const RUN_OUTCOME = "run_outcome";
@@ -113,7 +113,7 @@ function subjectOf(body: Record<string, unknown>): Subject {
 const entityName = (sentinel: string): string => sentinel.replace(/^@[a-z.]+:entity:/, "");
 
 const described = (subject: Subject): string =>
-  typeof subject === "object" ? `a record of ${entityName(subject.record)}` : subject === "set" ? "a set of records" : "an external object";
+  typeof subject === "object" ? (subject.record.startsWith(LINKS_ID) ? `a link of ${subject.record.slice(LINKS_ID.length)}` : `a record of ${entityName(subject.record)}`) : subject === "set" ? "a set of records" : "an external object";
 
 // Refuses a run-outcome trigger whose cleanup's start refuses every fire with SUBJECT_BINDING_MISMATCH, as AgentFlow's
 // lint does (run_outcome_subject_mismatch). A fire hands the cleanup the ended run's record, or nothing. A start that

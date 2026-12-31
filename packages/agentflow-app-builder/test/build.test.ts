@@ -8,7 +8,7 @@ import { QUERIED_BY_APP_PLATFORM } from "../src/invariants.js";
 import { holdsPercentileOrDuration, MEASURES_PLATFORM } from "../src/measures.js";
 import { DOCUMENT_CONTRACT_MOVED, DOCUMENT_CONTRACT_MOVED_TEXT, DOCUMENT_PLATFORM } from "../src/document-contract.js";
 import { CONVERSATION_CHANNEL_PLATFORM } from "../src/conversation.js";
-import { bind, create, edges, end, graph, INITIATOR, node, ref, restricted, servicePrincipal, start, TASK_PAGES_PLATFORM, update, workflow } from "../src/workflow.js";
+import { bind, call, create, decision, edges, end, graph, INITIATOR, node, ref, restricted, servicePrincipal, start, TASK_PAGES_PLATFORM, update, workflow } from "../src/workflow.js";
 import { copyApp, writeApp } from "./app-fixture.js";
 import { runCli } from "./http-stub.js";
 
@@ -30,31 +30,55 @@ describe("buildPackage", () => {
   });
 });
 
+// The mini app with members added to its note entity, and with a ui or none.
+const buildNote = (members: Record<string, unknown>, ui: boolean, onRaise?: (line: string) => void): Record<string, string> => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
+  fs.cpSync(configDir, dir, { recursive: true });
+  const note = path.join(dir, "entities/note.json");
+  fs.writeFileSync(note, JSON.stringify({ ...JSON.parse(fs.readFileSync(note, "utf8")), ...members }));
+  if (ui) {
+    const file = path.join(dir, "package-manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    manifest.ui = { kind: "module", entry: "ui/index.js", contract: 2 };
+    fs.writeFileSync(file, JSON.stringify(manifest));
+  }
+  return buildPackage({ configDir: dir, sections: empty }, onRaise);
+};
+
 describe("an entity's work.module_page", () => {
   const states = ["staff", "ai_summary", "held_message", "system", "event"];
-  const buildNote = (ui: boolean): Record<string, string> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "app-builder-"));
-    fs.cpSync(configDir, dir, { recursive: true });
-    const note = path.join(dir, "entities/note.json");
-    const entity = JSON.parse(fs.readFileSync(note, "utf8"));
-    entity.work = {
-      lifecycle: { status_field: "kind", categories: Object.fromEntries(states.map((s) => [s, "active"])) },
-      assignable: {},
-      work_surface: {},
-      module_page: "/notes/{{ record_id }}",
-    };
-    fs.writeFileSync(note, JSON.stringify(entity));
-    if (ui) {
-      const file = path.join(dir, "package-manifest.json");
-      const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-      manifest.ui = { kind: "module", entry: "ui/index.js", contract: 2 };
-      fs.writeFileSync(file, JSON.stringify(manifest));
-    }
-    return buildPackage({ configDir: dir, sections: empty });
+  const work = {
+    lifecycle: { status_field: "kind", categories: Object.fromEntries(states.map((s) => [s, "active"])) },
+    assignable: {},
+    work_surface: {},
+    module_page: "/notes/{{ record_id }}",
   };
   it("is carried into the entity object when the package has a ui, and refused when it has none", () => {
-    expect(JSON.parse(buildNote(true)["objects/entity/note.json"]!).work.module_page).toBe("/notes/{{ record_id }}");
-    expect(() => buildNote(false)).toThrow("entities/note.json#/work/module_page: needs the package's ui");
+    expect(JSON.parse(buildNote({ work }, true)["objects/entity/note.json"]!).work.module_page).toBe("/notes/{{ record_id }}");
+    expect(() => buildNote({ work }, false)).toThrow("entities/note.json#/work/module_page: needs the package's ui");
+  });
+});
+
+describe("an entity's record_page", () => {
+  const record_page = "/notes/{{ record_id }}";
+
+  it("is carried into the entity object, with no work contract, and raises minPlatformVersion", () => {
+    const raised: string[] = [];
+    const files = buildNote({ record_page }, true, (line) => raised.push(line));
+    const entity = JSON.parse(files["objects/entity/note.json"]!);
+    expect(entity.record_page).toBe(record_page);
+    expect("work" in entity).toBe(false);
+    expect(JSON.parse(files["manifest.json"]!).minPlatformVersion).toBe("2028.03");
+    expect(raised).toEqual(["minPlatformVersion: 2028.03, raised from 2026.10 for an entity's record_page"]);
+  });
+
+  it.each([
+    ["a package without ui", record_page, false, "needs the package's ui"],
+    ["a path that is not one of the module", "//x", true, "a module path such as /items/{{ record_id }}"],
+    ["a value that is not text", 7, true, "must be text"],
+    ["an authoring reference inside the path", "/n/${param:base}", true, "an authoring reference the builder does not know"],
+  ])("refuses %s", (_, page, ui, reason) => {
+    expect(() => buildNote({ record_page: page }, ui)).toThrow(`entities/note.json#/record_page: ${reason}`);
   });
 });
 
@@ -678,6 +702,61 @@ describe("triggers in a package", () => {
     expect(build({ nightly })["objects/trigger/nightly.json"]).toBeDefined();
     expect(() => build({ nightly, weekly: { ...nightly, config: { cron: "0 6 * * 1", timezone: "UTC" } } })).toThrow(
       "trigger weekly#/workflow: one already has trigger nightly: a workflow has at most one trigger",
+    );
+  });
+
+  it("refuses a Call to a workflow a trigger starts, which AgentFlow's lint refuses", () => {
+    const flow = (key: string, steps: unknown[], path: [string, string, string][]) =>
+      workflow(key, key, "A workflow of the test", INITIATOR, restricted("support_group_id"), graph(key, [start(), ...steps, end("done", "Done")] as never, edges(...path)));
+    const workflows = {
+      stop: flow("stop", [], [["e1", "start", "done"]]),
+      sweep: flow("sweep", [call("each", "Stop it", "${workflow:stop}")], [["e1", "start", "each"], ["e2", "each", "done"]]),
+    };
+    const nightly = (key: string) => ({ workflow: key, kind: "schedule", config: { cron: "0 18 * * *", timezone: "UTC" } });
+    const build = (triggers: Record<string, unknown>) => () =>
+      buildPackage({ configDir, sections: { workflows, order: ["stop", "sweep"], triggers, actions: {} } as never });
+    expect(build({ nightly: nightly("sweep") })).not.toThrow();
+    expect(build({ nightly: nightly("stop") })).toThrow(
+      "workflow sweep#/graph/nodes/1/parameters/workflowId: step each calls stop, which trigger nightly starts, and a workflow that starts from a trigger cannot be called",
+    );
+  });
+});
+
+describe("a condition that reads one item of a list", () => {
+  const status = (path: string) => ({ "==": [{ var: path }, "pending"] });
+
+  it("is refused with a bracket in a Decision, and builds with a dot", () => {
+    const build = (path: string) => () => {
+      const nodes = [start(), decision("which", "Which", [["e2", status(path)], ["e3", null]]), end("yes", "Yes"), end("no", "No")];
+      const w = workflow("one", "One", "A workflow of the test", INITIATOR, restricted("support_group_id"), graph("One", nodes as never, edges(["e1", "start", "which"], ["e2", "which", "yes"], ["e3", "which", "no"])));
+      return buildPackage({ configDir, sections: { workflows: { one: w }, order: ["one"], triggers: {}, actions: {} } as never });
+    };
+    expect(build("nodes.find.output.links.0.attributes.status")).not.toThrow();
+    expect(build("nodes.find.output.links[0].attributes.status")).toThrow(
+      "a condition cannot read nodes.find.output.links[0].attributes.status: with a bracket it always reads as null, and nothing fails. Write nodes.find.output.links.0.attributes.status, with a dot",
+    );
+    expect(build("nodes.find.output.links[-1].attributes.status")).toThrow("nothing fails. Put the value in a variable with setvar");
+    for (const path of ["subject.record.files[0].name", "subject.record.files.0.name"]) {
+      expect(build(path), path).toThrow(`a condition cannot read ${path}, one item of a list the record holds`);
+    }
+  });
+
+  it("is refused in an entity's file, a trigger's filter and an action's visible_when", () => {
+    expect(() => buildNote({ views: [{ key: "page", kind: "detail", field_visibility: [{ field: "kind", visible_when: status("tags[0]") }] }] }, false)).toThrow(
+      "entities/note.json#/views/0/field_visibility/0/visible_when/==/0/var: a condition cannot read tags[0], one item of a list the record holds",
+    );
+    const categories = Object.fromEntries(["staff", "ai_summary", "held_message", "system", "event"].map((s) => [s, "active"]));
+    const routed = (path: string) => () => buildNote({ work: { lifecycle: { status_field: "kind", categories }, assignable: { rules: [{ on: "start", when: status(path), assign: [{ kind: "dynamic", source: { type: "creator" } }] }] } } }, false);
+    expect(routed("tags.0")).not.toThrow();
+    expect(routed("tags[0]")).toThrow("#/work/assignable/rules/0/when/==/0/var: a condition cannot read tags[0]");
+    const w = workflow("one", "One", "A workflow of the test", INITIATOR, restricted("support_group_id"), graph("One", [start(), end("done", "Done")], edges(["e1", "start", "done"])));
+    const changed = { workflow: "one", kind: "entity_record", config: { entity_id: "${entity:note}", events: ["updated"], filter: status("tags[0]") } };
+    expect(() => buildPackage({ configDir, sections: { workflows: { one: w }, order: ["one"], triggers: { changed }, actions: {} } as never })).toThrow(
+      "nothing fails. Write tags.0, with a dot",
+    );
+    const close = { entity: "note", action: { key: "close", workflow_id: "${workflow:one}", label: "Close", scope: "row", mode: "button", visible_when: status("tags[0]") } };
+    expect(() => buildPackage({ configDir, sections: { workflows: { one: w }, order: ["one"], triggers: {}, actions: { close } } as never })).toThrow(
+      "action close#/action/visible_when/==/0/var: a condition cannot read tags[0], one item of a list the record holds",
     );
   });
 });

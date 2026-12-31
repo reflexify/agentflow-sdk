@@ -1693,6 +1693,10 @@ const QUEUE_EVENTS = [
   'config read',
   'leave',
   'end chat',
+  'chat closed',
+  'question',
+  'press',
+  'press closed',
   'confirm by email',
   'confirm lost',
 ] as const;
@@ -1720,12 +1724,14 @@ function seeded(seed: number): () => number {
   };
 }
 
+const isQuestion = (id: string | null) => id !== null && /^q\d$/.test(id);
+
 interface ServerChat {
   identity: string | null;
   /** Confirmed by an email code, which the chat's later identities and codes are refused as already set by. */
   email: boolean;
   stored: string[];
-  /** The log: each stored message's id, and null for the row an identity commits with. */
+  /** The log: each stored message's id, a question as `q` and its number, and null for the row an identity commits with. */
   rows: (string | null)[];
   logged: number;
   gone: boolean;
@@ -1733,7 +1739,7 @@ interface ServerChat {
 }
 
 /**
- * One visitor's run of writes, answers, stream rows, retries, confirms, sign-ins, config changes, End chat and a leave,
+ * One visitor's run of writes, presses, answers, stream rows, retries, confirms, sign-ins, config changes, End chat and a leave,
  * chosen by the seed, against a server that stores a message once per chat. `deadlines` holds the deadlines the window has set
  * on the requests it waits on. Returns what went wrong, if anything.
  */
@@ -1751,6 +1757,8 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
   const droppable = new Set<string>();
   // Possibly stored in a chat the visitor ended before its answer came, so Try again may store it in the next one too.
   const repeatable = new Set<string>();
+  const presses = new Map<string, { question: string; on: ServerChat }>();
+  let questions = 0;
   type Kind = 'session' | 'identify' | 'post' | 'confirm';
   const waiting: { kind: Kind; id: string | null; deliver(): void }[] = [];
   const hung: string[] = [];
@@ -1763,13 +1771,23 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
     chats.set('afv_0', { identity: 'u-9', email: false, stored: [], rows: [], logged: 0, gone: false, closed: false });
     localStorage.setItem(TOKEN_KEY, 'afv_0');
     localStorage.setItem(MARKS_KEY, JSON.stringify({ resentIds: [], hasEmail: false, verified: false }));
+  } else if (random() < 0.5) {
+    // A chat this browser opened on an earlier visit, which waits for an answer.
+    chats.set('afv_0', { identity: null, email: false, stored: [], rows: [`q${++questions}`], logged: 1, gone: false, closed: false });
+    localStorage.setItem(TOKEN_KEY, 'afv_0');
+    localStorage.setItem(MARKS_KEY, JSON.stringify({ openedBlank: true }));
   }
   let draining = false;
   let mounted: ShadowRoot | null = null;
   const bubbles = () => Array.from(mounted?.querySelectorAll<HTMLElement>("[part='message'][data-state]") ?? []);
   const unposted = () => bubbles().filter((bubble) => ['held', 'sending', 'failed'].includes(bubble.getAttribute('data-state')!));
   const sending = (id: string) => bubbles().some((bubble) => bubble.getAttribute('data-client-id') === id && bubble.getAttribute('data-state') === 'sending');
-  const logRow = (position: number, id: string | null) => (id === null ? row(position, 'system', 'Verified') : row(position, 'visitor', texts.get(id)!, id));
+  const logRow = (position: number, id: string | null): LoggedMessage => {
+    if (id === null) return row(position, 'system', 'Verified');
+    if (isQuestion(id)) return { ...row(position, 'agent', id), choices: { message_id: id, options: [{ key: 'a', label: `${id} a` }] } };
+    const press = presses.get(id);
+    return { ...row(position, 'visitor', texts.get(id)!, id), ...(press && { choice: { message_id: press.question, key: 'a' } }) };
+  };
 
   const chat: Chat = fakeChat((call) => {
     const token = call.headers.get('authorization')?.replace('Bearer ', '') ?? '';
@@ -1833,8 +1851,12 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
         return later('identify', outcome === 'lost' ? new TypeError('Failed to fetch') : new Response(null, { status: 204 }));
       }
       case 'POST messages': {
-        const { text, client_message_id: id } = call.body as { text: string; client_message_id: string };
+        const { text: words, choice, client_message_id: id } = call.body as { text?: string; choice?: { message_id: string }; client_message_id: string };
+        const press = presses.get(id);
+        const text = words ?? texts.get(id)!;
         texts.set(id, text);
+        if (press ? words !== undefined || choice?.message_id !== press.question : choice !== undefined) violations.push(`${text} was posted as something else`);
+        if (press && press.on !== on) violations.push(`${text} was posted into a chat that did not ask it`);
         if (left.has(id)) violations.push(`${text} was posted after the visitor left`);
         if (!on || on.gone) violations.push(`${text} was posted into a chat the window left`);
         if ([...waiting.map((w) => w.id), ...hung].some((other) => other !== null && other !== id && sending(other))) {
@@ -1848,7 +1870,14 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
           return later('post', problem(409, 'CHAT_VERIFICATION_REQUIRED'), id);
         }
         const again = on.stored.includes(id);
-        const outcome = again || draining ? 'ok' : pick(['ok', 'ok', 'ok', '429', 'lost', 'hang', 'restart'] as const);
+        const answered = press !== undefined && !again && on.rows.slice(on.rows.indexOf(press.question)).some((other) => other !== null && !isQuestion(other));
+        const outcomes = ['ok', 'ok', 'ok', '429', 'lost', 'hang', 'restart', ...(press ? (['closed', 'lost', 'lost'] as const) : [])] as const;
+        const outcome = answered ? 'closed' : again || draining ? 'ok' : pick(outcomes);
+        if (outcome === 'closed') {
+          seen.add('press closed');
+          droppable.add(id);
+          return later('post', problem(409, 'CHAT_CHOICE_CLOSED'), id);
+        }
         seen.add(({ ok: 'post ok', '429': 'post 429', lost: 'post lost', hang: 'post never answers', restart: 'post restart' } as const)[outcome]);
         if (outcome === 'restart') {
           on.closed = pick(['MESSAGE_THREAD_CLOSED', 'CHAT_SESSION_INVALID'] as const);
@@ -1912,7 +1941,7 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
   const logNext = () => {
     const [token, on] = [...chats].find(([token, on]) => on.logged < on.rows.length && live(token))!;
     const id = on.rows[on.logged++]!;
-    if (id !== null) seen.add(waiting.some((w) => w.id === id) || hung.includes(id) ? 'row before answer' : 'row after answer');
+    if (id !== null && !isQuestion(id)) seen.add(waiting.some((w) => w.id === id) || hung.includes(id) ? 'row before answer' : 'row after answer');
     live(token)!.push('message', logRow(on.logged, id), on.logged);
   };
   const field = (name: string) => root.querySelector<HTMLInputElement>(`#sheet-${name}`)!;
@@ -1936,6 +1965,15 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
     if (state === 'sending' || !way) violations.push(`${textOf(head)} is left ${state} with no way to send it`);
   };
 
+  // A message the server stored and whose answer the window has not had may go again into the next chat.
+  const chatEnds = () => {
+    for (const bubble of unposted()) {
+      const id = bubble.getAttribute('data-client-id')!;
+      if (stored.includes(id)) repeatable.add(id);
+    }
+  };
+
+  await quiet();
   let queue: HTMLElement[] = [];
   for (let step = 0; step < 24 && violations.length === 0; step++) {
     const head = queue[0];
@@ -1967,12 +2005,37 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
     if (formShown('email') || formShown('code')) happen('confirm by email', byEmail);
     if (!root.querySelector<HTMLElement>("[part='end']")!.hidden && random() < 0.3) {
       happen('end chat', () => {
-        for (const bubble of unposted()) {
-          const id = bubble.getAttribute('data-client-id')!;
-          if (stored.includes(id)) repeatable.add(id);
-        }
+        chatEnds();
         root.querySelector<HTMLButtonElement>("[part='end']")!.click();
       });
+    }
+    const current = [...chats].find(([token, on]) => !on.gone && !on.closed && live(token));
+    if (current && questions < 3 && random() < 0.4) happen('question', () => current[1].rows.push(`q${++questions}`));
+    // More often behind one Not sent, whose followers must not be left waiting for it.
+    const stuck = queue.length > 1 && button(head, 'retry') !== null;
+    for (let n = stuck ? 3 : random() < 0.1 ? 1 : 0; current && n > 0; n--) {
+      happen('chat closed', () => {
+        chatEnds();
+        current[1].closed = 'MESSAGE_THREAD_CLOSED';
+        live(current[0])!.push('closed', { reason: 'expired' });
+      });
+    }
+    const choice = root.querySelector<HTMLButtonElement>("[part='choice']:not([aria-disabled='true'])");
+    if (choice && written.length < 5) {
+      const press = () => {
+        const label = choice.textContent!;
+        choice.click();
+        const bubble = bubbles().at(-1);
+        const id = bubble?.getAttribute('data-client-id');
+        if (!id || textOf(bubble!) !== label || written.includes(id)) return violations.push(`${label} was not pressed`);
+        const question = label.split(' ')[0]!;
+        presses.set(id, { question, on: [...chats.values()].find((on) => on.rows.includes(question))! });
+        texts.set(id, label);
+        written.push(id);
+        writers.set(id, user);
+      };
+      // As often as everything else together, since a question seldom stays open for long.
+      for (let n = options.length; n >= 0; n--) happen('press', press);
     }
     if (user === null && random() < 0.3) happen('verify', () => signIn('u-1'));
     if (user !== null && random() < 0.15) happen('user switched', () => signIn(user === 'u-1' ? 'u-2' : 'u-1'));
@@ -2008,9 +2071,11 @@ async function interleave(seed: number, seen: Set<QueueEvent>, deadlines: Map<un
     else await confirm();
     await quiet();
   }
-  if ([...chats.values()].some((on) => on.rows.slice(on.logged).some((id) => id !== null))) seen.add('row never');
+  if ([...chats.values()].some((on) => on.rows.slice(on.logged).some((id) => id !== null && !isQuestion(id)))) seen.add('row never');
   const order = (ids: string[]) => ids.map((id) => texts.get(id) ?? id).join(', ');
-  const missing = written.filter((id) => !droppable.has(id) && !stored.includes(id));
+  // A press goes with the chat that asked.
+  const over = (id: string) => presses.has(id) && (presses.get(id)!.on.gone || presses.get(id)!.on.closed !== false);
+  const missing = written.filter((id) => !droppable.has(id) && !over(id) && !stored.includes(id));
   const inOrder = written.filter((id) => stored.includes(id));
   const first = stored.filter((id, at) => stored.indexOf(id) === at);
   const twice = stored.filter((id, at) => stored.indexOf(id) !== at && !repeatable.has(id));
@@ -2486,7 +2551,7 @@ describe('messages not yet posted', () => {
     expect([statusOf(two), posts(chat).map((c) => (c.body as { text: string }).text)]).toEqual(['Sent', ['two']]);
   });
 
-  it('posts each message once, one at a time, in the order written, however answers, rows, retries, sign-ins, config reads and a leave interleave', async () => {
+  it('posts each message once, one at a time, in the order written, however presses, answers, rows, retries, sign-ins, config reads and a leave interleave', async () => {
     const seen = new Set<QueueEvent>();
     const deadlines = new Map<unknown, () => void>();
     const [set, clear] = [globalThis.setTimeout, globalThis.clearTimeout];

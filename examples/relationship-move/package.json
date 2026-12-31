@@ -1,0 +1,19 @@
+{
+  "name": "relationship-move",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "build": "agentflow-app build",
+    "check": "agentflow-app build --check",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run && agentflow-app build --check"
+  },
+  "devDependencies": {
+    "@reflexify/agentflow-app-builder": "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-app-builder",
+    "@reflexify/agentflow-sdk": "github:reflexify/agentflow-sdk#sdk-v0.30.0&path:packages/agentflow-sdk",
+    "@types/node": "^26.6.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3"
+  }
+}

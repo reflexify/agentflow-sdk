@@ -90,6 +90,13 @@ function checkOperator(field, key, op, entityKey, where, pointer) {
         refuse(where, pointer, `${op} does not suit ${key} of ${entityKey}, a field of type ${type}: use ${allowed.join(", ")}`);
     }
 }
+// The entity of the package a reference points at.
+export function targetOf(reference, sources) {
+    const target = reference.target_entity_id;
+    const entityKey = typeof target === "string" ? ENTITY_REFERENCE.exec(target)?.[1] : undefined;
+    const file = entityKey === undefined ? undefined : sources.get(entityKey);
+    return file && entityKey ? { file, entityKey } : undefined;
+}
 function hop(key, surface, pointer) {
     const dot = key.indexOf(".");
     const { entityKey, file, sources, where } = surface;
@@ -104,9 +111,8 @@ function hop(key, surface, pointer) {
     if (typeof target === "string" && SYSTEM_TARGETS.has(target)) {
         refuse(where, pointer, `${key.slice(0, dot)} refers to users, groups or units, whose fields a filter cannot reach: filter on ${key.slice(0, dot)} itself`);
     }
-    const named = typeof target === "string" ? ENTITY_REFERENCE.exec(target)?.[1] : undefined;
-    const targetFile = named === undefined ? undefined : sources.get(named);
-    return targetFile && named ? { file: targetFile, field: key.slice(dot + 1), entityKey: named } : undefined;
+    const reached = targetOf(via, sources);
+    return reached && { ...reached, field: key.slice(dot + 1) };
 }
 export function checkFilterRule(rule, surface, pointer) {
     const { where, entityKey } = surface;

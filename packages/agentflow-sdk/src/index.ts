@@ -9,6 +9,8 @@ export type { ComputedTile, ComputeMeasure, ComputeQuery, ComputeTile, ListTileQ
 export { computeTiles, ComputeTilesError, LIST_TILE_ROWS, listTileQuery } from './analytics/tiles.js';
 export type { TotalsRequest, TotalsResult } from './analytics/totals.js';
 export { TotalRecordsError, totalRecords } from './analytics/totals.js';
+export type { RecordRelationship, RecordRelationshipsOptions, RecordRelationshipsPage } from './records/relationships.js';
+export { RecordRelationshipsError, recordRelationships } from './records/relationships.js';
 export * from './figures/index.js';
 export { compareVersions } from './app/version.js';
 export type { GenericLaunchSubject, ResolvedRowLaunch } from './actions.js';

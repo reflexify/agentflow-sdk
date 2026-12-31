@@ -1,0 +1,212 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Review a relation",
+  "description": "Approves, refuses or ends one relation between two documents.",
+  "runAs": "initiator",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "link": {
+        "type": "string",
+        "title": "The relation's id",
+        "maxLength": 36
+      },
+      "decision": {
+        "type": "string",
+        "title": "Decision",
+        "enum": [
+          "approve",
+          "refuse",
+          "end"
+        ]
+      }
+    },
+    "required": [
+      "link",
+      "decision"
+    ]
+  },
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "none"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "which",
+      "name": "What was decided?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "which",
+        "label": "What was decided?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_approve"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "input.decision"
+                },
+                "approve"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_end"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "input.decision"
+                },
+                "end"
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_refuse"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "approve",
+      "name": "Approve it",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "approve",
+        "label": "Approve it",
+        "operation": "update",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "input.link"
+        },
+        "attributes": [
+          {
+            "attribute": "status",
+            "value": {
+              "kind": "literal",
+              "value": "approved"
+            }
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "refuse",
+      "name": "Refuse it",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "refuse",
+        "label": "Refuse it",
+        "operation": "update",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "input.link"
+        },
+        "attributes": [
+          {
+            "attribute": "status",
+            "value": {
+              "kind": "literal",
+              "value": "refused"
+            }
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "retire",
+      "name": "End it",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "retire",
+        "label": "End it",
+        "operation": "retire",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "input.link"
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done"
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_start",
+      "from": "start",
+      "to": "which"
+    },
+    {
+      "id": "e_approve",
+      "from": "which",
+      "to": "approve"
+    },
+    {
+      "id": "e_refuse",
+      "from": "which",
+      "to": "refuse"
+    },
+    {
+      "id": "e_end",
+      "from": "which",
+      "to": "retire"
+    },
+    {
+      "id": "e_approved",
+      "from": "approve",
+      "to": "done"
+    },
+    {
+      "id": "e_refused",
+      "from": "refuse",
+      "to": "done"
+    },
+    {
+      "id": "e_ended",
+      "from": "retire",
+      "to": "done"
+    }
+  ]
+}

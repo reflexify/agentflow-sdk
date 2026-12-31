@@ -1,0 +1,283 @@
+{
+  "schemaVersion": "1.0",
+  "name": "Make a link",
+  "description": "Makes the link of one old relation and writes its id on the relation, or does neither.",
+  "runAs": "@param:automation_principal_id",
+  "exposedSteps": [],
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "relations": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "version": {
+        "type": "integer"
+      },
+      "start": {
+        "type": "string"
+      },
+      "key": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "clause": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "quote": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "relations",
+      "version",
+      "start",
+      "key",
+      "type",
+      "clause",
+      "quote",
+      "status"
+    ]
+  },
+  "transaction": "atomic",
+  "start": "start",
+  "end": [
+    "done"
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "node_type": "start",
+      "parameters": {
+        "id": "start",
+        "label": "Start",
+        "inputContract": {
+          "subject": {
+            "kind": "entity",
+            "entityId": "@obj:entity:relation",
+            "arity": "single"
+          },
+          "params": {
+            "kind": "schema"
+          }
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "make",
+      "name": "Make the link",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "make",
+        "label": "Make the link",
+        "operation": "create",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "startRecord": {
+          "kind": "reference",
+          "value": "input.start"
+        },
+        "endKey": [
+          {
+            "value": {
+              "kind": "reference",
+              "value": "input.key"
+            }
+          }
+        ],
+        "attributes": [
+          {
+            "attribute": "type",
+            "value": {
+              "kind": "reference",
+              "value": "input.type"
+            }
+          },
+          {
+            "attribute": "clause",
+            "value": {
+              "kind": "reference",
+              "value": "input.clause"
+            }
+          },
+          {
+            "attribute": "quote",
+            "value": {
+              "kind": "reference",
+              "value": "input.quote"
+            }
+          },
+          {
+            "attribute": "status",
+            "value": {
+              "kind": "reference",
+              "value": "input.status"
+            }
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "name",
+      "name": "Name the link",
+      "node_type": "entity_record",
+      "parameters": {
+        "id": "name",
+        "label": "Name the link",
+        "operation": "update_each",
+        "entityId": "@obj:entity:relation",
+        "items": {
+          "kind": "reference",
+          "value": "input.relations"
+        },
+        "recordIdExpr": {
+          "kind": "reference",
+          "value": "item"
+        },
+        "body": [
+          {
+            "field": "link_id",
+            "kind": "reference",
+            "value": "nodes.make.output.relationshipId"
+          },
+          {
+            "field": "move_problem",
+            "kind": "literal",
+            "valueJson": null
+          }
+        ],
+        "expect": {
+          "version": "{{ input.version }}"
+        }
+      },
+      "settings": {}
+    },
+    {
+      "id": "new",
+      "name": "Is the link new?",
+      "node_type": "decision",
+      "parameters": {
+        "id": "new",
+        "label": "Is the link new?",
+        "branches": [
+          {
+            "edgeIds": [
+              "e_new"
+            ],
+            "when": {
+              "==": [
+                {
+                  "var": "nodes.make.output.created"
+                },
+                true
+              ]
+            }
+          },
+          {
+            "edgeIds": [
+              "e_there"
+            ],
+            "default": true
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "refresh",
+      "name": "Bring it to the relation",
+      "node_type": "entity_relationship",
+      "parameters": {
+        "id": "refresh",
+        "label": "Bring it to the relation",
+        "operation": "update",
+        "relationshipTypeKey": "@obj.key:relationship:document_relation",
+        "link": {
+          "kind": "reference",
+          "value": "nodes.make.output.relationshipId"
+        },
+        "attributes": [
+          {
+            "attribute": "quote",
+            "value": {
+              "kind": "reference",
+              "value": "input.quote"
+            }
+          },
+          {
+            "attribute": "status",
+            "value": {
+              "kind": "reference",
+              "value": "input.status"
+            }
+          }
+        ]
+      },
+      "settings": {}
+    },
+    {
+      "id": "done",
+      "name": "Done",
+      "node_type": "end",
+      "parameters": {
+        "id": "done",
+        "label": "Done",
+        "outputMapping": {
+          "link": {
+            "kind": "reference",
+            "value": "nodes.make.output.relationshipId"
+          }
+        }
+      },
+      "settings": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_make",
+      "from": "start",
+      "to": "make"
+    },
+    {
+      "id": "e_name",
+      "from": "make",
+      "to": "name"
+    },
+    {
+      "id": "e_named",
+      "from": "name",
+      "to": "new"
+    },
+    {
+      "id": "e_new",
+      "from": "new",
+      "to": "done"
+    },
+    {
+      "id": "e_there",
+      "from": "new",
+      "to": "refresh"
+    },
+    {
+      "id": "e_refreshed",
+      "from": "refresh",
+      "to": "done"
+    }
+  ]
+}

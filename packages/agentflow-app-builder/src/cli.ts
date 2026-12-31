@@ -35,7 +35,7 @@ export const COMMANDS = {
   deploy: ["--file", "--parameters", "--decisions", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--url", "--json"],
   sandbox: [
     "--name", "--ttl-days", "--id", "--as", "--connection", "--stream", "--file", "--from", "--to", "--thread-key", "--text",
-    "--verified-email", "--verified-phone", "--capture", "--page", "--release", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
+    "--verified-email", "--verified-phone", "--capture", "--page", "--release", "--choice", "--place", "--place-id", "--sender-kind", "--linked-user", "--no-linked-user", "--follow", "--external-ref", "--status", "--trigger", "--principal", "--url", "--json",
   ],
   types: ["--out", "--check", "--json"],
   status: ["--url", "--json"],
@@ -105,10 +105,19 @@ Commands:
   sandbox mail-out --connection <key> list what the sandbox's loopback connection <key> sent, newest first
   sandbox message-in --connection <key> --from <sender> [--to <address>] [--thread-key <key>] [--text <text>]
                      [--verified-email <address>] [--verified-phone <number>] [--file <path>]...
+                     [--place <direct|channel>] [--place-id <id>] [--sender-kind <member|guest>]
+                     [--linked-user <user id> | --no-linked-user]
                                       deliver a message to the sandbox's loopback connection <key> with a channel, on
                                       the thread <key> names (the sender's own when absent); --to is the business
                                       address it was sent to, --verified-email and --verified-phone mark the sender
-                                      verified by that address or number, and each --file is attached
+                                      verified by that address or number, and each --file is attached; --place,
+                                      --place-id and --sender-kind say where in a chat app the message is written, and
+                                      by whom, when the connection's channel is a chat app's, such as slack; there
+                                      --linked-user links the sender's account to that person of the sandbox, which is
+                                      what verifies a sender in a chat app, and --no-linked-user removes the link
+  sandbox message-in --connection <key> [--from <sender>] [--thread-key <key>] --choice <message id>:<key>
+                                      press a choice of a question message-out lists: as --from on a loopback connection,
+                                      as the visitor of the thread key on a chat connection
   sandbox message-in --connection <key> [--text <text>] [--file <path> [--capture [--page <path>] [--release <release>]]]
                      [--thread-key <key>] [--verified-email <address>]
                                       write as a visitor on the sandbox's chat connection <key>, in the chat this folder
@@ -118,7 +127,7 @@ Commands:
                                       --verified-email signs in the visitor with that address as the site would
   sandbox message-out --connection <key>
                                       list what Message steps sent on the sandbox's loopback connection <key> with a
-                                      channel, newest first
+                                      channel, newest first, and the choices each offers
   sandbox message-out --connection <key> [--thread-key <key>] [--follow]
                                       print the chats message-in opened on the sandbox's chat connection <key>, or the one
                                       --thread-key names, oldest first; --follow prints the thread's stream (default when
@@ -171,7 +180,7 @@ export function commandUsage(command: keyof typeof COMMANDS): string {
   return [`Usage: agentflow-app ${command} [options]`, "", ...forms, "", ...kept.join("\n\n").split("\n")].join("\n");
 }
 
-const BOOLEAN_FLAGS = new Set(["--check", "--values", "--json", "--no-ui", "--no-site", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--follow", "--capture"]);
+const BOOLEAN_FLAGS = new Set(["--check", "--values", "--json", "--no-ui", "--no-site", "--wait", "--sandbox", "--upgrade", "--replace", "--no-arm", "--no-linked-user", "--follow", "--capture"]);
 // Flags a command takes more than once: sandbox message-in's --file, one per attachment. The sandbox's other actions take
 // one --file and refuse a second.
 const REPEATED_FLAGS: Partial<Record<keyof typeof COMMANDS, string[]>> = { sandbox: ["--file"] };
